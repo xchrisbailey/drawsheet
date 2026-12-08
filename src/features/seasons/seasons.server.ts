@@ -20,8 +20,11 @@ import {
   seasonPoolMember,
   seasonSubMember,
   team,
+  teamBye,
+  teamMatch,
   teamMember,
 } from "#/server/schema.ts";
+import { generateRoundRobinSchedule } from "./round-robin.ts";
 import type {
   AddLeagueDayInput,
   CreateSeasonInput,
@@ -99,6 +102,31 @@ export type PriorSeasonOption = {
   subListCount: number;
 };
 
+export type TeamRef = {
+  id: string;
+  name: string;
+};
+
+export type SeasonTeamMatch = {
+  id: string;
+  seasonId: string;
+  leagueDayId: string;
+  teamA: TeamRef;
+  teamB: TeamRef;
+  sortOrder: number;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+export type SeasonTeamBye = {
+  id: string;
+  seasonId: string;
+  leagueDayId: string;
+  teamId: string;
+  teamName: string;
+  createdAt: Date;
+};
+
 export type SeasonDetail = {
   season: SeasonSummary;
   league: {
@@ -112,6 +140,8 @@ export type SeasonDetail = {
   };
   leagueDays: Array<SeasonLeagueDay>;
   teams: Array<SeasonTeam>;
+  teamMatches: Array<SeasonTeamMatch>;
+  teamByes: Array<SeasonTeamBye>;
   poolPlayers: Array<SeasonRosterPlayer>;
   subListPlayers: Array<SeasonRosterPlayer>;
   eligibleRegularPlayers: Array<SeasonRosterPlayer>;
@@ -139,6 +169,18 @@ export type PublicSeasonPlayer = {
   skillLabel: string | null;
 };
 
+export type PublicTeamMatch = {
+  id: string;
+  teamA: TeamRef;
+  teamB: TeamRef;
+};
+
+export type PublicTeamBye = {
+  id: string;
+  teamId: string;
+  teamName: string;
+};
+
 export type PublicSeasonLeagueDay = {
   id: string;
   date: string;
@@ -152,6 +194,8 @@ export type PublicSeasonLeagueDay = {
   }>;
   status: LeagueDayStatus;
   notes: string | null;
+  teamMatches: Array<PublicTeamMatch>;
+  teamByes: Array<PublicTeamBye>;
 };
 
 export type PublicSeasonView =
@@ -403,6 +447,8 @@ export async function getSeasonDetail(
   const playerMap = new Map(leaguePlayers.map((p) => [p.id, toRosterPlayer(p)]));
 
   const teams: Array<SeasonTeam> = [];
+  const teamMatches: Array<SeasonTeamMatch> = [];
+  const teamByes: Array<SeasonTeamBye> = [];
   const enrolledRegularIds = new Set<string>();
 
   if (leagueRow.format === "team") {
@@ -426,7 +472,9 @@ export async function getSeasonDetail(
       membersByTeam.set(m.teamId, list);
     }
 
+    const teamNameMap = new Map<string, string>();
     for (const t of teamRows) {
+      teamNameMap.set(t.id, t.name);
       const members = (membersByTeam.get(t.id) ?? []).toSorted((a, b) =>
         a.name.localeCompare(b.name),
       );
@@ -437,6 +485,73 @@ export async function getSeasonDetail(
         members,
         createdAt: t.createdAt,
         updatedAt: t.updatedAt,
+      });
+    }
+
+    const dayOrderMap = new Map(dayRows.map((d, idx) => [d.id, idx]));
+
+    const matchRows = db
+      .select()
+      .from(teamMatch)
+      .where(eq(teamMatch.seasonId, seasonId))
+      .orderBy(asc(teamMatch.sortOrder), asc(teamMatch.createdAt))
+      .all();
+
+    matchRows.sort((a, b) => {
+      const dayDiff = (dayOrderMap.get(a.leagueDayId) ?? 0) - (dayOrderMap.get(b.leagueDayId) ?? 0);
+      if (dayDiff !== 0) {
+        return dayDiff;
+      }
+      return a.sortOrder - b.sortOrder;
+    });
+
+    for (const m of matchRows) {
+      const teamAName = teamNameMap.get(m.teamAId);
+      const teamBName = teamNameMap.get(m.teamBId);
+      if (!teamAName || !teamBName) {
+        continue;
+      }
+      teamMatches.push({
+        id: m.id,
+        seasonId: m.seasonId,
+        leagueDayId: m.leagueDayId,
+        teamA: { id: m.teamAId, name: teamAName },
+        teamB: { id: m.teamBId, name: teamBName },
+        sortOrder: m.sortOrder,
+        createdAt: m.createdAt,
+        updatedAt: m.updatedAt,
+      });
+    }
+
+    const byeRows = db
+      .select()
+      .from(teamBye)
+      .where(eq(teamBye.seasonId, seasonId))
+      .orderBy(asc(teamBye.createdAt))
+      .all();
+
+    byeRows.sort((a, b) => {
+      const dayDiff = (dayOrderMap.get(a.leagueDayId) ?? 0) - (dayOrderMap.get(b.leagueDayId) ?? 0);
+      if (dayDiff !== 0) {
+        return dayDiff;
+      }
+      const nameA = teamNameMap.get(a.teamId) ?? "";
+      const nameB = teamNameMap.get(b.teamId) ?? "";
+      return nameA.localeCompare(nameB);
+    });
+
+    for (const b of byeRows) {
+      const teamName = teamNameMap.get(b.teamId);
+      if (!teamName) {
+        continue;
+      }
+      teamByes.push({
+        id: b.id,
+        seasonId: b.seasonId,
+        leagueDayId: b.leagueDayId,
+        teamId: b.teamId,
+        teamName,
+        createdAt: b.createdAt,
       });
     }
   }
@@ -511,6 +626,8 @@ export async function getSeasonDetail(
     },
     leagueDays: dayRows.map((row) => toSeasonLeagueDay(row, leagueRow)),
     teams,
+    teamMatches,
+    teamByes,
     poolPlayers,
     subListPlayers,
     eligibleRegularPlayers,
@@ -1535,6 +1652,706 @@ export async function rolloverFromSeason(
   };
 }
 
+async function requireTeamSeason(db: Db, organizerId: string, leagueId: string, seasonId: string) {
+  const leagueRow = await requireLeagueAccess(db, organizerId, leagueId);
+  if (leagueRow.format !== "team") {
+    throw new AppError(
+      "CONFLICT",
+      "Team Match schedules are only available in Team-format Leagues.",
+    );
+  }
+  const seasonRow = requireSeasonInLeague(db, leagueId, seasonId);
+  return { leagueRow, seasonRow };
+}
+
+export async function generateTeamSchedule(
+  db: Db,
+  clock: Clock,
+  organizerId: string,
+  leagueId: string,
+  seasonId: string,
+  options?: { replaceExisting?: boolean },
+  baseURL = "http://localhost:3000",
+): Promise<SeasonDetail> {
+  await requireTeamSeason(db, organizerId, leagueId, seasonId);
+
+  const teamRows = db
+    .select({ id: team.id })
+    .from(team)
+    .where(eq(team.seasonId, seasonId))
+    .orderBy(asc(team.name), asc(team.createdAt), asc(team.id))
+    .all();
+
+  if (teamRows.length < 2) {
+    throw new AppError(
+      "CONFLICT",
+      "Add at least 2 Teams to this Season before generating a round-robin schedule.",
+    );
+  }
+
+  const dayRows = db
+    .select({ id: leagueDay.id })
+    .from(leagueDay)
+    .where(and(eq(leagueDay.seasonId, seasonId), ne(leagueDay.status, "cancelled")))
+    .orderBy(asc(leagueDay.date))
+    .all();
+
+  if (dayRows.length === 0) {
+    throw new AppError(
+      "CONFLICT",
+      "Add at least one scheduled League Day before generating a Team Match schedule.",
+    );
+  }
+
+  const existingMatch = db
+    .select({ id: teamMatch.id })
+    .from(teamMatch)
+    .where(eq(teamMatch.seasonId, seasonId))
+    .limit(1)
+    .all()[0];
+  const existingBye = db
+    .select({ id: teamBye.id })
+    .from(teamBye)
+    .where(eq(teamBye.seasonId, seasonId))
+    .limit(1)
+    .all()[0];
+
+  if ((existingMatch || existingBye) && !options?.replaceExisting) {
+    throw new AppError(
+      "CONFLICT",
+      "A Team Match schedule already exists for this Season. Confirm replacement to regenerate.",
+    );
+  }
+
+  const generated = generateRoundRobinSchedule(
+    teamRows.map((t) => t.id),
+    dayRows.map((d) => d.id),
+  );
+  const now = clock.now();
+
+  db.transaction((tx) => {
+    if (options?.replaceExisting) {
+      tx.delete(teamMatch).where(eq(teamMatch.seasonId, seasonId)).run();
+      tx.delete(teamBye).where(eq(teamBye.seasonId, seasonId)).run();
+    }
+
+    for (const dayPlan of generated) {
+      for (let idx = 0; idx < dayPlan.matches.length; idx += 1) {
+        const pair = dayPlan.matches[idx];
+        if (!pair) {
+          continue;
+        }
+        tx.insert(teamMatch)
+          .values({
+            id: randomUUID(),
+            seasonId,
+            leagueId,
+            leagueDayId: dayPlan.leagueDayId,
+            teamAId: pair.teamAId,
+            teamBId: pair.teamBId,
+            sortOrder: idx,
+            createdAt: now,
+            updatedAt: now,
+          })
+          .run();
+      }
+
+      if (dayPlan.byeTeamId) {
+        tx.insert(teamBye)
+          .values({
+            id: randomUUID(),
+            seasonId,
+            leagueId,
+            leagueDayId: dayPlan.leagueDayId,
+            teamId: dayPlan.byeTeamId,
+            createdAt: now,
+          })
+          .run();
+      }
+    }
+  });
+
+  return getSeasonDetail(db, organizerId, leagueId, seasonId, baseURL);
+}
+
+function requireLeagueDayInSeason(
+  db: Db,
+  seasonId: string,
+  leagueDayId: string,
+): typeof leagueDay.$inferSelect {
+  const [dayRow] = db
+    .select()
+    .from(leagueDay)
+    .where(and(eq(leagueDay.id, leagueDayId), eq(leagueDay.seasonId, seasonId)))
+    .limit(1)
+    .all();
+
+  if (!dayRow) {
+    throw new AppError("NOT_FOUND", "League Day not found in this Season.");
+  }
+  return dayRow;
+}
+
+function requireTeamsInSeason(
+  db: Db,
+  seasonId: string,
+  teamIds: ReadonlyArray<string>,
+): Map<string, typeof team.$inferSelect> {
+  const uniqueIds = Array.from(new Set(teamIds));
+  const rows = db
+    .select()
+    .from(team)
+    .where(and(eq(team.seasonId, seasonId), inArray(team.id, uniqueIds)))
+    .all();
+
+  if (rows.length !== uniqueIds.length) {
+    throw new AppError("NOT_FOUND", "One or more selected Teams were not found in this Season.");
+  }
+  return new Map(rows.map((r) => [r.id, r]));
+}
+
+function assertTeamsFreeOnLeagueDay(
+  db: Db,
+  seasonId: string,
+  dayRow: typeof leagueDay.$inferSelect,
+  teamMap: Map<string, typeof team.$inferSelect>,
+  targetTeamIds: ReadonlyArray<string>,
+  excludeMatchId?: string,
+): void {
+  const dayMatches = db
+    .select()
+    .from(teamMatch)
+    .where(and(eq(teamMatch.seasonId, seasonId), eq(teamMatch.leagueDayId, dayRow.id)))
+    .all();
+
+  for (const m of dayMatches) {
+    if (excludeMatchId && m.id === excludeMatchId) {
+      continue;
+    }
+    for (const tid of targetTeamIds) {
+      if (m.teamAId === tid || m.teamBId === tid) {
+        const teamName = teamMap.get(tid)?.name ?? "Team";
+        throw new AppError(
+          "CONFLICT",
+          `${teamName} is already scheduled in a Team Match on ${dayRow.date}.`,
+        );
+      }
+    }
+  }
+
+  const dayByes = db
+    .select()
+    .from(teamBye)
+    .where(and(eq(teamBye.seasonId, seasonId), eq(teamBye.leagueDayId, dayRow.id)))
+    .all();
+
+  for (const b of dayByes) {
+    if (targetTeamIds.includes(b.teamId)) {
+      const teamName = teamMap.get(b.teamId)?.name ?? "Team";
+      throw new AppError("CONFLICT", `${teamName} is already assigned a Bye on ${dayRow.date}.`);
+    }
+  }
+}
+
+export async function createTeamMatch(
+  db: Db,
+  clock: Clock,
+  organizerId: string,
+  leagueId: string,
+  seasonId: string,
+  input: { leagueDayId: string; teamAId: string; teamBId: string },
+  baseURL = "http://localhost:3000",
+): Promise<SeasonDetail> {
+  await requireTeamSeason(db, organizerId, leagueId, seasonId);
+  if (input.teamAId === input.teamBId) {
+    throw new AppError("VALIDATION", "Select two different Teams for a Team Match.", "teamBId");
+  }
+
+  const dayRow = requireLeagueDayInSeason(db, seasonId, input.leagueDayId);
+  const teamMap = requireTeamsInSeason(db, seasonId, [input.teamAId, input.teamBId]);
+  const now = clock.now();
+
+  db.transaction((tx) => {
+    assertTeamsFreeOnLeagueDay(tx, seasonId, dayRow, teamMap, [input.teamAId, input.teamBId]);
+
+    const existingDayMatches = tx
+      .select({ sortOrder: teamMatch.sortOrder })
+      .from(teamMatch)
+      .where(and(eq(teamMatch.seasonId, seasonId), eq(teamMatch.leagueDayId, dayRow.id)))
+      .all();
+    const maxSort = existingDayMatches.reduce((acc, m) => Math.max(acc, m.sortOrder), -1);
+
+    tx.insert(teamMatch)
+      .values({
+        id: randomUUID(),
+        seasonId,
+        leagueId,
+        leagueDayId: dayRow.id,
+        teamAId: input.teamAId,
+        teamBId: input.teamBId,
+        sortOrder: maxSort + 1,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+  });
+
+  return getSeasonDetail(db, organizerId, leagueId, seasonId, baseURL);
+}
+
+export async function updateTeamMatch(
+  db: Db,
+  clock: Clock,
+  organizerId: string,
+  leagueId: string,
+  seasonId: string,
+  teamMatchId: string,
+  input: { leagueDayId: string; teamAId: string; teamBId: string },
+  baseURL = "http://localhost:3000",
+): Promise<SeasonDetail> {
+  await requireTeamSeason(db, organizerId, leagueId, seasonId);
+  if (input.teamAId === input.teamBId) {
+    throw new AppError("VALIDATION", "Select two different Teams for a Team Match.", "teamBId");
+  }
+
+  const [existing] = db
+    .select()
+    .from(teamMatch)
+    .where(and(eq(teamMatch.id, teamMatchId), eq(teamMatch.seasonId, seasonId)))
+    .limit(1)
+    .all();
+
+  if (!existing) {
+    throw new AppError("NOT_FOUND", "Team Match not found.");
+  }
+
+  const targetDay = requireLeagueDayInSeason(db, seasonId, input.leagueDayId);
+  const teamMap = requireTeamsInSeason(db, seasonId, [input.teamAId, input.teamBId]);
+  const now = clock.now();
+
+  db.transaction((tx) => {
+    assertTeamsFreeOnLeagueDay(
+      tx,
+      seasonId,
+      targetDay,
+      teamMap,
+      [input.teamAId, input.teamBId],
+      teamMatchId,
+    );
+
+    let nextSortOrder = existing.sortOrder;
+    if (existing.leagueDayId !== targetDay.id) {
+      const targetDayMatches = tx
+        .select({ sortOrder: teamMatch.sortOrder })
+        .from(teamMatch)
+        .where(and(eq(teamMatch.seasonId, seasonId), eq(teamMatch.leagueDayId, targetDay.id)))
+        .all();
+      nextSortOrder = targetDayMatches.reduce((acc, m) => Math.max(acc, m.sortOrder), -1) + 1;
+    }
+
+    tx.update(teamMatch)
+      .set({
+        leagueDayId: targetDay.id,
+        teamAId: input.teamAId,
+        teamBId: input.teamBId,
+        sortOrder: nextSortOrder,
+        updatedAt: now,
+      })
+      .where(and(eq(teamMatch.id, teamMatchId), eq(teamMatch.seasonId, seasonId)))
+      .run();
+  });
+
+  return getSeasonDetail(db, organizerId, leagueId, seasonId, baseURL);
+}
+
+export async function deleteTeamMatch(
+  db: Db,
+  organizerId: string,
+  leagueId: string,
+  seasonId: string,
+  teamMatchId: string,
+  baseURL = "http://localhost:3000",
+): Promise<SeasonDetail> {
+  await requireTeamSeason(db, organizerId, leagueId, seasonId);
+
+  const deleted = await db
+    .delete(teamMatch)
+    .where(and(eq(teamMatch.id, teamMatchId), eq(teamMatch.seasonId, seasonId)))
+    .returning({ id: teamMatch.id });
+
+  if (deleted.length === 0) {
+    throw new AppError("NOT_FOUND", "Team Match not found.");
+  }
+
+  return getSeasonDetail(db, organizerId, leagueId, seasonId, baseURL);
+}
+
+export async function swapTeamMatchTeams(
+  db: Db,
+  clock: Clock,
+  organizerId: string,
+  leagueId: string,
+  seasonId: string,
+  input: { leagueDayId: string; firstTeamId: string; secondTeamId: string },
+  baseURL = "http://localhost:3000",
+): Promise<SeasonDetail> {
+  await requireTeamSeason(db, organizerId, leagueId, seasonId);
+  if (input.firstTeamId === input.secondTeamId) {
+    throw new AppError("VALIDATION", "Select two different Teams to swap.", "secondTeamId");
+  }
+
+  const dayRow = requireLeagueDayInSeason(db, seasonId, input.leagueDayId);
+  requireTeamsInSeason(db, seasonId, [input.firstTeamId, input.secondTeamId]);
+  const now = clock.now();
+
+  db.transaction((tx) => {
+    const dayMatches = tx
+      .select()
+      .from(teamMatch)
+      .where(and(eq(teamMatch.seasonId, seasonId), eq(teamMatch.leagueDayId, dayRow.id)))
+      .all();
+    const dayByes = tx
+      .select()
+      .from(teamBye)
+      .where(and(eq(teamBye.seasonId, seasonId), eq(teamBye.leagueDayId, dayRow.id)))
+      .all();
+
+    type SlotRef =
+      | { kind: "matchA"; match: typeof teamMatch.$inferSelect }
+      | { kind: "matchB"; match: typeof teamMatch.$inferSelect }
+      | { kind: "bye"; bye: typeof teamBye.$inferSelect };
+
+    const findSlot = (tid: string): SlotRef | null => {
+      for (const m of dayMatches) {
+        if (m.teamAId === tid) {
+          return { kind: "matchA", match: m };
+        }
+        if (m.teamBId === tid) {
+          return { kind: "matchB", match: m };
+        }
+      }
+      for (const b of dayByes) {
+        if (b.teamId === tid) {
+          return { kind: "bye", bye: b };
+        }
+      }
+      return null;
+    };
+
+    const firstSlot = findSlot(input.firstTeamId);
+    const secondSlot = findSlot(input.secondTeamId);
+
+    if (!firstSlot || !secondSlot) {
+      throw new AppError(
+        "CONFLICT",
+        `Both Teams must be scheduled in a Team Match or on a Bye on ${dayRow.date} to swap.`,
+      );
+    }
+
+    const applySlotTeam = (slot: SlotRef, newTeamId: string) => {
+      if (slot.kind === "matchA") {
+        tx.update(teamMatch)
+          .set({ teamAId: newTeamId, updatedAt: now })
+          .where(eq(teamMatch.id, slot.match.id))
+          .run();
+      } else if (slot.kind === "matchB") {
+        tx.update(teamMatch)
+          .set({ teamBId: newTeamId, updatedAt: now })
+          .where(eq(teamMatch.id, slot.match.id))
+          .run();
+      } else {
+        tx.update(teamBye).set({ teamId: newTeamId }).where(eq(teamBye.id, slot.bye.id)).run();
+      }
+    };
+
+    if (
+      firstSlot.kind !== "bye" &&
+      secondSlot.kind !== "bye" &&
+      firstSlot.match.id === secondSlot.match.id
+    ) {
+      // Flipping sides within the same Team Match.
+      tx.update(teamMatch)
+        .set({
+          teamAId: firstSlot.match.teamBId,
+          teamBId: firstSlot.match.teamAId,
+          updatedAt: now,
+        })
+        .where(eq(teamMatch.id, firstSlot.match.id))
+        .run();
+      return;
+    }
+
+    applySlotTeam(firstSlot, input.secondTeamId);
+    applySlotTeam(secondSlot, input.firstTeamId);
+  });
+
+  return getSeasonDetail(db, organizerId, leagueId, seasonId, baseURL);
+}
+
+export async function swapTeamMatchesBetweenDays(
+  db: Db,
+  clock: Clock,
+  organizerId: string,
+  leagueId: string,
+  seasonId: string,
+  input: { firstMatchId: string; secondMatchId: string },
+  baseURL = "http://localhost:3000",
+): Promise<SeasonDetail> {
+  await requireTeamSeason(db, organizerId, leagueId, seasonId);
+  if (input.firstMatchId === input.secondMatchId) {
+    throw new AppError("VALIDATION", "Select two different Team Matches to swap.", "secondMatchId");
+  }
+
+  const matchRows = db
+    .select()
+    .from(teamMatch)
+    .where(
+      and(
+        eq(teamMatch.seasonId, seasonId),
+        inArray(teamMatch.id, [input.firstMatchId, input.secondMatchId]),
+      ),
+    )
+    .all();
+
+  const first = matchRows.find((m) => m.id === input.firstMatchId);
+  const second = matchRows.find((m) => m.id === input.secondMatchId);
+  if (!first || !second) {
+    throw new AppError("NOT_FOUND", "One or both Team Matches were not found in this Season.");
+  }
+
+  const firstDay = requireLeagueDayInSeason(db, seasonId, first.leagueDayId);
+  const secondDay = requireLeagueDayInSeason(db, seasonId, second.leagueDayId);
+  const teamMap = requireTeamsInSeason(db, seasonId, [
+    first.teamAId,
+    first.teamBId,
+    second.teamAId,
+    second.teamBId,
+  ]);
+  const now = clock.now();
+
+  db.transaction((tx) => {
+    if (firstDay.id !== secondDay.id) {
+      assertTeamsFreeOnLeagueDay(
+        tx,
+        seasonId,
+        secondDay,
+        teamMap,
+        [first.teamAId, first.teamBId],
+        second.id,
+      );
+      assertTeamsFreeOnLeagueDay(
+        tx,
+        seasonId,
+        firstDay,
+        teamMap,
+        [second.teamAId, second.teamBId],
+        first.id,
+      );
+    }
+
+    tx.update(teamMatch)
+      .set({
+        leagueDayId: second.leagueDayId,
+        sortOrder: second.sortOrder,
+        updatedAt: now,
+      })
+      .where(eq(teamMatch.id, first.id))
+      .run();
+
+    tx.update(teamMatch)
+      .set({
+        leagueDayId: first.leagueDayId,
+        sortOrder: first.sortOrder,
+        updatedAt: now,
+      })
+      .where(eq(teamMatch.id, second.id))
+      .run();
+  });
+
+  return getSeasonDetail(db, organizerId, leagueId, seasonId, baseURL);
+}
+
+export async function setLeagueDayBye(
+  db: Db,
+  clock: Clock,
+  organizerId: string,
+  leagueId: string,
+  seasonId: string,
+  input: { leagueDayId: string; teamId: string | null },
+  baseURL = "http://localhost:3000",
+): Promise<SeasonDetail> {
+  await requireTeamSeason(db, organizerId, leagueId, seasonId);
+  const dayRow = requireLeagueDayInSeason(db, seasonId, input.leagueDayId);
+  const now = clock.now();
+
+  if (input.teamId === null) {
+    await db
+      .delete(teamBye)
+      .where(and(eq(teamBye.seasonId, seasonId), eq(teamBye.leagueDayId, dayRow.id)));
+    return getSeasonDetail(db, organizerId, leagueId, seasonId, baseURL);
+  }
+
+  const targetTeamId = input.teamId;
+  const teamMap = requireTeamsInSeason(db, seasonId, [targetTeamId]);
+  const targetTeamName = teamMap.get(targetTeamId)?.name ?? "Team";
+
+  db.transaction((tx) => {
+    const existingByes = tx
+      .select()
+      .from(teamBye)
+      .where(and(eq(teamBye.seasonId, seasonId), eq(teamBye.leagueDayId, dayRow.id)))
+      .all();
+
+    if (existingByes.some((b) => b.teamId === targetTeamId)) {
+      return;
+    }
+
+    const dayMatches = tx
+      .select()
+      .from(teamMatch)
+      .where(and(eq(teamMatch.seasonId, seasonId), eq(teamMatch.leagueDayId, dayRow.id)))
+      .all();
+
+    const playingMatch = dayMatches.find(
+      (m) => m.teamAId === targetTeamId || m.teamBId === targetTeamId,
+    );
+
+    if (playingMatch) {
+      const priorBye = existingByes[0];
+      if (!priorBye) {
+        throw new AppError(
+          "CONFLICT",
+          `${targetTeamName} is scheduled in a Team Match on ${dayRow.date}. Edit or remove that match first.`,
+        );
+      }
+
+      if (playingMatch.teamAId === targetTeamId) {
+        tx.update(teamMatch)
+          .set({ teamAId: priorBye.teamId, updatedAt: now })
+          .where(eq(teamMatch.id, playingMatch.id))
+          .run();
+      } else {
+        tx.update(teamMatch)
+          .set({ teamBId: priorBye.teamId, updatedAt: now })
+          .where(eq(teamMatch.id, playingMatch.id))
+          .run();
+      }
+
+      tx.update(teamBye).set({ teamId: targetTeamId }).where(eq(teamBye.id, priorBye.id)).run();
+      return;
+    }
+
+    const priorBye = existingByes[0];
+    if (priorBye) {
+      tx.update(teamBye).set({ teamId: targetTeamId }).where(eq(teamBye.id, priorBye.id)).run();
+    } else {
+      tx.insert(teamBye)
+        .values({
+          id: randomUUID(),
+          seasonId,
+          leagueId,
+          leagueDayId: dayRow.id,
+          teamId: targetTeamId,
+          createdAt: now,
+        })
+        .run();
+    }
+  });
+
+  return getSeasonDetail(db, organizerId, leagueId, seasonId, baseURL);
+}
+
+export function loadPublicSeasonLeagueDays(
+  db: Db,
+  seasonId: string,
+  timezone: string,
+  format: LeagueFormat,
+  teamNameMap?: ReadonlyMap<string, string>,
+): Array<PublicSeasonLeagueDay> {
+  const dayRows = db
+    .select()
+    .from(leagueDay)
+    .where(eq(leagueDay.seasonId, seasonId))
+    .orderBy(asc(leagueDay.date))
+    .all();
+
+  const matchesByDay = new Map<string, Array<PublicTeamMatch>>();
+  const byesByDay = new Map<string, Array<PublicTeamBye>>();
+
+  if (format === "team") {
+    const resolvedNameMap =
+      teamNameMap ??
+      new Map(
+        db
+          .select({ id: team.id, name: team.name })
+          .from(team)
+          .where(eq(team.seasonId, seasonId))
+          .all()
+          .map((t) => [t.id, t.name]),
+      );
+
+    const matchRows = db
+      .select()
+      .from(teamMatch)
+      .where(eq(teamMatch.seasonId, seasonId))
+      .orderBy(asc(teamMatch.sortOrder), asc(teamMatch.createdAt))
+      .all();
+
+    for (const m of matchRows) {
+      const teamAName = resolvedNameMap.get(m.teamAId);
+      const teamBName = resolvedNameMap.get(m.teamBId);
+      if (!teamAName || !teamBName) {
+        continue;
+      }
+      const list = matchesByDay.get(m.leagueDayId) ?? [];
+      list.push({
+        id: m.id,
+        teamA: { id: m.teamAId, name: teamAName },
+        teamB: { id: m.teamBId, name: teamBName },
+      });
+      matchesByDay.set(m.leagueDayId, list);
+    }
+
+    const byeRows = db
+      .select()
+      .from(teamBye)
+      .where(eq(teamBye.seasonId, seasonId))
+      .orderBy(asc(teamBye.createdAt))
+      .all();
+
+    for (const b of byeRows) {
+      const teamName = resolvedNameMap.get(b.teamId);
+      if (!teamName) {
+        continue;
+      }
+      const list = byesByDay.get(b.leagueDayId) ?? [];
+      list.push({
+        id: b.id,
+        teamId: b.teamId,
+        teamName,
+      });
+      byesByDay.set(b.leagueDayId, list);
+    }
+  }
+
+  return dayRows.map((d) => ({
+    id: d.id,
+    date: d.date,
+    formattedDate: formatLeagueDayDate(d.date, timezone),
+    timezoneAbbr: getTimezoneShortName(d.date, timezone),
+    venue: d.venue,
+    courtSlots: d.courtSlots.map((slot) => ({
+      court: slot.court,
+      startTime: slot.startTime,
+      formattedTime: formatCourtTimeShort(d.date, slot.startTime, timezone),
+    })),
+    status: d.status,
+    notes: d.notes,
+    teamMatches: matchesByDay.get(d.id) ?? [],
+    teamByes: byesByDay.get(d.id) ?? [],
+  }));
+}
+
 export async function getPublicSeasonByToken(db: Db, token: string): Promise<PublicSeasonView> {
   const trimmed = token.trim();
   if (!trimmed) {
@@ -1559,30 +2376,9 @@ export async function getPublicSeasonByToken(db: Db, token: string): Promise<Pub
 
   const { seasonRow, leagueRow } = row;
 
-  const dayRows = db
-    .select()
-    .from(leagueDay)
-    .where(eq(leagueDay.seasonId, seasonRow.id))
-    .orderBy(asc(leagueDay.date))
-    .all();
-
-  const publicLeagueDays: Array<PublicSeasonLeagueDay> = dayRows.map((d) => ({
-    id: d.id,
-    date: d.date,
-    formattedDate: formatLeagueDayDate(d.date, leagueRow.timezone),
-    timezoneAbbr: getTimezoneShortName(d.date, leagueRow.timezone),
-    venue: d.venue,
-    courtSlots: d.courtSlots.map((slot) => ({
-      court: slot.court,
-      startTime: slot.startTime,
-      formattedTime: formatCourtTimeShort(d.date, slot.startTime, leagueRow.timezone),
-    })),
-    status: d.status,
-    notes: d.notes,
-  }));
-
   const teams: Array<{ id: string; name: string; players: Array<PublicSeasonPlayer> }> = [];
   const poolPlayers: Array<PublicSeasonPlayer> = [];
+  const teamNameMap = new Map<string, string>();
 
   if (leagueRow.format === "team") {
     const teamRows = db
@@ -1617,6 +2413,7 @@ export async function getPublicSeasonByToken(db: Db, token: string): Promise<Pub
     }
 
     for (const t of teamRows) {
+      teamNameMap.set(t.id, t.name);
       teams.push({
         id: t.id,
         name: t.name,
@@ -1662,6 +2459,14 @@ export async function getPublicSeasonByToken(db: Db, token: string): Promise<Pub
     name: s.playerName,
     skillLabel: s.skillLabel,
   }));
+
+  const publicLeagueDays = loadPublicSeasonLeagueDays(
+    db,
+    seasonRow.id,
+    leagueRow.timezone,
+    leagueRow.format,
+    teamNameMap,
+  );
 
   return {
     status: "valid",

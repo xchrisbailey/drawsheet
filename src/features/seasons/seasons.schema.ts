@@ -385,3 +385,106 @@ export const rolloverSeasonSchema = z.object({
 export const seasonShareTokenSchema = z.object({
   token: z.string().trim().min(1, "Season share link token is missing."),
 });
+
+export const generateTeamScheduleSchema = z.object({
+  leagueId: z.string().min(1),
+  seasonId: z.string().min(1),
+  replaceExisting: z.boolean().optional(),
+});
+
+export type GenerateTeamScheduleInput = z.input<typeof generateTeamScheduleSchema>;
+
+export const createTeamMatchSchema = z
+  .object({
+    leagueId: z.string().min(1),
+    seasonId: z.string().min(1),
+    leagueDayId: z.string().min(1),
+    teamAId: z.string().min(1),
+    teamBId: z.string().min(1),
+  })
+  .superRefine((data, ctx) => {
+    if (data.teamAId === data.teamBId) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["teamBId"],
+        message: "Select two different Teams for a Team Match.",
+      });
+    }
+  });
+
+export type CreateTeamMatchInput = z.input<typeof createTeamMatchSchema>;
+
+export const updateTeamMatchSchema = z
+  .object({
+    leagueId: z.string().min(1),
+    seasonId: z.string().min(1),
+    teamMatchId: z.string().min(1),
+    leagueDayId: z.string().min(1),
+    teamAId: z.string().min(1),
+    teamBId: z.string().min(1),
+  })
+  .superRefine((data, ctx) => {
+    if (data.teamAId === data.teamBId) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["teamBId"],
+        message: "Select two different Teams for a Team Match.",
+      });
+    }
+  });
+
+export type UpdateTeamMatchInput = z.input<typeof updateTeamMatchSchema>;
+
+export const deleteTeamMatchSchema = z.object({
+  leagueId: z.string().min(1),
+  seasonId: z.string().min(1),
+  teamMatchId: z.string().min(1),
+});
+
+export const swapTeamMatchTeamsSchema = z
+  .object({
+    leagueId: z.string().min(1),
+    seasonId: z.string().min(1),
+    leagueDayId: z.string().min(1),
+    firstTeamId: z.string().min(1),
+    secondTeamId: z.string().min(1),
+  })
+  .superRefine((data, ctx) => {
+    if (data.firstTeamId === data.secondTeamId) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["secondTeamId"],
+        message: "Select two different Teams to swap.",
+      });
+    }
+  });
+
+export type SwapTeamMatchTeamsInput = z.input<typeof swapTeamMatchTeamsSchema>;
+
+export const swapTeamMatchesBetweenDaysSchema = z
+  .object({
+    leagueId: z.string().min(1),
+    seasonId: z.string().min(1),
+    firstMatchId: z.string().min(1),
+    secondMatchId: z.string().min(1),
+  })
+  .superRefine((data, ctx) => {
+    if (data.firstMatchId === data.secondMatchId) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["secondMatchId"],
+        message: "Select two different Team Matches to swap.",
+      });
+    }
+  });
+
+export type SwapTeamMatchesBetweenDaysInput = z.input<typeof swapTeamMatchesBetweenDaysSchema>;
+
+export const setLeagueDayByeSchema = z.object({
+  leagueId: z.string().min(1),
+  seasonId: z.string().min(1),
+  leagueDayId: z.string().min(1),
+  teamId: z.string().min(1).nullable(),
+});
+
+export type SetLeagueDayByeInput = z.input<typeof setLeagueDayByeSchema>;

@@ -8,6 +8,8 @@ import {
   seasonPoolMember,
   seasonSubMember,
   team,
+  teamBye,
+  teamMatch,
   teamMember,
 } from "./app-schema.ts";
 import { account, session, user, verification } from "./auth-schema.ts";
@@ -22,6 +24,8 @@ export {
   seasonPoolMember,
   seasonSubMember,
   team,
+  teamBye,
+  teamMatch,
   teamMember,
   type CourtSlot,
   type LeagueDayStatus,
@@ -47,4 +51,6 @@ export const schema = {
   teamMember,
   seasonPoolMember,
   seasonSubMember,
+  teamMatch,
+  teamBye,
 };

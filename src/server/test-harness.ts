@@ -87,20 +87,27 @@ import type {
 import {
   addLeagueDaySchema,
   createSeasonSchema,
+  createTeamMatchSchema,
   createTeamSchema,
+  deleteTeamMatchSchema,
   enrollPoolPlayersSchema,
   enrollSeasonSubPlayersSchema,
   generateLeagueDaysSchema,
+  generateTeamScheduleSchema,
   leagueDayActionSchema,
   removePoolPlayerSchema,
   removeSeasonSubPlayerSchema,
   rolloverSeasonSchema,
   seasonActionSchema,
   seasonShareTokenSchema,
+  setLeagueDayByeSchema,
+  swapTeamMatchesBetweenDaysSchema,
+  swapTeamMatchTeamsSchema,
   teamActionSchema,
   teamMemberSchema,
   updateLeagueDaySchema,
   updateSeasonSchema,
+  updateTeamMatchSchema,
   updateTeamSchema,
 } from "#/features/seasons/seasons.schema.ts";
 import type {
@@ -116,12 +123,15 @@ import {
   assignPlayerToTeam,
   createSeason,
   createTeam,
+  createTeamMatch,
   deleteLeagueDay,
   deleteSeason,
   deleteTeam,
+  deleteTeamMatch,
   enrollPoolPlayers,
   enrollSeasonSubPlayers,
   generateLeagueDays,
+  generateTeamSchedule,
   getPublicSeasonByToken,
   getSeasonDetail,
   listLeagueSeasons,
@@ -130,9 +140,13 @@ import {
   removePoolPlayer,
   removeSeasonSubPlayer,
   rolloverFromSeason,
+  setLeagueDayBye,
+  swapTeamMatchesBetweenDays,
+  swapTeamMatchTeams,
   updateLeagueDay,
   updateSeason,
   updateTeam,
+  updateTeamMatch,
 } from "#/features/seasons/seasons.server.ts";
 import type { FakeClock } from "./clock.ts";
 import { createFakeClock } from "./clock.ts";
@@ -295,6 +309,38 @@ export type TestVisitor = {
     seasonId: string,
     sourceSeasonId: string,
   ): Promise<RolloverResult>;
+  generateTeamSchedule(
+    leagueId: string,
+    seasonId: string,
+    options?: { replaceExisting?: boolean },
+  ): Promise<SeasonDetail>;
+  createTeamMatch(
+    leagueId: string,
+    seasonId: string,
+    input: { leagueDayId: string; teamAId: string; teamBId: string },
+  ): Promise<SeasonDetail>;
+  updateTeamMatch(
+    leagueId: string,
+    seasonId: string,
+    teamMatchId: string,
+    input: { leagueDayId: string; teamAId: string; teamBId: string },
+  ): Promise<SeasonDetail>;
+  deleteTeamMatch(leagueId: string, seasonId: string, teamMatchId: string): Promise<SeasonDetail>;
+  swapTeamMatchTeams(
+    leagueId: string,
+    seasonId: string,
+    input: { leagueDayId: string; firstTeamId: string; secondTeamId: string },
+  ): Promise<SeasonDetail>;
+  swapTeamMatchesBetweenDays(
+    leagueId: string,
+    seasonId: string,
+    input: { firstMatchId: string; secondMatchId: string },
+  ): Promise<SeasonDetail>;
+  setLeagueDayBye(
+    leagueId: string,
+    seasonId: string,
+    input: { leagueDayId: string; teamId: string | null },
+  ): Promise<SeasonDetail>;
   getPublicSeasonByToken(token: string): Promise<PublicSeasonView>;
 };
 
@@ -338,6 +384,13 @@ const validateEnrollSeasonSubPlayers = zodValidator(enrollSeasonSubPlayersSchema
 const validateRemoveSeasonSubPlayer = zodValidator(removeSeasonSubPlayerSchema);
 const validateRolloverSeason = zodValidator(rolloverSeasonSchema);
 const validateSeasonShareToken = zodValidator(seasonShareTokenSchema);
+const validateGenerateTeamSchedule = zodValidator(generateTeamScheduleSchema);
+const validateCreateTeamMatch = zodValidator(createTeamMatchSchema);
+const validateUpdateTeamMatch = zodValidator(updateTeamMatchSchema);
+const validateDeleteTeamMatch = zodValidator(deleteTeamMatchSchema);
+const validateSwapTeamMatchTeams = zodValidator(swapTeamMatchTeamsSchema);
+const validateSwapTeamMatchesBetweenDays = zodValidator(swapTeamMatchesBetweenDaysSchema);
+const validateSetLeagueDayBye = zodValidator(setLeagueDayByeSchema);
 
 function createVisitor(auth: Auth, db: Db, clock: FakeClock, baseURL: string): TestVisitor {
   const jar = new CookieJar();
@@ -709,6 +762,144 @@ function createVisitor(auth: Auth, db: Db, clock: FakeClock, baseURL: string): T
     async getPublicSeasonByToken(token: string) {
       const parsed = validateSeasonShareToken({ token });
       return getPublicSeasonByToken(db, parsed.token);
+    },
+    async generateTeamSchedule(
+      leagueId: string,
+      seasonId: string,
+      options?: { replaceExisting?: boolean },
+    ) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateGenerateTeamSchedule({
+        leagueId,
+        seasonId,
+        replaceExisting: options?.replaceExisting,
+      });
+      return generateTeamSchedule(
+        db,
+        clock,
+        organizer.id,
+        parsed.leagueId,
+        parsed.seasonId,
+        { replaceExisting: parsed.replaceExisting },
+        baseURL,
+      );
+    },
+    async createTeamMatch(
+      leagueId: string,
+      seasonId: string,
+      input: { leagueDayId: string; teamAId: string; teamBId: string },
+    ) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateCreateTeamMatch({ ...input, leagueId, seasonId });
+      return createTeamMatch(
+        db,
+        clock,
+        organizer.id,
+        parsed.leagueId,
+        parsed.seasonId,
+        {
+          leagueDayId: parsed.leagueDayId,
+          teamAId: parsed.teamAId,
+          teamBId: parsed.teamBId,
+        },
+        baseURL,
+      );
+    },
+    async updateTeamMatch(
+      leagueId: string,
+      seasonId: string,
+      teamMatchId: string,
+      input: { leagueDayId: string; teamAId: string; teamBId: string },
+    ) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateUpdateTeamMatch({ ...input, leagueId, seasonId, teamMatchId });
+      return updateTeamMatch(
+        db,
+        clock,
+        organizer.id,
+        parsed.leagueId,
+        parsed.seasonId,
+        parsed.teamMatchId,
+        {
+          leagueDayId: parsed.leagueDayId,
+          teamAId: parsed.teamAId,
+          teamBId: parsed.teamBId,
+        },
+        baseURL,
+      );
+    },
+    async deleteTeamMatch(leagueId: string, seasonId: string, teamMatchId: string) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateDeleteTeamMatch({ leagueId, seasonId, teamMatchId });
+      return deleteTeamMatch(
+        db,
+        organizer.id,
+        parsed.leagueId,
+        parsed.seasonId,
+        parsed.teamMatchId,
+        baseURL,
+      );
+    },
+    async swapTeamMatchTeams(
+      leagueId: string,
+      seasonId: string,
+      input: { leagueDayId: string; firstTeamId: string; secondTeamId: string },
+    ) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateSwapTeamMatchTeams({ ...input, leagueId, seasonId });
+      return swapTeamMatchTeams(
+        db,
+        clock,
+        organizer.id,
+        parsed.leagueId,
+        parsed.seasonId,
+        {
+          leagueDayId: parsed.leagueDayId,
+          firstTeamId: parsed.firstTeamId,
+          secondTeamId: parsed.secondTeamId,
+        },
+        baseURL,
+      );
+    },
+    async swapTeamMatchesBetweenDays(
+      leagueId: string,
+      seasonId: string,
+      input: { firstMatchId: string; secondMatchId: string },
+    ) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateSwapTeamMatchesBetweenDays({ ...input, leagueId, seasonId });
+      return swapTeamMatchesBetweenDays(
+        db,
+        clock,
+        organizer.id,
+        parsed.leagueId,
+        parsed.seasonId,
+        {
+          firstMatchId: parsed.firstMatchId,
+          secondMatchId: parsed.secondMatchId,
+        },
+        baseURL,
+      );
+    },
+    async setLeagueDayBye(
+      leagueId: string,
+      seasonId: string,
+      input: { leagueDayId: string; teamId: string | null },
+    ) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateSetLeagueDayBye({ ...input, leagueId, seasonId });
+      return setLeagueDayBye(
+        db,
+        clock,
+        organizer.id,
+        parsed.leagueId,
+        parsed.seasonId,
+        {
+          leagueDayId: parsed.leagueDayId,
+          teamId: parsed.teamId,
+        },
+        baseURL,
+      );
     },
   };
 }

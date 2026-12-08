@@ -9,20 +9,27 @@ import { authed } from "#/server/middleware.ts";
 import {
   addLeagueDaySchema,
   createSeasonSchema,
+  createTeamMatchSchema,
   createTeamSchema,
+  deleteTeamMatchSchema,
   enrollPoolPlayersSchema,
   enrollSeasonSubPlayersSchema,
   generateLeagueDaysSchema,
+  generateTeamScheduleSchema,
   leagueDayActionSchema,
   removePoolPlayerSchema,
   removeSeasonSubPlayerSchema,
   rolloverSeasonSchema,
   seasonActionSchema,
   seasonShareTokenSchema,
+  setLeagueDayByeSchema,
+  swapTeamMatchesBetweenDaysSchema,
+  swapTeamMatchTeamsSchema,
   teamActionSchema,
   teamMemberSchema,
   updateLeagueDaySchema,
   updateSeasonSchema,
+  updateTeamMatchSchema,
   updateTeamSchema,
 } from "./seasons.schema.ts";
 import {
@@ -30,12 +37,15 @@ import {
   assignPlayerToTeam,
   createSeason,
   createTeam,
+  createTeamMatch,
   deleteLeagueDay,
   deleteSeason,
   deleteTeam,
+  deleteTeamMatch,
   enrollPoolPlayers,
   enrollSeasonSubPlayers,
   generateLeagueDays,
+  generateTeamSchedule,
   getPublicSeasonByToken,
   getSeasonDetail,
   listLeagueSeasons,
@@ -44,9 +54,13 @@ import {
   removePoolPlayer,
   removeSeasonSubPlayer,
   rolloverFromSeason,
+  setLeagueDayBye,
+  swapTeamMatchesBetweenDays,
+  swapTeamMatchTeams,
   updateLeagueDay,
   updateSeason,
   updateTeam,
+  updateTeamMatch,
 } from "./seasons.server.ts";
 
 function resolveRequestOrigin(): string {
@@ -343,4 +357,127 @@ export const getPublicSeasonFn = createServerFn({ method: "GET" })
   .validator(zodValidator(seasonShareTokenSchema))
   .handler(async ({ data }) => {
     return getPublicSeasonByToken(getDatabase().db, data.token);
+  });
+
+export const generateTeamScheduleFn = createServerFn({ method: "POST" })
+  .middleware([authed])
+  .validator(zodValidator(generateTeamScheduleSchema))
+  .handler(async ({ context, data }) => {
+    return generateTeamSchedule(
+      getDatabase().db,
+      systemClock,
+      context.organizer.id,
+      data.leagueId,
+      data.seasonId,
+      { replaceExisting: data.replaceExisting },
+      resolveRequestOrigin(),
+    );
+  });
+
+export const createTeamMatchFn = createServerFn({ method: "POST" })
+  .middleware([authed])
+  .validator(zodValidator(createTeamMatchSchema))
+  .handler(async ({ context, data }) => {
+    return createTeamMatch(
+      getDatabase().db,
+      systemClock,
+      context.organizer.id,
+      data.leagueId,
+      data.seasonId,
+      {
+        leagueDayId: data.leagueDayId,
+        teamAId: data.teamAId,
+        teamBId: data.teamBId,
+      },
+      resolveRequestOrigin(),
+    );
+  });
+
+export const updateTeamMatchFn = createServerFn({ method: "POST" })
+  .middleware([authed])
+  .validator(zodValidator(updateTeamMatchSchema))
+  .handler(async ({ context, data }) => {
+    return updateTeamMatch(
+      getDatabase().db,
+      systemClock,
+      context.organizer.id,
+      data.leagueId,
+      data.seasonId,
+      data.teamMatchId,
+      {
+        leagueDayId: data.leagueDayId,
+        teamAId: data.teamAId,
+        teamBId: data.teamBId,
+      },
+      resolveRequestOrigin(),
+    );
+  });
+
+export const deleteTeamMatchFn = createServerFn({ method: "POST" })
+  .middleware([authed])
+  .validator(zodValidator(deleteTeamMatchSchema))
+  .handler(async ({ context, data }) => {
+    return deleteTeamMatch(
+      getDatabase().db,
+      context.organizer.id,
+      data.leagueId,
+      data.seasonId,
+      data.teamMatchId,
+      resolveRequestOrigin(),
+    );
+  });
+
+export const swapTeamMatchTeamsFn = createServerFn({ method: "POST" })
+  .middleware([authed])
+  .validator(zodValidator(swapTeamMatchTeamsSchema))
+  .handler(async ({ context, data }) => {
+    return swapTeamMatchTeams(
+      getDatabase().db,
+      systemClock,
+      context.organizer.id,
+      data.leagueId,
+      data.seasonId,
+      {
+        leagueDayId: data.leagueDayId,
+        firstTeamId: data.firstTeamId,
+        secondTeamId: data.secondTeamId,
+      },
+      resolveRequestOrigin(),
+    );
+  });
+
+export const swapTeamMatchesBetweenDaysFn = createServerFn({ method: "POST" })
+  .middleware([authed])
+  .validator(zodValidator(swapTeamMatchesBetweenDaysSchema))
+  .handler(async ({ context, data }) => {
+    return swapTeamMatchesBetweenDays(
+      getDatabase().db,
+      systemClock,
+      context.organizer.id,
+      data.leagueId,
+      data.seasonId,
+      {
+        firstMatchId: data.firstMatchId,
+        secondMatchId: data.secondMatchId,
+      },
+      resolveRequestOrigin(),
+    );
+  });
+
+export const setLeagueDayByeFn = createServerFn({ method: "POST" })
+  .middleware([authed])
+  .validator(zodValidator(setLeagueDayByeSchema))
+  .handler(async ({ context, data }) => {
+    return setLeagueDayBye(
+      getDatabase().db,
+      systemClock,
+      context.organizer.id,
+      data.leagueId,
+      data.seasonId,
+      {
+        leagueDayId: data.leagueDayId,
+        teamId: data.teamId,
+      },
+      resolveRequestOrigin(),
+    );
   });

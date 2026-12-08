@@ -147,6 +147,13 @@ export function LeagueDayAvailabilityView({ detail }: { detail: LeagueDayAvailab
                   <span className="rounded-full bg-danger-subtle px-2.5 py-0.5 text-caption font-medium text-danger-text">
                     Cancelled
                   </span>
+                ) : leagueDay.status === "rescheduled" ? (
+                  <span className="rounded-full bg-warning-subtle px-2.5 py-0.5 text-caption font-medium text-warning-text">
+                    Rescheduled
+                    {leagueDay.formattedRescheduledFromDate
+                      ? ` (from ${leagueDay.formattedRescheduledFromDate})`
+                      : ""}
+                  </span>
                 ) : null}
               </div>
 

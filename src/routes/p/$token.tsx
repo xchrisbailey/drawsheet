@@ -216,7 +216,17 @@ function PlayerMagicLinkView({ token, portal }: { token: string; portal: PlayerP
                     <h2 className="text-title3 text-text">Next Upcoming League Day</h2>
                   </div>
                   {nextLeagueDay ? (
-                    <AvailabilityStatusBadge response={resolveResponse(nextLeagueDay)} />
+                    <div className="flex flex-wrap items-center gap-2">
+                      {nextLeagueDay.status === "rescheduled" ? (
+                        <span className="rounded-full bg-warning-subtle px-2.5 py-0.5 text-caption font-medium text-warning-text">
+                          Rescheduled
+                          {nextLeagueDay.formattedRescheduledFromDate
+                            ? ` (from ${nextLeagueDay.formattedRescheduledFromDate})`
+                            : ""}
+                        </span>
+                      ) : null}
+                      <AvailabilityStatusBadge response={resolveResponse(nextLeagueDay)} />
+                    </div>
                   ) : null}
                 </div>
 
@@ -332,7 +342,17 @@ function PlayerMagicLinkView({ token, portal }: { token: string; portal: PlayerP
                                   Cancelled
                                 </span>
                               ) : (
-                                <AvailabilityStatusBadge response={currentResponse} />
+                                <>
+                                  {day.status === "rescheduled" ? (
+                                    <span className="rounded-full bg-warning-subtle px-2.5 py-0.5 text-caption font-medium text-warning-text">
+                                      Rescheduled
+                                      {day.formattedRescheduledFromDate
+                                        ? ` (from ${day.formattedRescheduledFromDate})`
+                                        : ""}
+                                    </span>
+                                  ) : null}
+                                  <AvailabilityStatusBadge response={currentResponse} />
+                                </>
                               )}
                             </div>
 
@@ -460,9 +480,16 @@ function PlayerMagicLinkView({ token, portal }: { token: string; portal: PlayerP
                                       {day.date}
                                     </span>
                                   </div>
-                                  {day.status !== "scheduled" ? (
-                                    <span className="rounded-full bg-warning-subtle px-2 py-0.5 text-caption font-medium text-warning-text capitalize">
-                                      {day.status}
+                                  {day.status === "cancelled" ? (
+                                    <span className="rounded-full bg-danger-subtle px-2 py-0.5 text-caption font-medium text-danger-text">
+                                      Cancelled
+                                    </span>
+                                  ) : day.status === "rescheduled" ? (
+                                    <span className="rounded-full bg-warning-subtle px-2 py-0.5 text-caption font-medium text-warning-text">
+                                      Rescheduled
+                                      {day.formattedRescheduledFromDate
+                                        ? ` (from ${day.formattedRescheduledFromDate})`
+                                        : ""}
                                     </span>
                                   ) : playerMatch && season.playerTeam ? (
                                     <span className="rounded-full bg-primary-subtle px-2.5 py-0.5 text-caption font-medium text-primary-text">

@@ -123,9 +123,22 @@ function PublicSeasonPage() {
                         </div>
                       </div>
 
-                      <span className="rounded-full bg-bg-subtle px-2.5 py-0.5 text-caption font-medium text-text capitalize">
-                        {day.status}
-                      </span>
+                      {day.status === "cancelled" ? (
+                        <span className="rounded-full bg-danger-subtle px-2.5 py-0.5 text-caption font-medium text-danger-text">
+                          Cancelled
+                        </span>
+                      ) : day.status === "rescheduled" ? (
+                        <span className="rounded-full bg-warning-subtle px-2.5 py-0.5 text-caption font-medium text-warning-text">
+                          Rescheduled
+                          {day.formattedRescheduledFromDate
+                            ? ` (from ${day.formattedRescheduledFromDate})`
+                            : ""}
+                        </span>
+                      ) : (
+                        <span className="rounded-full bg-bg-subtle px-2.5 py-0.5 text-caption font-medium text-text">
+                          Scheduled
+                        </span>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap gap-2">

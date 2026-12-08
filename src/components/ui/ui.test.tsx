@@ -13,6 +13,7 @@ import {
   AlertDialogTrigger,
 } from "./alert-dialog.tsx";
 import { Button } from "./button.tsx";
+import { Checkbox, CheckboxIndicator } from "./checkbox.tsx";
 import {
   Combobox,
   ComboboxContent,
@@ -22,6 +23,15 @@ import {
   ComboboxList,
   ComboboxTrigger,
 } from "./combobox.tsx";
+import {
+  Dialog,
+  DialogBackdrop,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  DialogTrigger,
+} from "./dialog.tsx";
 import { Field, FieldDescription, FieldError, FieldLabel } from "./field.tsx";
 import { Input } from "./input.tsx";
 import { Menu, MenuContent, MenuItem, MenuTrigger } from "./menu.tsx";
@@ -40,6 +50,8 @@ import {
   SegmentedControlItem,
 } from "./segmented-control.tsx";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./select.tsx";
+import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from "./tabs.tsx";
+import { Textarea } from "./textarea.tsx";
 import { ThemeSwitcher } from "./theme-switcher.tsx";
 
 describe("UI wrappers (@ui-sdk/react + @ui-sdk/core/testing)", () => {
@@ -397,5 +409,97 @@ describe("UI wrappers (@ui-sdk/react + @ui-sdk/core/testing)", () => {
       expect(screen.queryByRole("alertdialog")).toBeNull();
     });
     expect(document.activeElement).toBe(trigger);
+  });
+
+  it("Dialog opens, manages focus, dismisses on Escape, and returns focus to trigger", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <Dialog>
+        <DialogTrigger>Add Player</DialogTrigger>
+        <DialogBackdrop />
+        <DialogContent>
+          <DialogTitle>New Player</DialogTitle>
+          <DialogDescription>Add a Player to this League.</DialogDescription>
+          <Field name="name">
+            <FieldLabel>Name</FieldLabel>
+            <Input placeholder="Alice Mercer" />
+          </Field>
+          <DialogClose>Cancel</DialogClose>
+        </DialogContent>
+      </Dialog>,
+    );
+
+    const trigger = screen.getByRole("button", { name: "Add Player" });
+    trigger.focus();
+    await user.keyboard("{Enter}");
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.isConnected).toBe(true);
+    expect(screen.getByLabelText("Name").isConnected).toBe(true);
+
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it("Tabs switch panels via arrow keys and preserve ARIA attributes", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <Tabs defaultValue="roster">
+        <TabsList aria-label="Player lists">
+          <TabsTab value="roster">Regular Roster</TabsTab>
+          <TabsTab value="sublist">Sub List</TabsTab>
+          <TabsIndicator />
+        </TabsList>
+        <TabsPanel value="roster">Regular roster panel</TabsPanel>
+        <TabsPanel value="sublist">Sub List panel</TabsPanel>
+      </Tabs>,
+    );
+
+    const rosterTab = screen.getByRole("tab", { name: "Regular Roster" });
+    const subTab = screen.getByRole("tab", { name: "Sub List" });
+    expect(rosterTab.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByText("Regular roster panel").isConnected).toBe(true);
+
+    rosterTab.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(subTab.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByText("Sub List panel").isConnected).toBe(true);
+  });
+
+  it("Textarea and Checkbox integrate with Field labels, ARIA invalid/checked state, and Space toggle", async () => {
+    const user = userEvent.setup();
+    const onCheckedChange = vi.fn();
+
+    render(
+      <div>
+        <Field name="importText" invalid>
+          <FieldLabel>Paste CSV</FieldLabel>
+          <Textarea placeholder="Name, Email, Phone, Skill" />
+          <FieldError match>Paste at least one row.</FieldError>
+        </Field>
+        <label>
+          <Checkbox onCheckedChange={onCheckedChange}>
+            <CheckboxIndicator />
+          </Checkbox>
+          Show inactive Players
+        </label>
+      </div>,
+    );
+
+    const textarea = screen.getByLabelText("Paste CSV");
+    expect(textarea.getAttribute("aria-invalid")).toBe("true");
+
+    const checkbox = screen.getByRole("checkbox", { name: "Show inactive Players" });
+    expect(checkbox.getAttribute("aria-checked")).toBe("false");
+
+    checkbox.focus();
+    await user.keyboard(" ");
+    expect(onCheckedChange).toHaveBeenCalledWith(true, expect.anything());
+    expect(checkbox.getAttribute("aria-checked")).toBe("true");
   });
 });

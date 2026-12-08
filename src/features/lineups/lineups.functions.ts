@@ -7,12 +7,14 @@ import { zodValidator } from "#/server/errors.ts";
 import { authed } from "#/server/middleware.ts";
 import { getNotificationTransport } from "#/server/notifications.ts";
 import {
+  autoSuggestLineupSchema,
   leagueDayLineupKeySchema,
   publishLineupSchema,
   saveDraftLineupSchema,
   updatePublishedLineupSchema,
 } from "./lineups.schema.ts";
 import {
+  autoSuggestDraftLineup,
   getLeagueDayLineup,
   publishLeagueDayLineup,
   saveDraftLineup,
@@ -52,6 +54,21 @@ export const saveDraftLineupFn = createServerFn({ method: "POST" })
       data.seasonId,
       data.leagueDayId,
       data,
+    );
+  });
+
+export const autoSuggestLineupFn = createServerFn({ method: "POST" })
+  .middleware([authed])
+  .validator(zodValidator(autoSuggestLineupSchema))
+  .handler(async ({ context, data }) => {
+    return autoSuggestDraftLineup(
+      getDatabase().db,
+      systemClock,
+      context.organizer.id,
+      data.leagueId,
+      data.seasonId,
+      data.leagueDayId,
+      data.poolCourtSlots ? { poolCourtSlots: data.poolCourtSlots } : undefined,
     );
   });
 

@@ -16,6 +16,7 @@ import {
   submitAvailabilitySchema,
 } from "#/features/availability/availability.schema.ts";
 import {
+  autoSuggestLineupSchema,
   leagueDayLineupKeySchema,
   publishLineupSchema,
   saveDraftLineupSchema,
@@ -27,12 +28,14 @@ import type {
   LineupUpdateResult,
 } from "#/features/lineups/lineups.server.ts";
 import {
+  autoSuggestDraftLineup,
   getLeagueDayLineup,
   publishLeagueDayLineup,
   saveDraftLineup,
   updatePublishedLineup,
 } from "#/features/lineups/lineups.server.ts";
 import type {
+  AutoSuggestLineupInput,
   SaveDraftLineupInput,
   UpdatePublishedLineupInput,
 } from "#/features/lineups/lineups.schema.ts";
@@ -412,6 +415,12 @@ export type TestVisitor = {
     leagueDayId: string,
     input: Omit<SaveDraftLineupInput, "leagueId" | "seasonId" | "leagueDayId">,
   ): Promise<LeagueDayLineupDetail>;
+  autoSuggestDraftLineup(
+    leagueId: string,
+    seasonId: string,
+    leagueDayId: string,
+    options?: Omit<AutoSuggestLineupInput, "leagueId" | "seasonId" | "leagueDayId">,
+  ): Promise<LeagueDayLineupDetail>;
   publishLeagueDayLineup(
     leagueId: string,
     seasonId: string,
@@ -478,6 +487,7 @@ const validateSubmitAvailability = zodValidator(submitAvailabilitySchema);
 const validateLeagueDayAvailability = zodValidator(leagueDayAvailabilitySchema);
 const validateLeagueDayLineupKey = zodValidator(leagueDayLineupKeySchema);
 const validateSaveDraftLineup = zodValidator(saveDraftLineupSchema);
+const validateAutoSuggestLineup = zodValidator(autoSuggestLineupSchema);
 const validatePublishLineup = zodValidator(publishLineupSchema);
 const validateUpdatePublishedLineup = zodValidator(updatePublishedLineupSchema);
 
@@ -1070,6 +1080,24 @@ function createVisitor(
         parsed.seasonId,
         parsed.leagueDayId,
         parsed,
+      );
+    },
+    async autoSuggestDraftLineup(
+      leagueId: string,
+      seasonId: string,
+      leagueDayId: string,
+      options?: Omit<AutoSuggestLineupInput, "leagueId" | "seasonId" | "leagueDayId">,
+    ) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateAutoSuggestLineup({ ...options, leagueId, seasonId, leagueDayId });
+      return autoSuggestDraftLineup(
+        db,
+        clock,
+        organizer.id,
+        parsed.leagueId,
+        parsed.seasonId,
+        parsed.leagueDayId,
+        parsed.poolCourtSlots ? { poolCourtSlots: parsed.poolCourtSlots } : undefined,
       );
     },
     async publishLeagueDayLineup(

@@ -9,6 +9,16 @@ import {
   PublishedLineupDetails,
 } from "./components/published-lineup-display.tsx";
 
+const { mockAutoSuggestLineupFn } = vi.hoisted(() => ({
+  mockAutoSuggestLineupFn: vi.fn(),
+}));
+
+vi.mock("#/features/lineups/lineups.functions.ts", async (importOriginal) =>
+  Object.assign({}, await importOriginal(), {
+    autoSuggestLineupFn: mockAutoSuggestLineupFn,
+  }),
+);
+
 function makePlayer(
   id: string,
   name: string,
@@ -470,5 +480,123 @@ describe("LeagueDayLineupWorkspace & PublishedLineupDisplay UI controls (@ui-sdk
     expect(screen.getByText("7:45 PM EDT").isConnected).toBe(true);
     expect(screen.getAllByText("Needs Sub").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("Pool Five").isConnected).toBe(true);
+  });
+
+  it("renders Auto-suggest button in draft mode, triggers keyboard-accessible draft suggestion without publishing, disables when no Yes players, and hides when published", async () => {
+    const user = userEvent.setup();
+    const emptyYesDetail = buildPoolLineupDetail({
+      leagueDay: {
+        ...buildPoolLineupDetail().leagueDay,
+        lineupStatus: "draft",
+        lineupPublishedAt: null,
+        lineupUpdatedAt: null,
+      },
+      availability: {
+        counts: {
+          totalRoster: 2,
+          yes: 0,
+          maybe: 1,
+          no: 1,
+          nonResponder: 0,
+          sent: 2,
+          failed: 0,
+          optedOut: 0,
+        },
+        groups: {
+          yes: [],
+          maybe: [makePlayer("p-m", "Maybe Player", "maybe")],
+          no: [makePlayer("p-n", "No Player", "no")],
+          nonResponder: [],
+        },
+        players: [makePlayer("p-m", "Maybe Player", "maybe"), makePlayer("p-n", "No Player", "no")],
+      },
+      poolMatches: [
+        {
+          matchId: null,
+          sortOrder: 0,
+          court: "Court 1",
+          startTime: "18:30",
+          formattedTime: "6:30 PM EDT",
+          sideASlots: [
+            {
+              slotId: null,
+              side: "a",
+              position: 1,
+              status: "empty",
+              isSub: false,
+              player: null,
+              availability: null,
+              droppedOutPlayer: null,
+              droppedOutAt: null,
+            },
+          ],
+          sideBSlots: [
+            {
+              slotId: null,
+              side: "b",
+              position: 1,
+              status: "empty",
+              isSub: false,
+              player: null,
+              availability: null,
+              droppedOutPlayer: null,
+              droppedOutAt: null,
+            },
+          ],
+        },
+      ],
+      poolByes: [],
+    });
+
+    const { rerender } = render(
+      <LeagueDayLineupWorkspace detail={emptyYesDetail} onRefresh={vi.fn(async () => {})} />,
+    );
+
+    const disabledSuggestBtn = screen.getByRole("button", { name: "Auto-suggest" });
+    expect(disabledSuggestBtn.hasAttribute("disabled")).toBe(true);
+    expect(disabledSuggestBtn.hasAttribute("data-disabled")).toBe(true);
+
+    // With Yes players available in draft mode, Auto-suggest is enabled and activatable by keyboard.
+    const draftPoolDetail = buildPoolLineupDetail({
+      leagueDay: {
+        ...buildPoolLineupDetail().leagueDay,
+        lineupStatus: "draft",
+        lineupPublishedAt: null,
+        lineupUpdatedAt: null,
+      },
+    });
+    mockAutoSuggestLineupFn.mockReset();
+    mockAutoSuggestLineupFn.mockResolvedValueOnce(draftPoolDetail);
+    const onRefresh = vi.fn(async () => {});
+
+    rerender(<LeagueDayLineupWorkspace detail={draftPoolDetail} onRefresh={onRefresh} />);
+
+    const suggestBtn = screen.getByRole("button", { name: "Auto-suggest" });
+    expect(suggestBtn.hasAttribute("disabled")).toBe(false);
+    expect(suggestBtn.hasAttribute("data-disabled")).toBe(false);
+    suggestBtn.focus();
+    expect(document.activeElement).toBe(suggestBtn);
+    await user.keyboard("{Enter}");
+
+    await waitFor(() => {
+      expect(mockAutoSuggestLineupFn).toHaveBeenCalledWith({
+        data: {
+          leagueId: "league-pool",
+          seasonId: "season-pool",
+          leagueDayId: "day-pool-1",
+          poolCourtSlots: [{ court: "Court 1", startTime: "18:30" }],
+        },
+      });
+    });
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("status").textContent).toContain(
+      "Auto-suggest populated a draft Lineup",
+    );
+    expect(screen.getByRole("button", { name: "Publish Lineup" }).isConnected).toBe(true);
+
+    // When published, Auto-suggest button is hidden.
+    const publishedDetail = buildPoolLineupDetail();
+    rerender(<LeagueDayLineupWorkspace detail={publishedDetail} onRefresh={onRefresh} />);
+    expect(screen.queryByRole("button", { name: "Auto-suggest" })).toBeNull();
   });
 });

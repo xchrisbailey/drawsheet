@@ -9,20 +9,7 @@ import {
 } from "@ui-sdk/react/dialog";
 import type { ComponentProps } from "react";
 import type { ButtonSize, ButtonVariant } from "./button.tsx";
-
-const VARIANT_CLASSES: Record<ButtonVariant, string> = {
-  primary: "bg-primary text-on-primary border-transparent hover:bg-primary-hover",
-  secondary: "bg-bg-subtle text-text border-border-strong hover:bg-bg-muted",
-  ghost: "bg-transparent text-text-muted border-transparent hover:bg-bg-subtle hover:text-text",
-  danger: "bg-danger text-on-danger border-transparent hover:opacity-90",
-};
-
-const SIZE_CLASSES: Record<ButtonSize, string> = {
-  sm: "h-8 px-3 text-callout gap-1.5",
-  md: "h-10 px-4 text-body gap-2",
-  lg: "h-11 px-5 text-body gap-2",
-  icon: "h-8 w-8 p-0",
-};
+import { buttonVariants } from "./button.tsx";
 
 export const Dialog = BaseDialog;
 
@@ -36,12 +23,7 @@ export function DialogTrigger({
   size?: ButtonSize;
   className?: string;
 }) {
-  return (
-    <BaseDialogTrigger
-      className={`inline-flex items-center justify-center rounded-md border font-medium select-none touch-manipulation transition-colors duration-150 outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary data-disabled:opacity-50 data-disabled:pointer-events-none ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`.trim()}
-      {...props}
-    />
-  );
+  return <BaseDialogTrigger className={buttonVariants(variant, size, className)} {...props} />;
 }
 
 export function DialogBackdrop({
@@ -97,10 +79,5 @@ export function DialogClose({
   size?: ButtonSize;
   className?: string;
 }) {
-  return (
-    <BaseDialogClose
-      className={`inline-flex items-center justify-center rounded-md border font-medium select-none touch-manipulation transition-colors duration-150 outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary data-disabled:opacity-50 data-disabled:pointer-events-none ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`.trim()}
-      {...props}
-    />
-  );
+  return <BaseDialogClose className={buttonVariants(variant, size, className)} {...props} />;
 }

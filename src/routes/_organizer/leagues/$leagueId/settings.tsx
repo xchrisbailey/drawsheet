@@ -47,6 +47,7 @@ function LeagueSettingsPage() {
       <LeagueForm
         key={`${league.id}-${league.updatedAt.toString()}`}
         mode="edit"
+        lockStructure={league.hasSeasons}
         initialValues={{
           name: league.name,
           discipline: league.discipline,

@@ -1087,6 +1087,33 @@ export function LeagueDayLineupWorkspace({
             </Card>
           ) : (
             <div className="flex flex-col gap-3">
+              <div
+                aria-label="Notification delivery summary"
+                className="flex flex-wrap items-center gap-3 rounded-md border border-border bg-bg-surface px-3 py-2 text-caption text-text-muted"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-success" aria-hidden="true" />
+                  Sent:{" "}
+                  <span className="font-mono tabular-nums font-medium text-text">
+                    {availability.counts.sent}
+                  </span>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-danger" aria-hidden="true" />
+                  Failed:{" "}
+                  <span className="font-mono tabular-nums font-medium text-text">
+                    {availability.counts.failed}
+                  </span>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-warning" aria-hidden="true" />
+                  Opted out / STOP:{" "}
+                  <span className="font-mono tabular-nums font-medium text-text">
+                    {availability.counts.optedOut}
+                  </span>
+                </span>
+              </div>
+
               <AvailabilityGroupCard
                 title="Yes"
                 subtitle="Confirmed available"
@@ -1935,9 +1962,11 @@ function TeamSideSlots({
                   Pending invite: <strong>{meta.pendingInvite.candidateName}</strong>
                 </span>
                 {!disabled ? (
-                  <button
+                  <Button
                     type="button"
-                    className="font-medium underline hover:no-underline outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-xs"
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 px-1.5 text-caption font-medium text-warning-text underline hover:no-underline"
                     onClick={() => {
                       if (meta.pendingInvite) {
                         onCancelPendingInvite(meta.pendingInvite);
@@ -1945,7 +1974,7 @@ function TeamSideSlots({
                     }}
                   >
                     Cancel invite
-                  </button>
+                  </Button>
                 ) : null}
               </div>
             ) : null}
@@ -2122,6 +2151,14 @@ function AvailabilityGroupCard({
                     </Button>
                   ) : null}
                 </div>
+
+                {p.channelDeliveries
+                  .filter((d) => d.status === "failed" && d.error)
+                  .map((d) => (
+                    <p key={`${d.channel}-err`} className="text-caption text-danger-text">
+                      {d.channel.toUpperCase()} error: {d.error}
+                    </p>
+                  ))}
               </li>
             );
           })}

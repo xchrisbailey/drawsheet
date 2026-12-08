@@ -1,3 +1,4 @@
+import { useForm } from "@tanstack/react-form";
 import {
   ArrowLeftRightIcon,
   CalendarDaysIcon,
@@ -79,25 +80,157 @@ export function TeamSchedulePanel({
   // Add / Edit / Move Team Match dialog state
   const [matchDialogOpen, setMatchDialogOpen] = useState(false);
   const [editingMatch, setEditingMatch] = useState<SeasonTeamMatch | null>(null);
-  const [matchDayId, setMatchDayId] = useState<string>(leagueDays[0]?.id ?? "");
-  const [teamAId, setTeamAId] = useState<string>(teams[0]?.id ?? "");
-  const [teamBId, setTeamBId] = useState<string>(teams[1]?.id ?? "");
 
   // Swap opponents / Bye within a single League Day dialog state
   const [swapDay, setSwapDay] = useState<SeasonLeagueDay | null>(null);
-  const [swapFirstTeamId, setSwapFirstTeamId] = useState<string>("");
-  const [swapSecondTeamId, setSwapSecondTeamId] = useState<string>("");
 
   // Swap Team Match with another League Day's Team Match dialog state
   const [crossSwapSourceMatch, setCrossSwapSourceMatch] = useState<SeasonTeamMatch | null>(null);
-  const [crossSwapTargetMatchId, setCrossSwapTargetMatchId] = useState<string>("");
 
   // Set / Change Bye dialog state
   const [byeDay, setByeDay] = useState<SeasonLeagueDay | null>(null);
-  const [byeTeamPick, setByeTeamPick] = useState<string>("none");
 
   // Delete Team Match confirmation
   const [deletingMatch, setDeletingMatch] = useState<SeasonTeamMatch | null>(null);
+
+  const matchForm = useForm({
+    defaultValues: {
+      leagueDayId: leagueDays[0]?.id ?? "",
+      teamAId: teams[0]?.id ?? "",
+      teamBId: teams[1]?.id ?? "",
+    },
+    onSubmit: async ({ value }) => {
+      if (!value.leagueDayId || !value.teamAId || !value.teamBId) {
+        return;
+      }
+      setErrorMessage(null);
+      setBusy(true);
+      try {
+        if (editingMatch) {
+          await updateTeamMatchFn({
+            data: {
+              leagueId: league.id,
+              seasonId: season.id,
+              teamMatchId: editingMatch.id,
+              leagueDayId: value.leagueDayId,
+              teamAId: value.teamAId,
+              teamBId: value.teamBId,
+            },
+          });
+          setStatusNotice("Team Match updated.");
+        } else {
+          await createTeamMatchFn({
+            data: {
+              leagueId: league.id,
+              seasonId: season.id,
+              leagueDayId: value.leagueDayId,
+              teamAId: value.teamAId,
+              teamBId: value.teamBId,
+            },
+          });
+          setStatusNotice("Team Match added.");
+        }
+        setMatchDialogOpen(false);
+        await onRefresh();
+      } catch (error) {
+        setErrorMessage(toAppError(error).message);
+      } finally {
+        setBusy(false);
+      }
+    },
+  });
+
+  const swapDayForm = useForm({
+    defaultValues: {
+      firstTeamId: "",
+      secondTeamId: "",
+    },
+    onSubmit: async ({ value }) => {
+      if (!swapDay || !value.firstTeamId || !value.secondTeamId) {
+        return;
+      }
+      setErrorMessage(null);
+      setBusy(true);
+      try {
+        await swapTeamMatchTeamsFn({
+          data: {
+            leagueId: league.id,
+            seasonId: season.id,
+            leagueDayId: swapDay.id,
+            firstTeamId: value.firstTeamId,
+            secondTeamId: value.secondTeamId,
+          },
+        });
+        setSwapDay(null);
+        setStatusNotice(`Updated matchups on ${swapDay.date}.`);
+        await onRefresh();
+      } catch (error) {
+        setErrorMessage(toAppError(error).message);
+      } finally {
+        setBusy(false);
+      }
+    },
+  });
+
+  const crossSwapForm = useForm({
+    defaultValues: {
+      targetMatchId: "",
+    },
+    onSubmit: async ({ value }) => {
+      if (!crossSwapSourceMatch || !value.targetMatchId) {
+        return;
+      }
+      setErrorMessage(null);
+      setBusy(true);
+      try {
+        await swapTeamMatchesBetweenDaysFn({
+          data: {
+            leagueId: league.id,
+            seasonId: season.id,
+            firstMatchId: crossSwapSourceMatch.id,
+            secondMatchId: value.targetMatchId,
+          },
+        });
+        setCrossSwapSourceMatch(null);
+        setStatusNotice("Team Matches swapped between League Days.");
+        await onRefresh();
+      } catch (error) {
+        setErrorMessage(toAppError(error).message);
+      } finally {
+        setBusy(false);
+      }
+    },
+  });
+
+  const byeForm = useForm({
+    defaultValues: {
+      teamPick: "none",
+    },
+    onSubmit: async ({ value }) => {
+      if (!byeDay) {
+        return;
+      }
+      setErrorMessage(null);
+      setBusy(true);
+      try {
+        await setLeagueDayByeFn({
+          data: {
+            leagueId: league.id,
+            seasonId: season.id,
+            leagueDayId: byeDay.id,
+            teamId: value.teamPick === "none" ? null : value.teamPick,
+          },
+        });
+        setByeDay(null);
+        setStatusNotice(`Updated Bye assignment for ${byeDay.date}.`);
+        await onRefresh();
+      } catch (error) {
+        setErrorMessage(toAppError(error).message);
+      } finally {
+        setBusy(false);
+      }
+    },
+  });
 
   const matchesByDay = useMemo(() => {
     const map = new Map<string, Array<SeasonTeamMatch>>();
@@ -163,59 +296,22 @@ export function TeamSchedulePanel({
 
   function openAddMatchDialog(defaultDayId?: string) {
     setEditingMatch(null);
-    setMatchDayId(defaultDayId ?? leagueDays[0]?.id ?? "");
-    setTeamAId(teams[0]?.id ?? "");
-    setTeamBId(teams[1]?.id ?? teams[0]?.id ?? "");
+    matchForm.reset({
+      leagueDayId: defaultDayId ?? leagueDays[0]?.id ?? "",
+      teamAId: teams[0]?.id ?? "",
+      teamBId: teams[1]?.id ?? teams[0]?.id ?? "",
+    });
     setMatchDialogOpen(true);
   }
 
   function openEditMatchDialog(match: SeasonTeamMatch) {
     setEditingMatch(match);
-    setMatchDayId(match.leagueDayId);
-    setTeamAId(match.teamA.id);
-    setTeamBId(match.teamB.id);
+    matchForm.reset({
+      leagueDayId: match.leagueDayId,
+      teamAId: match.teamA.id,
+      teamBId: match.teamB.id,
+    });
     setMatchDialogOpen(true);
-  }
-
-  async function handleSaveMatch(event: React.FormEvent) {
-    event.preventDefault();
-    if (!matchDayId || !teamAId || !teamBId) {
-      return;
-    }
-    setErrorMessage(null);
-    setBusy(true);
-    try {
-      if (editingMatch) {
-        await updateTeamMatchFn({
-          data: {
-            leagueId: league.id,
-            seasonId: season.id,
-            teamMatchId: editingMatch.id,
-            leagueDayId: matchDayId,
-            teamAId,
-            teamBId,
-          },
-        });
-        setStatusNotice("Team Match updated.");
-      } else {
-        await createTeamMatchFn({
-          data: {
-            leagueId: league.id,
-            seasonId: season.id,
-            leagueDayId: matchDayId,
-            teamAId,
-            teamBId,
-          },
-        });
-        setStatusNotice("Team Match added.");
-      }
-      setMatchDialogOpen(false);
-      await onRefresh();
-    } catch (error) {
-      setErrorMessage(toAppError(error).message);
-    } finally {
-      setBusy(false);
-    }
   }
 
   function openSwapDayDialog(day: SeasonLeagueDay) {
@@ -228,99 +324,26 @@ export function TeamSchedulePanel({
       ]),
     );
     setSwapDay(day);
-    setSwapFirstTeamId(scheduledIds[0] ?? "");
-    setSwapSecondTeamId(scheduledIds[1] ?? scheduledIds[0] ?? "");
-  }
-
-  async function handleSwapOnDay(event: React.FormEvent) {
-    event.preventDefault();
-    if (!swapDay || !swapFirstTeamId || !swapSecondTeamId) {
-      return;
-    }
-    setErrorMessage(null);
-    setBusy(true);
-    try {
-      await swapTeamMatchTeamsFn({
-        data: {
-          leagueId: league.id,
-          seasonId: season.id,
-          leagueDayId: swapDay.id,
-          firstTeamId: swapFirstTeamId,
-          secondTeamId: swapSecondTeamId,
-        },
-      });
-      setSwapDay(null);
-      setStatusNotice(`Updated matchups on ${swapDay.date}.`);
-      await onRefresh();
-    } catch (error) {
-      setErrorMessage(toAppError(error).message);
-    } finally {
-      setBusy(false);
-    }
+    swapDayForm.reset({
+      firstTeamId: scheduledIds[0] ?? "",
+      secondTeamId: scheduledIds[1] ?? scheduledIds[0] ?? "",
+    });
   }
 
   function openCrossDaySwapDialog(match: SeasonTeamMatch) {
     const candidates = teamMatches.filter((m) => m.id !== match.id);
     setCrossSwapSourceMatch(match);
-    setCrossSwapTargetMatchId(candidates[0]?.id ?? "");
-  }
-
-  async function handleCrossDaySwap(event: React.FormEvent) {
-    event.preventDefault();
-    if (!crossSwapSourceMatch || !crossSwapTargetMatchId) {
-      return;
-    }
-    setErrorMessage(null);
-    setBusy(true);
-    try {
-      await swapTeamMatchesBetweenDaysFn({
-        data: {
-          leagueId: league.id,
-          seasonId: season.id,
-          firstMatchId: crossSwapSourceMatch.id,
-          secondMatchId: crossSwapTargetMatchId,
-        },
-      });
-      setCrossSwapSourceMatch(null);
-      setStatusNotice("Team Matches swapped between League Days.");
-      await onRefresh();
-    } catch (error) {
-      setErrorMessage(toAppError(error).message);
-    } finally {
-      setBusy(false);
-    }
+    crossSwapForm.reset({
+      targetMatchId: candidates[0]?.id ?? "",
+    });
   }
 
   function openByeDialog(day: SeasonLeagueDay) {
     const existing = (byesByDay.get(day.id) ?? [])[0];
     setByeDay(day);
-    setByeTeamPick(existing ? existing.teamId : "none");
-  }
-
-  async function handleSaveBye(event: React.FormEvent) {
-    event.preventDefault();
-    if (!byeDay) {
-      return;
-    }
-    setErrorMessage(null);
-    setBusy(true);
-    try {
-      await setLeagueDayByeFn({
-        data: {
-          leagueId: league.id,
-          seasonId: season.id,
-          leagueDayId: byeDay.id,
-          teamId: byeTeamPick === "none" ? null : byeTeamPick,
-        },
-      });
-      setByeDay(null);
-      setStatusNotice(`Updated Bye assignment for ${byeDay.date}.`);
-      await onRefresh();
-    } catch (error) {
-      setErrorMessage(toAppError(error).message);
-    } finally {
-      setBusy(false);
-    }
+    byeForm.reset({
+      teamPick: existing ? existing.teamId : "none",
+    });
   }
 
   async function handleDeleteMatch() {
@@ -691,7 +714,13 @@ export function TeamSchedulePanel({
       <Dialog open={matchDialogOpen} onOpenChange={setMatchDialogOpen}>
         <DialogBackdrop />
         <DialogContent>
-          <form className="flex flex-col gap-4" onSubmit={handleSaveMatch}>
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void matchForm.handleSubmit();
+            }}
+          >
             <div className="flex flex-col gap-1">
               <DialogTitle>
                 {editingMatch ? "Edit or Move Team Match" : "Add Team Match"}
@@ -703,90 +732,106 @@ export function TeamSchedulePanel({
               </DialogDescription>
             </div>
 
-            <Field name="matchLeagueDay">
-              <FieldLabel>League Day</FieldLabel>
-              <Select
-                items={dayItems}
-                value={matchDayId}
-                onValueChange={(next) => {
-                  if (typeof next === "string") {
-                    setMatchDayId(next);
-                  }
-                }}
-              >
-                <SelectTrigger aria-label="League Day">
-                  <SelectValue placeholder="Choose League Day..." />
-                </SelectTrigger>
-                <SelectContent>
-                  {dayItems.map((item) => (
-                    <SelectItem key={item.value} value={item.value}>
-                      {item.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
+            <matchForm.Field name="leagueDayId">
+              {(field) => (
+                <Field name="matchLeagueDay">
+                  <FieldLabel>League Day</FieldLabel>
+                  <Select
+                    items={dayItems}
+                    value={field.state.value}
+                    onValueChange={(next) => {
+                      if (typeof next === "string") {
+                        field.handleChange(next);
+                      }
+                    }}
+                  >
+                    <SelectTrigger aria-label="League Day">
+                      <SelectValue placeholder="Choose League Day..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {dayItems.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              )}
+            </matchForm.Field>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field name="teamA">
-                <FieldLabel>Team A</FieldLabel>
-                <Select
-                  items={teamItems}
-                  value={teamAId}
-                  onValueChange={(next) => {
-                    if (typeof next === "string") {
-                      setTeamAId(next);
-                    }
-                  }}
-                >
-                  <SelectTrigger aria-label="Team A">
-                    <SelectValue placeholder="Choose Team A..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {teamItems.map((item) => (
-                      <SelectItem key={item.value} value={item.value}>
-                        {item.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
+              <matchForm.Field name="teamAId">
+                {(field) => (
+                  <Field name="teamA">
+                    <FieldLabel>Team A</FieldLabel>
+                    <Select
+                      items={teamItems}
+                      value={field.state.value}
+                      onValueChange={(next) => {
+                        if (typeof next === "string") {
+                          field.handleChange(next);
+                        }
+                      }}
+                    >
+                      <SelectTrigger aria-label="Team A">
+                        <SelectValue placeholder="Choose Team A..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {teamItems.map((item) => (
+                          <SelectItem key={item.value} value={item.value}>
+                            {item.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                )}
+              </matchForm.Field>
 
-              <Field name="teamB">
-                <FieldLabel>Team B</FieldLabel>
-                <Select
-                  items={teamItems}
-                  value={teamBId}
-                  onValueChange={(next) => {
-                    if (typeof next === "string") {
-                      setTeamBId(next);
-                    }
-                  }}
-                >
-                  <SelectTrigger aria-label="Team B">
-                    <SelectValue placeholder="Choose Team B..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {teamItems.map((item) => (
-                      <SelectItem key={item.value} value={item.value}>
-                        {item.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </Field>
+              <matchForm.Field name="teamBId">
+                {(field) => (
+                  <Field name="teamB">
+                    <FieldLabel>Team B</FieldLabel>
+                    <Select
+                      items={teamItems}
+                      value={field.state.value}
+                      onValueChange={(next) => {
+                        if (typeof next === "string") {
+                          field.handleChange(next);
+                        }
+                      }}
+                    >
+                      <SelectTrigger aria-label="Team B">
+                        <SelectValue placeholder="Choose Team B..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {teamItems.map((item) => (
+                          <SelectItem key={item.value} value={item.value}>
+                            {item.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                )}
+              </matchForm.Field>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2">
-              <DialogClose disabled={busy}>Cancel</DialogClose>
-              <Button
-                type="submit"
-                variant="primary"
-                disabled={busy || !matchDayId || !teamAId || !teamBId}
-              >
-                {busy ? "Saving..." : editingMatch ? "Save Team Match" : "Add Team Match"}
-              </Button>
-            </div>
+            <matchForm.Subscribe selector={(state) => state.values}>
+              {(values) => (
+                <div className="flex justify-end gap-2 pt-2">
+                  <DialogClose disabled={busy}>Cancel</DialogClose>
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    disabled={busy || !values.leagueDayId || !values.teamAId || !values.teamBId}
+                  >
+                    {busy ? "Saving..." : editingMatch ? "Save Team Match" : "Add Team Match"}
+                  </Button>
+                </div>
+              )}
+            </matchForm.Subscribe>
           </form>
         </DialogContent>
       </Dialog>
@@ -802,7 +847,13 @@ export function TeamSchedulePanel({
       >
         <DialogBackdrop />
         <DialogContent>
-          <form className="flex flex-col gap-4" onSubmit={handleSwapOnDay}>
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void swapDayForm.handleSubmit();
+            }}
+          >
             <div className="flex flex-col gap-1">
               <DialogTitle>Swap Teams on {swapDay?.date}</DialogTitle>
               <DialogDescription>
@@ -811,64 +862,76 @@ export function TeamSchedulePanel({
               </DialogDescription>
             </div>
 
-            <Field name="swapFirstTeam">
-              <FieldLabel>First Team</FieldLabel>
-              <Select
-                items={swapDayScheduledOptions}
-                value={swapFirstTeamId}
-                onValueChange={(next) => {
-                  if (typeof next === "string") {
-                    setSwapFirstTeamId(next);
-                  }
-                }}
-              >
-                <SelectTrigger aria-label="First Team">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {swapDayScheduledOptions.map((opt) => (
-                    <SelectItem key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
+            <swapDayForm.Field name="firstTeamId">
+              {(field) => (
+                <Field name="swapFirstTeam">
+                  <FieldLabel>First Team</FieldLabel>
+                  <Select
+                    items={swapDayScheduledOptions}
+                    value={field.state.value}
+                    onValueChange={(next) => {
+                      if (typeof next === "string") {
+                        field.handleChange(next);
+                      }
+                    }}
+                  >
+                    <SelectTrigger aria-label="First Team">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {swapDayScheduledOptions.map((opt) => (
+                        <SelectItem key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              )}
+            </swapDayForm.Field>
 
-            <Field name="swapSecondTeam">
-              <FieldLabel>Second Team</FieldLabel>
-              <Select
-                items={swapDayScheduledOptions}
-                value={swapSecondTeamId}
-                onValueChange={(next) => {
-                  if (typeof next === "string") {
-                    setSwapSecondTeamId(next);
-                  }
-                }}
-              >
-                <SelectTrigger aria-label="Second Team">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {swapDayScheduledOptions.map((opt) => (
-                    <SelectItem key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
+            <swapDayForm.Field name="secondTeamId">
+              {(field) => (
+                <Field name="swapSecondTeam">
+                  <FieldLabel>Second Team</FieldLabel>
+                  <Select
+                    items={swapDayScheduledOptions}
+                    value={field.state.value}
+                    onValueChange={(next) => {
+                      if (typeof next === "string") {
+                        field.handleChange(next);
+                      }
+                    }}
+                  >
+                    <SelectTrigger aria-label="Second Team">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {swapDayScheduledOptions.map((opt) => (
+                        <SelectItem key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              )}
+            </swapDayForm.Field>
 
-            <div className="flex justify-end gap-2 pt-2">
-              <DialogClose disabled={busy}>Cancel</DialogClose>
-              <Button
-                type="submit"
-                variant="primary"
-                disabled={busy || !swapFirstTeamId || !swapSecondTeamId}
-              >
-                {busy ? "Swapping..." : "Swap Teams"}
-              </Button>
-            </div>
+            <swapDayForm.Subscribe selector={(state) => state.values}>
+              {(values) => (
+                <div className="flex justify-end gap-2 pt-2">
+                  <DialogClose disabled={busy}>Cancel</DialogClose>
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    disabled={busy || !values.firstTeamId || !values.secondTeamId}
+                  >
+                    {busy ? "Swapping..." : "Swap Teams"}
+                  </Button>
+                </div>
+              )}
+            </swapDayForm.Subscribe>
           </form>
         </DialogContent>
       </Dialog>
@@ -884,7 +947,13 @@ export function TeamSchedulePanel({
       >
         <DialogBackdrop />
         <DialogContent>
-          <form className="flex flex-col gap-4" onSubmit={handleCrossDaySwap}>
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void crossSwapForm.handleSubmit();
+            }}
+          >
             <div className="flex flex-col gap-1">
               <DialogTitle>Swap Team Match Date</DialogTitle>
               <DialogDescription>
@@ -897,36 +966,44 @@ export function TeamSchedulePanel({
               </DialogDescription>
             </div>
 
-            <Field name="crossSwapTarget">
-              <FieldLabel>Swap with Team Match</FieldLabel>
-              <Select
-                items={crossSwapTargetOptions}
-                value={crossSwapTargetMatchId}
-                onValueChange={(next) => {
-                  if (typeof next === "string") {
-                    setCrossSwapTargetMatchId(next);
-                  }
-                }}
-              >
-                <SelectTrigger aria-label="Target Team Match">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {crossSwapTargetOptions.map((opt) => (
-                    <SelectItem key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
+            <crossSwapForm.Field name="targetMatchId">
+              {(field) => (
+                <Field name="crossSwapTarget">
+                  <FieldLabel>Swap with Team Match</FieldLabel>
+                  <Select
+                    items={crossSwapTargetOptions}
+                    value={field.state.value}
+                    onValueChange={(next) => {
+                      if (typeof next === "string") {
+                        field.handleChange(next);
+                      }
+                    }}
+                  >
+                    <SelectTrigger aria-label="Target Team Match">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {crossSwapTargetOptions.map((opt) => (
+                        <SelectItem key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              )}
+            </crossSwapForm.Field>
 
-            <div className="flex justify-end gap-2 pt-2">
-              <DialogClose disabled={busy}>Cancel</DialogClose>
-              <Button type="submit" variant="primary" disabled={busy || !crossSwapTargetMatchId}>
-                {busy ? "Swapping..." : "Swap League Days"}
-              </Button>
-            </div>
+            <crossSwapForm.Subscribe selector={(state) => state.values}>
+              {(values) => (
+                <div className="flex justify-end gap-2 pt-2">
+                  <DialogClose disabled={busy}>Cancel</DialogClose>
+                  <Button type="submit" variant="primary" disabled={busy || !values.targetMatchId}>
+                    {busy ? "Swapping..." : "Swap League Days"}
+                  </Button>
+                </div>
+              )}
+            </crossSwapForm.Subscribe>
           </form>
         </DialogContent>
       </Dialog>
@@ -942,7 +1019,13 @@ export function TeamSchedulePanel({
       >
         <DialogBackdrop />
         <DialogContent>
-          <form className="flex flex-col gap-4" onSubmit={handleSaveBye}>
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void byeForm.handleSubmit();
+            }}
+          >
             <div className="flex flex-col gap-1">
               <DialogTitle>Bye Assignment · {byeDay?.date}</DialogTitle>
               <DialogDescription>
@@ -951,30 +1034,34 @@ export function TeamSchedulePanel({
               </DialogDescription>
             </div>
 
-            <Field name="byeTeam">
-              <FieldLabel>Team on Bye</FieldLabel>
-              <Select
-                items={[{ value: "none", label: "No Bye assigned" }, ...teamItems]}
-                value={byeTeamPick}
-                onValueChange={(next) => {
-                  if (typeof next === "string") {
-                    setByeTeamPick(next);
-                  }
-                }}
-              >
-                <SelectTrigger aria-label="Team on Bye">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">No Bye assigned</SelectItem>
-                  {teamItems.map((item) => (
-                    <SelectItem key={item.value} value={item.value}>
-                      {item.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </Field>
+            <byeForm.Field name="teamPick">
+              {(field) => (
+                <Field name="byeTeam">
+                  <FieldLabel>Team on Bye</FieldLabel>
+                  <Select
+                    items={[{ value: "none", label: "No Bye assigned" }, ...teamItems]}
+                    value={field.state.value}
+                    onValueChange={(next) => {
+                      if (typeof next === "string") {
+                        field.handleChange(next);
+                      }
+                    }}
+                  >
+                    <SelectTrigger aria-label="Team on Bye">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">No Bye assigned</SelectItem>
+                      {teamItems.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              )}
+            </byeForm.Field>
 
             <div className="flex justify-end gap-2 pt-2">
               <DialogClose disabled={busy}>Cancel</DialogClose>

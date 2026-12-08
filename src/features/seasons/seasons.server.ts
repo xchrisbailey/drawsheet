@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { requireLeagueAccess } from "#/features/leagues/leagues.server.ts";
 import { normalizeOptionalText } from "#/features/players/players.schema.ts";
@@ -14,11 +14,9 @@ import {
 import type { Clock } from "#/server/clock.ts";
 import type { Db } from "#/server/db.ts";
 import { AppError } from "#/server/errors.ts";
-import type {
-  NotificationChannel,
-  NotificationTransport,
-  NotificationType,
-} from "#/server/notifications.ts";
+import { getPreferredChannels } from "#/server/notification-helpers.ts";
+import type { NotificationTransport, NotificationType } from "#/server/notifications.ts";
+import { buildPlayerMagicUrl, hashToken } from "#/server/tokens.ts";
 import type {
   CourtSlot,
   LeagueDayStatus,
@@ -312,13 +310,9 @@ export type PublicSeasonView =
       standings?: SeasonStandings;
     };
 
-function hashShareToken(token: string): string {
-  return createHash("sha256").update(token).digest("hex");
-}
-
 function generateShareToken() {
   const token = randomBytes(24).toString("base64url");
-  return { token, tokenHash: hashShareToken(token) };
+  return { token, tokenHash: hashToken(token) };
 }
 
 export function buildSeasonSharePath(token: string): string {
@@ -457,7 +451,14 @@ function buildSeasonSummaries(
           db
             .select({ seasonId: teamMember.seasonId, count: sql<number>`count(*)` })
             .from(teamMember)
-            .where(inArray(teamMember.seasonId, seasonIds))
+            .innerJoin(player, eq(teamMember.playerId, player.id))
+            .where(
+              and(
+                inArray(teamMember.seasonId, seasonIds),
+                eq(player.active, true),
+                eq(player.isSubList, false),
+              ),
+            )
             .groupBy(teamMember.seasonId)
             .all(),
         )
@@ -465,7 +466,14 @@ function buildSeasonSummaries(
           db
             .select({ seasonId: seasonPoolMember.seasonId, count: sql<number>`count(*)` })
             .from(seasonPoolMember)
-            .where(inArray(seasonPoolMember.seasonId, seasonIds))
+            .innerJoin(player, eq(seasonPoolMember.playerId, player.id))
+            .where(
+              and(
+                inArray(seasonPoolMember.seasonId, seasonIds),
+                eq(player.active, true),
+                eq(player.isSubList, false),
+              ),
+            )
             .groupBy(seasonPoolMember.seasonId)
             .all(),
         );
@@ -474,7 +482,14 @@ function buildSeasonSummaries(
     db
       .select({ seasonId: seasonSubMember.seasonId, count: sql<number>`count(*)` })
       .from(seasonSubMember)
-      .where(inArray(seasonSubMember.seasonId, seasonIds))
+      .innerJoin(player, eq(seasonSubMember.playerId, player.id))
+      .where(
+        and(
+          inArray(seasonSubMember.seasonId, seasonIds),
+          eq(player.active, true),
+          eq(player.isSubList, true),
+        ),
+      )
       .groupBy(seasonSubMember.seasonId)
       .all(),
   );
@@ -562,11 +577,11 @@ export async function getSeasonDetail(
 
     const membersByTeam = new Map<string, Array<SeasonRosterPlayer>>();
     for (const m of memberRows) {
-      enrolledRegularIds.add(m.playerId);
       const rosterPlayer = playerMap.get(m.playerId);
-      if (!rosterPlayer) {
+      if (!rosterPlayer || !rosterPlayer.active || rosterPlayer.isSubList) {
         continue;
       }
+      enrolledRegularIds.add(m.playerId);
       const list = membersByTeam.get(m.teamId) ?? [];
       list.push(rosterPlayer);
       membersByTeam.set(m.teamId, list);
@@ -665,9 +680,9 @@ export async function getSeasonDetail(
       .all();
 
     for (const row of poolRows) {
-      enrolledRegularIds.add(row.playerId);
       const rosterPlayer = playerMap.get(row.playerId);
-      if (rosterPlayer) {
+      if (rosterPlayer && rosterPlayer.active && !rosterPlayer.isSubList) {
+        enrolledRegularIds.add(row.playerId);
         poolPlayers.push(rosterPlayer);
       }
     }
@@ -679,11 +694,12 @@ export async function getSeasonDetail(
     .from(seasonSubMember)
     .where(eq(seasonSubMember.seasonId, seasonId))
     .all();
-  const enrolledSubIds = new Set(subMemberRows.map((r) => r.playerId));
+  const enrolledSubIds = new Set<string>();
   const subListPlayers: Array<SeasonRosterPlayer> = [];
   for (const row of subMemberRows) {
     const subPlayer = playerMap.get(row.playerId);
-    if (subPlayer) {
+    if (subPlayer && subPlayer.active && subPlayer.isSubList) {
+      enrolledSubIds.add(row.playerId);
       subListPlayers.push(subPlayer);
     }
   }
@@ -1163,23 +1179,6 @@ export type LeagueDayRainoutResult = {
   optedOutCount: number;
   skippedOptedOutChannelCount: number;
 };
-
-function getPreferredChannels(
-  preferredChannel: PlayerNotificationChannel,
-): Array<NotificationChannel> {
-  if (preferredChannel === "both") {
-    return ["sms", "email"];
-  }
-  return [preferredChannel];
-}
-
-function buildPlayerMagicUrl(magicToken: string | null, baseURL: string): string | null {
-  if (!magicToken) {
-    return null;
-  }
-  const normalizedBase = baseURL.replace(/\/+$/, "");
-  return `${normalizedBase}/p/${encodeURIComponent(magicToken)}`;
-}
 
 type RainoutTargetPlayers = {
   recipientScope: "scheduled_players" | "enrolled_active_players";
@@ -3262,7 +3261,7 @@ export async function getPublicSeasonByToken(db: Db, token: string): Promise<Pub
     return { status: "invalid" };
   }
 
-  const tokenHash = hashShareToken(trimmed);
+  const tokenHash = hashToken(trimmed);
   const [row] = db
     .select({
       seasonRow: season,
@@ -3301,7 +3300,13 @@ export async function getPublicSeasonByToken(db: Db, token: string): Promise<Pub
       })
       .from(teamMember)
       .innerJoin(player, eq(teamMember.playerId, player.id))
-      .where(eq(teamMember.seasonId, seasonRow.id))
+      .where(
+        and(
+          eq(teamMember.seasonId, seasonRow.id),
+          eq(player.active, true),
+          eq(player.isSubList, false),
+        ),
+      )
       .orderBy(asc(player.name))
       .all();
 
@@ -3333,7 +3338,13 @@ export async function getPublicSeasonByToken(db: Db, token: string): Promise<Pub
       })
       .from(seasonPoolMember)
       .innerJoin(player, eq(seasonPoolMember.playerId, player.id))
-      .where(eq(seasonPoolMember.seasonId, seasonRow.id))
+      .where(
+        and(
+          eq(seasonPoolMember.seasonId, seasonRow.id),
+          eq(player.active, true),
+          eq(player.isSubList, false),
+        ),
+      )
       .orderBy(asc(player.name))
       .all();
 
@@ -3354,7 +3365,13 @@ export async function getPublicSeasonByToken(db: Db, token: string): Promise<Pub
     })
     .from(seasonSubMember)
     .innerJoin(player, eq(seasonSubMember.playerId, player.id))
-    .where(and(eq(seasonSubMember.seasonId, seasonRow.id), eq(player.active, true)))
+    .where(
+      and(
+        eq(seasonSubMember.seasonId, seasonRow.id),
+        eq(player.active, true),
+        eq(player.isSubList, true),
+      ),
+    )
     .orderBy(asc(player.name))
     .all();
 

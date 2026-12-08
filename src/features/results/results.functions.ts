@@ -5,7 +5,6 @@ import { zodValidator } from "#/server/errors.ts";
 import { authed } from "#/server/middleware.ts";
 import {
   organizerMatchResultKeySchema,
-  organizerMatchResultLockSchema,
   organizerSubmitMatchResultSchema,
   playerSubmitMatchResultSchema,
   seasonStandingsKeySchema,
@@ -14,7 +13,6 @@ import {
   clearMatchResultAsOrganizer,
   getMatchResultAudit,
   getSeasonStandingsForOrganizer,
-  setMatchResultLockAsOrganizer,
   submitMatchResultAsOrganizer,
   submitMatchResultAsPlayer,
 } from "./results.server.ts";
@@ -49,13 +47,6 @@ export const submitOrganizerMatchResultFn = createServerFn({ method: "POST" })
   .validator(zodValidator(organizerSubmitMatchResultSchema))
   .handler(async ({ context, data }) => {
     return submitMatchResultAsOrganizer(getDatabase().db, systemClock, context.organizer.id, data);
-  });
-
-export const setMatchResultLockFn = createServerFn({ method: "POST" })
-  .middleware([authed])
-  .validator(zodValidator(organizerMatchResultLockSchema))
-  .handler(async ({ context, data }) => {
-    return setMatchResultLockAsOrganizer(getDatabase().db, systemClock, context.organizer.id, data);
   });
 
 export const clearMatchResultFn = createServerFn({ method: "POST" })

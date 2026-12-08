@@ -1,11 +1,10 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, gte, inArray, isNull, ne } from "drizzle-orm";
 import { requireLeagueAccess } from "#/features/leagues/leagues.server.ts";
 import {
   dispatchDropoutAlerts,
   processPublishedDropoutTx,
 } from "#/features/lineups/lineups.server.ts";
-import { buildPlayerMagicPath } from "#/features/players/players.server.ts";
 import type { MatchResultSummary } from "#/features/results/results.schema.ts";
 import { loadMatchResultsForMatches } from "#/features/results/results.server.ts";
 import {
@@ -16,7 +15,9 @@ import {
 import type { Clock } from "#/server/clock.ts";
 import type { Db } from "#/server/db.ts";
 import { AppError } from "#/server/errors.ts";
-import type { NotificationChannel, NotificationTransport } from "#/server/notifications.ts";
+import { getPreferredChannels } from "#/server/notification-helpers.ts";
+import type { NotificationTransport } from "#/server/notifications.ts";
+import { buildPlayerMagicUrl, hashToken } from "#/server/tokens.ts";
 import type {
   AvailabilityResponse,
   LeagueDayStatus,
@@ -219,10 +220,6 @@ export type SchedulerTickResult = {
     recipientCount: number;
   }>;
 };
-
-function hashMagicToken(token: string): string {
-  return createHash("sha256").update(token).digest("hex");
-}
 
 function isPlayerEnrolledInSeason(
   db: Db,
@@ -548,7 +545,7 @@ export async function submitPlayerAvailability(
   input: { token: string; leagueDayId: string; response: AvailabilityResponse },
   options?: { notifications?: NotificationTransport; baseURL?: string },
 ): Promise<PlayerAvailabilityUpdateResult> {
-  const tokenHash = hashMagicToken(input.token);
+  const tokenHash = hashToken(input.token);
   const [foundPlayer] = db
     .select()
     .from(player)
@@ -719,15 +716,6 @@ function loadSeasonRegularRoster(
   }));
 }
 
-function getPreferredChannels(
-  preferredChannel: PlayerNotificationChannel,
-): Array<NotificationChannel> {
-  if (preferredChannel === "both") {
-    return ["sms", "email"];
-  }
-  return [preferredChannel];
-}
-
 function requireSeasonAndLeagueDay(
   db: Db,
   leagueId: string,
@@ -763,14 +751,6 @@ function requireSeasonAndLeagueDay(
   }
 
   return { seasonRow, dayRow };
-}
-
-function buildPlayerMagicUrl(magicToken: string | null, baseURL: string): string | null {
-  if (!magicToken) {
-    return null;
-  }
-  const normalizedBase = baseURL.replace(/\/+$/, "");
-  return `${normalizedBase}${buildPlayerMagicPath(magicToken)}`;
 }
 
 async function dispatchLeagueDayNotifications(

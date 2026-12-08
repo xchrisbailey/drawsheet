@@ -1,10 +1,11 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { requireLeagueAccess } from "#/features/leagues/leagues.server.ts";
 import { normalizeOptionalText } from "#/features/players/players.schema.ts";
 import type { Clock } from "#/server/clock.ts";
 import type { Db } from "#/server/db.ts";
 import { AppError } from "#/server/errors.ts";
+import { hashToken } from "#/server/tokens.ts";
 import type { MatchOutcome, MatchSetScore, MatchSide, TeamStandingsMode } from "#/server/schema.ts";
 import {
   league,
@@ -34,10 +35,6 @@ import {
   formatMatchScoreDisplay,
   formatSetsDisplay,
 } from "./results.schema.ts";
-
-function hashMagicToken(token: string): string {
-  return createHash("sha256").update(token).digest("hex");
-}
 
 function toMatchResultSummary(row: typeof matchResult.$inferSelect): MatchResultSummary {
   return {
@@ -515,7 +512,7 @@ export async function submitMatchResultAsPlayer(
   clock: Clock,
   input: MatchResultPayload & { token: string; matchId: string },
 ): Promise<MatchResultSummary> {
-  const tokenHash = hashMagicToken(input.token);
+  const tokenHash = hashToken(input.token);
   const [foundPlayer] = db
     .select()
     .from(player)

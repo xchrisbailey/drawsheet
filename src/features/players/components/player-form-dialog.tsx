@@ -1,3 +1,4 @@
+import { useForm } from "@tanstack/react-form";
 import { useState } from "react";
 import { Button } from "#/components/ui/button.tsx";
 import {
@@ -19,7 +20,6 @@ import { createPlayerFn, updatePlayerFn } from "#/features/players/players.funct
 import { playerInputSchema } from "#/features/players/players.schema.ts";
 import type { OrganizerPlayer } from "#/features/players/players.server.ts";
 import { toAppError } from "#/server/errors.ts";
-import type { PlayerNotificationChannel } from "#/server/schema.ts";
 
 type FieldErrors = Partial<Record<"name" | "email" | "phone" | "skillLabel", string>>;
 
@@ -72,88 +72,78 @@ function PlayerFormBody({
 }) {
   const isEdit = editingPlayer !== null;
 
-  const [name, setName] = useState(editingPlayer?.name ?? "");
-  const [email, setEmail] = useState(editingPlayer?.email ?? "");
-  const [phone, setPhone] = useState(editingPlayer?.phone ?? "");
-  const [preferredChannel, setPreferredChannel] = useState<PlayerNotificationChannel>(
-    editingPlayer?.preferredChannel ?? "email",
-  );
-  const [skillLabel, setSkillLabel] = useState(editingPlayer?.skillLabel ?? "");
-  const [isSubList, setIsSubList] = useState(editingPlayer?.isSubList ?? defaultIsSubList);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [serverError, setServerError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
 
-  async function handleSubmit(event: React.FormEvent) {
-    event.preventDefault();
-    setFieldErrors({});
-    setServerError(null);
+  const form = useForm({
+    defaultValues: {
+      name: editingPlayer?.name ?? "",
+      email: editingPlayer?.email ?? "",
+      phone: editingPlayer?.phone ?? "",
+      preferredChannel: editingPlayer?.preferredChannel ?? "email",
+      skillLabel: editingPlayer?.skillLabel ?? "",
+      isSubList: editingPlayer?.isSubList ?? defaultIsSubList,
+    },
+    onSubmit: async ({ value }) => {
+      setFieldErrors({});
+      setServerError(null);
 
-    const parsed = playerInputSchema.safeParse({
-      name,
-      email,
-      phone,
-      preferredChannel,
-      skillLabel,
-      isSubList,
-    });
+      const parsed = playerInputSchema.safeParse(value);
 
-    if (!parsed.success) {
-      const nextErrors: FieldErrors = {};
-      for (const issue of parsed.error.issues) {
-        const key = issue.path[0];
+      if (!parsed.success) {
+        const nextErrors: FieldErrors = {};
+        for (const issue of parsed.error.issues) {
+          const key = issue.path[0];
+          if (
+            (key === "name" || key === "email" || key === "phone" || key === "skillLabel") &&
+            !nextErrors[key]
+          ) {
+            nextErrors[key] = issue.message;
+          }
+        }
+        setFieldErrors(nextErrors);
+        if (Object.keys(nextErrors).length === 0) {
+          setServerError(
+            parsed.error.issues[0]?.message ?? "Check the Player details and try again.",
+          );
+        }
+        return;
+      }
+
+      try {
+        if (editingPlayer) {
+          await updatePlayerFn({
+            data: {
+              leagueId,
+              playerId: editingPlayer.id,
+              ...parsed.data,
+            },
+          });
+        } else {
+          await createPlayerFn({
+            data: {
+              leagueId,
+              ...parsed.data,
+            },
+          });
+        }
+        await onSaved();
+        onClose();
+      } catch (error) {
+        const appErr = toAppError(error);
         if (
-          (key === "name" || key === "email" || key === "phone" || key === "skillLabel") &&
-          !nextErrors[key]
+          appErr.field === "name" ||
+          appErr.field === "email" ||
+          appErr.field === "phone" ||
+          appErr.field === "skillLabel"
         ) {
-          nextErrors[key] = issue.message;
+          setFieldErrors({ [appErr.field]: appErr.message });
+        } else {
+          setServerError(appErr.message);
         }
       }
-      setFieldErrors(nextErrors);
-      if (Object.keys(nextErrors).length === 0) {
-        setServerError(
-          parsed.error.issues[0]?.message ?? "Check the Player details and try again.",
-        );
-      }
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      if (editingPlayer) {
-        await updatePlayerFn({
-          data: {
-            leagueId,
-            playerId: editingPlayer.id,
-            ...parsed.data,
-          },
-        });
-      } else {
-        await createPlayerFn({
-          data: {
-            leagueId,
-            ...parsed.data,
-          },
-        });
-      }
-      await onSaved();
-      onClose();
-    } catch (error) {
-      const appErr = toAppError(error);
-      if (
-        appErr.field === "name" ||
-        appErr.field === "email" ||
-        appErr.field === "phone" ||
-        appErr.field === "skillLabel"
-      ) {
-        setFieldErrors({ [appErr.field]: appErr.message });
-      } else {
-        setServerError(appErr.message);
-      }
-    } finally {
-      setSubmitting(false);
-    }
-  }
+    },
+  });
 
   return (
     <>
@@ -175,100 +165,142 @@ function PlayerFormBody({
         </div>
       ) : null}
 
-      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-        <Field name="name" invalid={Boolean(fieldErrors.name)}>
-          <FieldLabel>Name</FieldLabel>
-          <Input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Alice Mercer"
-            autoFocus
-          />
-          {fieldErrors.name ? <FieldError match>{fieldErrors.name}</FieldError> : null}
-        </Field>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          void form.handleSubmit();
+        }}
+        className="flex flex-col gap-4"
+      >
+        <form.Field name="name">
+          {(field) => (
+            <Field name={field.name} invalid={Boolean(fieldErrors.name)}>
+              <FieldLabel>Name</FieldLabel>
+              <Input
+                value={field.state.value}
+                onValueChange={(next) => field.handleChange(next)}
+                placeholder="Alice Mercer"
+                autoFocus
+              />
+              {fieldErrors.name ? <FieldError match>{fieldErrors.name}</FieldError> : null}
+            </Field>
+          )}
+        </form.Field>
 
-        <Field name="preferredChannel">
-          <FieldLabel>Preferred notification channel</FieldLabel>
-          <SegmentedControl
-            value={preferredChannel}
-            onValueChange={(next) => {
-              if (next === "email" || next === "sms" || next === "both") {
-                setPreferredChannel(next);
-              }
-            }}
-          >
-            <SegmentedControlIndicator />
-            <SegmentedControlItem value="email">Email</SegmentedControlItem>
-            <SegmentedControlItem value="sms">SMS</SegmentedControlItem>
-            <SegmentedControlItem value="both">Both</SegmentedControlItem>
-          </SegmentedControl>
-        </Field>
+        <form.Field name="preferredChannel">
+          {(field) => (
+            <Field name={field.name}>
+              <FieldLabel>Preferred notification channel</FieldLabel>
+              <SegmentedControl
+                value={field.state.value}
+                onValueChange={(next) => {
+                  if (next === "email" || next === "sms" || next === "both") {
+                    field.handleChange(next);
+                  }
+                }}
+              >
+                <SegmentedControlIndicator />
+                <SegmentedControlItem value="email">Email</SegmentedControlItem>
+                <SegmentedControlItem value="sms">SMS</SegmentedControlItem>
+                <SegmentedControlItem value="both">Both</SegmentedControlItem>
+              </SegmentedControl>
+            </Field>
+          )}
+        </form.Field>
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field name="email" invalid={Boolean(fieldErrors.email)}>
-            <FieldLabel>Email{preferredChannel === "sms" ? " (optional)" : ""}</FieldLabel>
-            <Input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="alice@example.com"
-            />
-            {fieldErrors.email ? <FieldError match>{fieldErrors.email}</FieldError> : null}
-          </Field>
+        <form.Subscribe selector={(state) => state.values.preferredChannel}>
+          {(preferredChannel) => (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <form.Field name="email">
+                {(field) => (
+                  <Field name={field.name} invalid={Boolean(fieldErrors.email)}>
+                    <FieldLabel>Email{preferredChannel === "sms" ? " (optional)" : ""}</FieldLabel>
+                    <Input
+                      type="email"
+                      value={field.state.value}
+                      onValueChange={(next) => field.handleChange(next)}
+                      placeholder="alice@example.com"
+                    />
+                    {fieldErrors.email ? <FieldError match>{fieldErrors.email}</FieldError> : null}
+                  </Field>
+                )}
+              </form.Field>
 
-          <Field name="phone" invalid={Boolean(fieldErrors.phone)}>
-            <FieldLabel>Phone{preferredChannel === "email" ? " (optional)" : ""}</FieldLabel>
-            <Input
-              type="tel"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              placeholder="555-201-0001"
-            />
-            {fieldErrors.phone ? <FieldError match>{fieldErrors.phone}</FieldError> : null}
-          </Field>
-        </div>
+              <form.Field name="phone">
+                {(field) => (
+                  <Field name={field.name} invalid={Boolean(fieldErrors.phone)}>
+                    <FieldLabel>
+                      Phone{preferredChannel === "email" ? " (optional)" : ""}
+                    </FieldLabel>
+                    <Input
+                      type="tel"
+                      value={field.state.value}
+                      onValueChange={(next) => field.handleChange(next)}
+                      placeholder="555-201-0001"
+                    />
+                    {fieldErrors.phone ? <FieldError match>{fieldErrors.phone}</FieldError> : null}
+                  </Field>
+                )}
+              </form.Field>
+            </div>
+          )}
+        </form.Subscribe>
 
-        <Field name="skillLabel" invalid={Boolean(fieldErrors.skillLabel)}>
-          <FieldLabel>Skill label (optional)</FieldLabel>
-          <Input
-            value={skillLabel}
-            onChange={(e) => setSkillLabel(e.target.value)}
-            placeholder="4.0, A, or Intermediate"
-          />
-          <FieldDescription>
-            Static organizer-assigned label shown on Lineups and player views.
-          </FieldDescription>
-          {fieldErrors.skillLabel ? <FieldError match>{fieldErrors.skillLabel}</FieldError> : null}
-        </Field>
+        <form.Field name="skillLabel">
+          {(field) => (
+            <Field name={field.name} invalid={Boolean(fieldErrors.skillLabel)}>
+              <FieldLabel>Skill label (optional)</FieldLabel>
+              <Input
+                value={field.state.value}
+                onValueChange={(next) => field.handleChange(next)}
+                placeholder="4.0, A, or Intermediate"
+              />
+              <FieldDescription>
+                Static organizer-assigned label shown on Lineups and player views.
+              </FieldDescription>
+              {fieldErrors.skillLabel ? (
+                <FieldError match>{fieldErrors.skillLabel}</FieldError>
+              ) : null}
+            </Field>
+          )}
+        </form.Field>
 
-        <Field name="rosterRole">
-          <FieldLabel>Roster placement</FieldLabel>
-          <SegmentedControl
-            value={isSubList ? "sub" : "roster"}
-            onValueChange={(next) => {
-              if (next === "sub") {
-                setIsSubList(true);
-              } else if (next === "roster") {
-                setIsSubList(false);
-              }
-            }}
-          >
-            <SegmentedControlIndicator />
-            <SegmentedControlItem value="roster">Regular roster</SegmentedControlItem>
-            <SegmentedControlItem value="sub">Sub List</SegmentedControlItem>
-          </SegmentedControl>
-          <FieldDescription>
-            Sub List Players skip weekly Availability asks and are contacted when open spots need a
-            Sub.
-          </FieldDescription>
-        </Field>
+        <form.Field name="isSubList">
+          {(field) => (
+            <Field name="rosterRole">
+              <FieldLabel>Roster placement</FieldLabel>
+              <SegmentedControl
+                value={field.state.value ? "sub" : "roster"}
+                onValueChange={(next) => {
+                  if (next === "sub") {
+                    field.handleChange(true);
+                  } else if (next === "roster") {
+                    field.handleChange(false);
+                  }
+                }}
+              >
+                <SegmentedControlIndicator />
+                <SegmentedControlItem value="roster">Regular roster</SegmentedControlItem>
+                <SegmentedControlItem value="sub">Sub List</SegmentedControlItem>
+              </SegmentedControl>
+              <FieldDescription>
+                Sub List Players skip weekly Availability asks and are contacted when open spots
+                need a Sub.
+              </FieldDescription>
+            </Field>
+          )}
+        </form.Field>
 
-        <div className="flex flex-wrap justify-end gap-2 pt-2">
-          <DialogClose>Cancel</DialogClose>
-          <Button type="submit" disabled={submitting}>
-            {submitting ? "Saving…" : isEdit ? "Save changes" : "Add Player"}
-          </Button>
-        </div>
+        <form.Subscribe selector={(state) => state.isSubmitting}>
+          {(submitting) => (
+            <div className="flex flex-wrap justify-end gap-2 pt-2">
+              <DialogClose>Cancel</DialogClose>
+              <Button type="submit" disabled={submitting}>
+                {submitting ? "Saving…" : isEdit ? "Save changes" : "Add Player"}
+              </Button>
+            </div>
+          )}
+        </form.Subscribe>
       </form>
     </>
   );

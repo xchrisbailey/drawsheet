@@ -34,6 +34,7 @@ import {
   SegmentedControlIndicator,
   SegmentedControlItem,
 } from "#/components/ui/segmented-control.tsx";
+import { nextCourtName } from "#/features/leagues/court-slots.ts";
 import type { LeagueInput } from "#/features/leagues/leagues.schema.ts";
 import {
   isValidIanaTimeZone,
@@ -41,16 +42,12 @@ import {
   SUPPORTED_TIMEZONES,
 } from "#/features/leagues/leagues.schema.ts";
 import { toAppError } from "#/server/errors.ts";
-import type {
-  CourtSlot,
-  LeagueDiscipline,
-  LeagueFormat,
-  TeamStandingsMode,
-} from "#/server/schema.ts";
+import type { LeagueDiscipline, LeagueFormat, TeamStandingsMode } from "#/server/schema.ts";
 
 export type LeagueFormProps = {
   mode: "create" | "edit";
   initialValues?: LeagueInput;
+  lockStructure?: boolean;
   submitLabel: string;
   pendingLabel: string;
   onSubmit: (values: LeagueInput) => Promise<void>;
@@ -65,17 +62,6 @@ function defaultBrowserTimezone(): string {
     }
   }
   return "America/New_York";
-}
-
-function nextCourtName(slots: Array<CourtSlot>): string {
-  const last = slots.at(-1)?.court ?? "";
-  const match = /^(.*?)(\d+)$/.exec(last.trim());
-  if (match) {
-    const prefix = match[1] ?? "";
-    const num = Number.parseInt(match[2] ?? "0", 10);
-    return `${prefix}${num + 1}`;
-  }
-  return `Court ${slots.length + 1}`;
 }
 
 function addMinutesToTime(hhmm: string, deltaMinutes: number): string {
@@ -94,6 +80,7 @@ function addMinutesToTime(hhmm: string, deltaMinutes: number): string {
 export function LeagueForm({
   mode,
   initialValues,
+  lockStructure = false,
   submitLabel,
   pendingLabel,
   onSubmit,
@@ -224,11 +211,18 @@ export function LeagueForm({
             <div className="grid gap-4 sm:grid-cols-2">
               <form.Field name="discipline">
                 {(field) => (
-                  <Field name={field.name}>
+                  <Field
+                    name={field.name}
+                    invalid={serverError?.field === "discipline" ? true : undefined}
+                  >
                     <FieldLabel>Discipline</FieldLabel>
                     <SegmentedControl
+                      disabled={lockStructure}
                       value={field.state.value}
                       onValueChange={(next) => {
+                        if (lockStructure) {
+                          return;
+                        }
                         if (next === "singles" || next === "doubles") {
                           field.handleChange(next satisfies LeagueDiscipline);
                           setSavedNotice(false);
@@ -240,19 +234,31 @@ export function LeagueForm({
                       <SegmentedControlItem value="doubles">Doubles</SegmentedControlItem>
                     </SegmentedControl>
                     <FieldDescription>
-                      Leagues are strictly singles or doubles—never mixed.
+                      {lockStructure
+                        ? "Locked once a Season exists for this League."
+                        : "Leagues are strictly singles or doubles—never mixed."}
                     </FieldDescription>
+                    {serverError?.field === "discipline" ? (
+                      <FieldError match>{serverError.message}</FieldError>
+                    ) : null}
                   </Field>
                 )}
               </form.Field>
 
               <form.Field name="format">
                 {(field) => (
-                  <Field name={field.name}>
+                  <Field
+                    name={field.name}
+                    invalid={serverError?.field === "format" ? true : undefined}
+                  >
                     <FieldLabel>Format</FieldLabel>
                     <SegmentedControl
+                      disabled={lockStructure}
                       value={field.state.value}
                       onValueChange={(next) => {
+                        if (lockStructure) {
+                          return;
+                        }
                         if (next === "team" || next === "pool") {
                           field.handleChange(next satisfies LeagueFormat);
                           if (next === "team") {
@@ -274,8 +280,13 @@ export function LeagueForm({
                       <SegmentedControlItem value="pool">Pool</SegmentedControlItem>
                     </SegmentedControl>
                     <FieldDescription>
-                      Team uses fixed Team rosters; Pool pairs individual Players each League Day.
+                      {lockStructure
+                        ? "Locked once a Season exists for this League."
+                        : "Team uses fixed Team rosters; Pool pairs individual Players each League Day."}
                     </FieldDescription>
+                    {serverError?.field === "format" ? (
+                      <FieldError match>{serverError.message}</FieldError>
+                    ) : null}
                   </Field>
                 )}
               </form.Field>

@@ -6,7 +6,6 @@ import type {
 } from "#/features/availability/availability.server.ts";
 import { getLeagueDayAvailability } from "#/features/availability/availability.server.ts";
 import { requireLeagueAccess } from "#/features/leagues/leagues.server.ts";
-import { buildPlayerMagicPath } from "#/features/players/players.server.ts";
 import type { TeamRef } from "#/features/seasons/seasons.server.ts";
 import {
   formatCourtTimeShort,
@@ -16,11 +15,9 @@ import {
 import type { Clock } from "#/server/clock.ts";
 import type { Db } from "#/server/db.ts";
 import { AppError } from "#/server/errors.ts";
-import type {
-  NotificationChannel,
-  NotificationTransport,
-  NotificationType,
-} from "#/server/notifications.ts";
+import { getPreferredChannels } from "#/server/notification-helpers.ts";
+import type { NotificationTransport, NotificationType } from "#/server/notifications.ts";
+import { buildPlayerMagicUrl } from "#/server/tokens.ts";
 import type {
   AvailabilityResponse,
   CourtSlot,
@@ -1509,23 +1506,6 @@ export type LineupPublishResult = {
   failedCount: number;
   optedOutCount: number;
 };
-
-function getPreferredChannels(
-  preferredChannel: PlayerNotificationChannel,
-): Array<NotificationChannel> {
-  if (preferredChannel === "both") {
-    return ["sms", "email"];
-  }
-  return [preferredChannel];
-}
-
-function buildPlayerMagicUrl(magicToken: string | null, baseURL: string): string | null {
-  if (!magicToken) {
-    return null;
-  }
-  const normalizedBase = baseURL.replace(/\/+$/, "");
-  return `${normalizedBase}${buildPlayerMagicPath(magicToken)}`;
-}
 
 export async function dispatchPlayerNotification(
   db: Db,

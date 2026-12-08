@@ -512,4 +512,98 @@ describe("leagues, defaults & co-organizer access application seam", () => {
       (err: unknown) => toAppError(err).code === "CONFLICT",
     );
   });
+
+  it("allows discipline and format edits before any Season exists, exposes hasSeasons, and rejects changing them with CONFLICT once a Season exists", async () => {
+    harness = createTestHarness();
+
+    await harness.signUp({
+      name: "Guard Organizer",
+      email: "guard@clubtennis.org",
+      password: "match-point-11",
+    });
+
+    const created = await harness.createLeague({
+      name: "Thursday League",
+      discipline: "singles",
+      format: "pool",
+      timezone: "America/New_York",
+      defaultVenue: "Park Courts",
+      defaultCourtSlots: [{ court: "Court 1", startTime: "18:00" }],
+      defaultAskDaysBefore: 5,
+      defaultReminderDaysBefore: 2,
+    });
+    expect(created.hasSeasons).toBe(false);
+
+    // Before any Season exists, changing discipline and format succeeds.
+    const editedBeforeSeason = await harness.updateLeague(created.id, {
+      name: "Thursday League",
+      discipline: "doubles",
+      format: "team",
+      timezone: "America/New_York",
+      defaultVenue: "Park Courts",
+      defaultCourtSlots: [{ court: "Court 1", startTime: "18:00" }],
+      teamLinesPerMatch: 2,
+      teamStandingsMode: "team_match_wins",
+      defaultAskDaysBefore: 5,
+      defaultReminderDaysBefore: 2,
+    });
+    expect(editedBeforeSeason.discipline).toBe("doubles");
+    expect(editedBeforeSeason.format).toBe("team");
+    expect(editedBeforeSeason.hasSeasons).toBe(false);
+
+    // Create a Season.
+    await harness.createSeason(created.id, {
+      name: "Spring 2026",
+      startDate: "2026-05-07",
+      endDate: "2026-06-11",
+    });
+
+    const withSeason = await harness.getLeague(created.id);
+    expect(withSeason.hasSeasons).toBe(true);
+
+    // Changing discipline or format now fails with CONFLICT.
+    await expect(
+      harness.updateLeague(created.id, {
+        name: "Thursday League",
+        discipline: "singles",
+        format: "team",
+        timezone: "America/New_York",
+        defaultVenue: "Park Courts",
+        defaultCourtSlots: [{ court: "Court 1", startTime: "18:00" }],
+        teamLinesPerMatch: 2,
+        teamStandingsMode: "team_match_wins",
+        defaultAskDaysBefore: 5,
+        defaultReminderDaysBefore: 2,
+      }),
+    ).rejects.toSatisfy((err: unknown) => toAppError(err).code === "CONFLICT");
+
+    await expect(
+      harness.updateLeague(created.id, {
+        name: "Thursday League",
+        discipline: "doubles",
+        format: "pool",
+        timezone: "America/New_York",
+        defaultVenue: "Park Courts",
+        defaultCourtSlots: [{ court: "Court 1", startTime: "18:00" }],
+        defaultAskDaysBefore: 5,
+        defaultReminderDaysBefore: 2,
+      }),
+    ).rejects.toSatisfy((err: unknown) => toAppError(err).code === "CONFLICT");
+
+    // Non-structural settings can still be updated while keeping discipline and format unchanged.
+    const updatedVenue = await harness.updateLeague(created.id, {
+      name: "Thursday Doubles Team",
+      discipline: "doubles",
+      format: "team",
+      timezone: "America/New_York",
+      defaultVenue: "Clubhouse Courts",
+      defaultCourtSlots: [{ court: "Court 1", startTime: "18:30" }],
+      teamLinesPerMatch: 2,
+      teamStandingsMode: "team_match_wins",
+      defaultAskDaysBefore: 6,
+      defaultReminderDaysBefore: 2,
+    });
+    expect(updatedVenue.defaultVenue).toBe("Clubhouse Courts");
+    expect(updatedVenue.hasSeasons).toBe(true);
+  });
 });

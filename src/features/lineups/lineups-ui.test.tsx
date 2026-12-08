@@ -679,4 +679,85 @@ describe("LeagueDayLineupWorkspace & PublishedLineupDisplay UI controls (@ui-sdk
     rerender(<LeagueDayLineupWorkspace detail={publishedDetail} onRefresh={onRefresh} />);
     expect(screen.queryByRole("button", { name: "Auto-suggest" })).toBeNull();
   });
+
+  it("renders aggregate notification delivery counts and per-player delivery failure error reasons", () => {
+    const failedPlayer: LeagueDayPlayerAvailability = {
+      ...makePlayer("p-fail", "Frank Failed", null, "team-a", "Alpha"),
+      preferredChannel: "both",
+      phone: "555-123-4567",
+      deliveryStatus: "failed",
+      channelDeliveries: [
+        {
+          channel: "email",
+          recipient: "frank@example.com",
+          notificationType: "availability_ask",
+          status: "sent",
+          sentAt: new Date("2026-05-01T14:00:00.000Z"),
+          error: null,
+        },
+        {
+          channel: "sms",
+          recipient: "555-123-4567",
+          notificationType: "availability_ask",
+          status: "failed",
+          sentAt: null,
+          error: "Carrier rejected unreachable number",
+        },
+      ],
+    };
+    const optedOutPlayer: LeagueDayPlayerAvailability = {
+      ...makePlayer("p-stop", "Olive OptedOut", null, "team-b", "Beta"),
+      preferredChannel: "sms",
+      phone: "555-999-0000",
+      email: null,
+      smsOptedOut: true,
+      deliveryStatus: "opted_out",
+      channelDeliveries: [
+        {
+          channel: "sms",
+          recipient: "555-999-0000",
+          notificationType: "availability_ask",
+          status: "opted_out",
+          sentAt: null,
+          error: null,
+        },
+      ],
+    };
+
+    const detail = buildTeamLineupDetail({
+      availability: {
+        counts: {
+          totalRoster: 3,
+          yes: 1,
+          maybe: 0,
+          no: 0,
+          nonResponder: 2,
+          sent: 1,
+          failed: 1,
+          optedOut: 1,
+        },
+        groups: {
+          yes: [makePlayer("p-a1", "Alice Alpha", "yes", "team-a", "Alpha")],
+          maybe: [],
+          no: [],
+          nonResponder: [failedPlayer, optedOutPlayer],
+        },
+        players: [
+          makePlayer("p-a1", "Alice Alpha", "yes", "team-a", "Alpha"),
+          failedPlayer,
+          optedOutPlayer,
+        ],
+      },
+    });
+
+    render(<LeagueDayLineupWorkspace detail={detail} onRefresh={vi.fn(async () => {})} />);
+
+    const summary = screen.getByLabelText("Notification delivery summary");
+    expect(summary.textContent).toContain("Sent: 1");
+    expect(summary.textContent).toContain("Failed: 1");
+    expect(summary.textContent).toContain("Opted out / STOP: 1");
+    expect(screen.getByText("SMS error: Carrier rejected unreachable number").isConnected).toBe(
+      true,
+    );
+  });
 });

@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
 import type { PlayerPortalLeagueDay } from "#/features/availability/availability.server.ts";
 import { getPlayerPortalUpcomingLeagueDays } from "#/features/availability/availability.server.ts";
@@ -11,13 +11,22 @@ import type { Clock } from "#/server/clock.ts";
 import { systemClock } from "#/server/clock.ts";
 import type { Db } from "#/server/db.ts";
 import { AppError } from "#/server/errors.ts";
+import { buildPlayerMagicPath, buildPlayerMagicUrl, hashToken } from "#/server/tokens.ts";
 import type {
   CourtSlot,
   LeagueDiscipline,
   LeagueFormat,
   PlayerNotificationChannel,
 } from "#/server/schema.ts";
-import { league, player, season, team, teamMember } from "#/server/schema.ts";
+import {
+  league,
+  player,
+  season,
+  seasonPoolMember,
+  seasonSubMember,
+  team,
+  teamMember,
+} from "#/server/schema.ts";
 import type { ParsedPlayerInput } from "./players.schema.ts";
 import {
   isValidEmail,
@@ -134,26 +143,12 @@ export type PlayerPortalView =
       futureLeagueDays: Array<PlayerPortalLeagueDay>;
     };
 
-function hashMagicToken(token: string): string {
-  return createHash("sha256").update(token).digest("hex");
-}
-
 export function generateMagicToken() {
   const token = randomBytes(24).toString("base64url");
-  return { token, tokenHash: hashMagicToken(token) };
+  return { token, tokenHash: hashToken(token) };
 }
 
-export function buildPlayerMagicPath(token: string): string {
-  return `/p/${encodeURIComponent(token)}`;
-}
-
-function buildPlayerMagicUrl(token: string | null, baseURL: string): string | null {
-  if (!token) {
-    return null;
-  }
-  const normalizedBase = baseURL.replace(/\/+$/, "");
-  return `${normalizedBase}${buildPlayerMagicPath(token)}`;
-}
+export { buildPlayerMagicPath };
 
 export function toOrganizerPlayer(
   row: typeof player.$inferSelect,
@@ -396,10 +391,97 @@ export async function updatePlayer(
     if (!row) {
       throw new AppError("NOT_FOUND", "Player not found in this League.");
     }
+    syncPlayerSeasonMembershipsTx(tx, leagueId, row, now);
     return row;
   });
 
   return toOrganizerPlayer(updated, baseURL);
+}
+
+type DbTx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+function syncPlayerSeasonMembershipsTx(
+  tx: DbTx,
+  leagueId: string,
+  playerRow: { id: string; active: boolean; isSubList: boolean },
+  now: Date,
+): void {
+  const seasonIds = tx
+    .select({ id: season.id })
+    .from(season)
+    .where(eq(season.leagueId, leagueId))
+    .all()
+    .map((s) => s.id);
+
+  if (seasonIds.length === 0) {
+    return;
+  }
+
+  if (playerRow.isSubList) {
+    tx.delete(teamMember)
+      .where(and(eq(teamMember.playerId, playerRow.id), inArray(teamMember.seasonId, seasonIds)))
+      .run();
+    tx.delete(seasonPoolMember)
+      .where(
+        and(
+          eq(seasonPoolMember.playerId, playerRow.id),
+          inArray(seasonPoolMember.seasonId, seasonIds),
+        ),
+      )
+      .run();
+
+    if (playerRow.active) {
+      const seasonsWithRosterOrSubList = new Set<string>();
+      for (const r of tx
+        .select({ seasonId: team.seasonId })
+        .from(team)
+        .where(inArray(team.seasonId, seasonIds))
+        .all()) {
+        seasonsWithRosterOrSubList.add(r.seasonId);
+      }
+      for (const r of tx
+        .select({ seasonId: teamMember.seasonId })
+        .from(teamMember)
+        .where(inArray(teamMember.seasonId, seasonIds))
+        .all()) {
+        seasonsWithRosterOrSubList.add(r.seasonId);
+      }
+      for (const r of tx
+        .select({ seasonId: seasonPoolMember.seasonId })
+        .from(seasonPoolMember)
+        .where(inArray(seasonPoolMember.seasonId, seasonIds))
+        .all()) {
+        seasonsWithRosterOrSubList.add(r.seasonId);
+      }
+      for (const r of tx
+        .select({ seasonId: seasonSubMember.seasonId })
+        .from(seasonSubMember)
+        .where(inArray(seasonSubMember.seasonId, seasonIds))
+        .all()) {
+        seasonsWithRosterOrSubList.add(r.seasonId);
+      }
+
+      for (const seasonId of seasonsWithRosterOrSubList) {
+        tx.insert(seasonSubMember)
+          .values({
+            seasonId,
+            playerId: playerRow.id,
+            createdAt: now,
+          })
+          .onConflictDoNothing()
+          .run();
+      }
+    }
+  } else {
+    tx.delete(seasonSubMember)
+      .where(
+        and(
+          eq(seasonSubMember.playerId, playerRow.id),
+          inArray(seasonSubMember.seasonId, seasonIds),
+        ),
+      )
+      .run();
+  }
 }
 
 async function updatePlayerFlags(
@@ -414,15 +496,21 @@ async function updatePlayerFlags(
   await requireLeagueAccess(db, organizerId, leagueId);
 
   const now = clock.now();
-  const [updated] = await db
-    .update(player)
-    .set({ ...patch, updatedAt: now })
-    .where(and(eq(player.id, playerId), eq(player.leagueId, leagueId)))
-    .returning();
+  const updated = db.transaction((tx) => {
+    const [row] = tx
+      .update(player)
+      .set({ ...patch, updatedAt: now })
+      .where(and(eq(player.id, playerId), eq(player.leagueId, leagueId)))
+      .returning()
+      .all();
 
-  if (!updated) {
-    throw new AppError("NOT_FOUND", "Player not found in this League.");
-  }
+    if (!row) {
+      throw new AppError("NOT_FOUND", "Player not found in this League.");
+    }
+
+    syncPlayerSeasonMembershipsTx(tx, leagueId, row, now);
+    return row;
+  });
 
   return toOrganizerPlayer(updated, baseURL);
 }
@@ -869,7 +957,7 @@ export async function getPlayerPortalByToken(
   token: string,
   clock: Clock = systemClock,
 ): Promise<PlayerPortalView> {
-  const tokenHash = hashMagicToken(token);
+  const tokenHash = hashToken(token);
 
   const [foundPlayer] = await db
     .select({

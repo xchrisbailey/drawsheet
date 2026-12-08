@@ -687,4 +687,57 @@ describe("sub workflows: direct assignment, guest subs & 1-to-1 invites", () => 
       name: "AppError",
     });
   });
+
+  it("includes the Team Match and Line label in a directly-assigned Sub's notification when notifySub is true and notifyMatchPlayers is false", async () => {
+    harness = createTestHarness({ now: "2026-05-01T14:00:00.000Z" });
+    const setup = await setupTeamScenario(harness);
+
+    const initial = await harness.getLeagueDayLineup(
+      setup.league.id,
+      setup.season.season.id,
+      setup.day1.id,
+    );
+    const tmId = initial.teamMatches[0].id;
+
+    await harness.saveDraftLineup(setup.league.id, setup.season.season.id, setup.day1.id, {
+      teamLines: [
+        {
+          teamMatchId: tmId,
+          lineNumber: 1,
+          court: "Court 1",
+          startTime: "18:30",
+          sideAPlayerIds: [setup.playersA[0].id, setup.playersA[1].id],
+          sideBPlayerIds: [setup.playersB[0].id, setup.playersB[1].id],
+        },
+        {
+          teamMatchId: tmId,
+          lineNumber: 2,
+          court: "Court 2",
+          startTime: "19:45",
+          sideAPlayerIds: [setup.playersA[2].id, null],
+          sideBPlayerIds: [setup.playersB[2].id, setup.playersB[3].id],
+        },
+      ],
+    });
+    await harness.publishLeagueDayLineup(setup.league.id, setup.season.season.id, setup.day1.id);
+
+    const openSlotId = must(
+      (await harness.getLeagueDayLineup(setup.league.id, setup.season.season.id, setup.day1.id))
+        .teamMatches[0].lines[1].sideASlots[1].slotId,
+    );
+
+    harness.notifications.clear();
+    await harness.assignSubToSlot(setup.league.id, setup.season.season.id, setup.day1.id, {
+      slotTarget: { kind: "slot_id", slotId: openSlotId },
+      subPlayerId: setup.subListEve.id,
+      notifySub: true,
+      notifyMatchPlayers: false,
+    });
+
+    const subMessages = harness.notifications.messages.filter(
+      (m) => m.to === setup.subListEve.email,
+    );
+    expect(subMessages).toHaveLength(1);
+    expect(subMessages[0]?.body).toContain("Match: Alpha vs Beta · Doubles 2");
+  });
 });

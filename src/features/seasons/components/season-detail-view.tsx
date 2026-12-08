@@ -1,3 +1,4 @@
+import { useForm } from "@tanstack/react-form";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import {
@@ -92,21 +93,75 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
   const [deletingDay, setDeletingDay] = useState<SeasonLeagueDay | null>(null);
 
   const [generateDialogOpen, setGenerateDialogOpen] = useState(false);
-  const [genWeekdays, setGenWeekdays] = useState<Array<string>>([
-    String(getIsoDateWeekday(season.startDate)),
-  ]);
-  const [genInterval, setGenInterval] = useState<"1" | "2">("1");
-  const [generating, setGenerating] = useState(false);
-
   const [editSeasonOpen, setEditSeasonOpen] = useState(false);
-  const [seasonName, setSeasonName] = useState(season.name);
-  const [seasonStart, setSeasonStart] = useState(season.startDate);
-  const [seasonEnd, setSeasonEnd] = useState(season.endDate);
-  const [savingSeason, setSavingSeason] = useState(false);
 
   const [regenConfirmOpen, setRegenConfirmOpen] = useState(false);
   const [deleteSeasonOpen, setDeleteSeasonOpen] = useState(false);
   const [busyAction, setBusyAction] = useState(false);
+
+  const editSeasonForm = useForm({
+    defaultValues: {
+      name: season.name,
+      startDate: season.startDate,
+      endDate: season.endDate,
+    },
+    onSubmit: async ({ value }) => {
+      setErrorMessage(null);
+      try {
+        await updateSeasonFn({
+          data: {
+            leagueId: league.id,
+            seasonId: season.id,
+            name: value.name,
+            startDate: value.startDate,
+            endDate: value.endDate,
+          },
+        });
+        setEditSeasonOpen(false);
+        await refreshSeason();
+      } catch (error) {
+        setErrorMessage(toAppError(error).message);
+      }
+    },
+  });
+
+  const generateDaysForm = useForm({
+    defaultValues: {
+      weekdays: [String(getIsoDateWeekday(season.startDate))],
+      interval: "1" as "1" | "2",
+    },
+    onSubmit: async ({ value }) => {
+      const nums = value.weekdays
+        .map((w) => Number.parseInt(w, 10))
+        .filter((n) => Number.isInteger(n) && n >= 0 && n <= 6);
+      if (nums.length === 0) {
+        setErrorMessage("Select at least one weekday.");
+        return;
+      }
+      setErrorMessage(null);
+      try {
+        const result = await generateLeagueDaysFn({
+          data: {
+            leagueId: league.id,
+            seasonId: season.id,
+            weekdays: nums,
+            intervalWeeks: value.interval === "2" ? 2 : 1,
+          },
+        });
+        setGenerateDialogOpen(false);
+        setStatusNotice(
+          `Added ${result.addedDays.length} League ${result.addedDays.length === 1 ? "Day" : "Days"}${
+            result.skippedDates.length > 0
+              ? ` (${result.skippedDates.length} existing dates skipped)`
+              : ""
+          }.`,
+        );
+        await refreshSeason();
+      } catch (error) {
+        setErrorMessage(toAppError(error).message);
+      }
+    },
+  });
 
   async function refreshSeason() {
     await queryClient.invalidateQueries({ queryKey: seasonsKeys.detail(league.id, season.id) });
@@ -152,65 +207,6 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
     } catch (error) {
       setErrorMessage(toAppError(error).message);
       setBusyAction(false);
-    }
-  }
-
-  async function handleSaveSeason(event: React.FormEvent) {
-    event.preventDefault();
-    setErrorMessage(null);
-    setSavingSeason(true);
-    try {
-      await updateSeasonFn({
-        data: {
-          leagueId: league.id,
-          seasonId: season.id,
-          name: seasonName,
-          startDate: seasonStart,
-          endDate: seasonEnd,
-        },
-      });
-      setEditSeasonOpen(false);
-      await refreshSeason();
-    } catch (error) {
-      setErrorMessage(toAppError(error).message);
-    } finally {
-      setSavingSeason(false);
-    }
-  }
-
-  async function handleGenerateDays(event: React.FormEvent) {
-    event.preventDefault();
-    const nums = genWeekdays
-      .map((w) => Number.parseInt(w, 10))
-      .filter((n) => Number.isInteger(n) && n >= 0 && n <= 6);
-    if (nums.length === 0) {
-      setErrorMessage("Select at least one weekday.");
-      return;
-    }
-    setErrorMessage(null);
-    setGenerating(true);
-    try {
-      const result = await generateLeagueDaysFn({
-        data: {
-          leagueId: league.id,
-          seasonId: season.id,
-          weekdays: nums,
-          intervalWeeks: genInterval === "2" ? 2 : 1,
-        },
-      });
-      setGenerateDialogOpen(false);
-      setStatusNotice(
-        `Added ${result.addedDays.length} League ${result.addedDays.length === 1 ? "Day" : "Days"}${
-          result.skippedDates.length > 0
-            ? ` (${result.skippedDates.length} existing dates skipped)`
-            : ""
-        }.`,
-      );
-      await refreshSeason();
-    } catch (error) {
-      setErrorMessage(toAppError(error).message);
-    } finally {
-      setGenerating(false);
     }
   }
 
@@ -264,9 +260,11 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
                 variant="secondary"
                 size="sm"
                 onClick={() => {
-                  setSeasonName(season.name);
-                  setSeasonStart(season.startDate);
-                  setSeasonEnd(season.endDate);
+                  editSeasonForm.reset({
+                    name: season.name,
+                    startDate: season.startDate,
+                    endDate: season.endDate,
+                  });
                   setEditSeasonOpen(true);
                 }}
               >
@@ -642,7 +640,13 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
       <Dialog open={generateDialogOpen} onOpenChange={setGenerateDialogOpen}>
         <DialogBackdrop />
         <DialogContent>
-          <form className="flex flex-col gap-4" onSubmit={handleGenerateDays}>
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void generateDaysForm.handleSubmit();
+            }}
+          >
             <div className="flex flex-col gap-1">
               <DialogTitle>Generate League Days</DialogTitle>
               <DialogDescription>
@@ -651,44 +655,56 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
               </DialogDescription>
             </div>
 
-            <div className="flex flex-col gap-1.5">
-              <span className="text-caption font-medium text-text-muted">Play days</span>
-              <ToggleGroup
-                multiple
-                aria-label="Weekdays to generate"
-                value={genWeekdays}
-                onValueChange={setGenWeekdays}
-              >
-                {WEEKDAY_OPTIONS.map((opt) => (
-                  <Toggle key={opt.value} value={opt.value} aria-label={opt.fullLabel}>
-                    {opt.label}
-                  </Toggle>
-                ))}
-              </ToggleGroup>
-            </div>
+            <generateDaysForm.Field name="weekdays">
+              {(field) => (
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-caption font-medium text-text-muted">Play days</span>
+                  <ToggleGroup
+                    multiple
+                    aria-label="Weekdays to generate"
+                    value={field.state.value}
+                    onValueChange={(next) => field.handleChange(next)}
+                  >
+                    {WEEKDAY_OPTIONS.map((opt) => (
+                      <Toggle key={opt.value} value={opt.value} aria-label={opt.fullLabel}>
+                        {opt.label}
+                      </Toggle>
+                    ))}
+                  </ToggleGroup>
+                </div>
+              )}
+            </generateDaysForm.Field>
 
-            <div className="flex flex-col gap-1.5">
-              <span className="text-caption font-medium text-text-muted">Cadence</span>
-              <SegmentedControl
-                value={genInterval}
-                onValueChange={(next) => {
-                  if (next === "1" || next === "2") {
-                    setGenInterval(next);
-                  }
-                }}
-              >
-                <SegmentedControlIndicator />
-                <SegmentedControlItem value="1">Weekly</SegmentedControlItem>
-                <SegmentedControlItem value="2">Every 2 weeks</SegmentedControlItem>
-              </SegmentedControl>
-            </div>
+            <generateDaysForm.Field name="interval">
+              {(field) => (
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-caption font-medium text-text-muted">Cadence</span>
+                  <SegmentedControl
+                    value={field.state.value}
+                    onValueChange={(next) => {
+                      if (next === "1" || next === "2") {
+                        field.handleChange(next);
+                      }
+                    }}
+                  >
+                    <SegmentedControlIndicator />
+                    <SegmentedControlItem value="1">Weekly</SegmentedControlItem>
+                    <SegmentedControlItem value="2">Every 2 weeks</SegmentedControlItem>
+                  </SegmentedControl>
+                </div>
+              )}
+            </generateDaysForm.Field>
 
-            <div className="flex justify-end gap-2 pt-2">
-              <DialogClose disabled={generating}>Cancel</DialogClose>
-              <Button type="submit" variant="primary" disabled={generating}>
-                {generating ? "Generating..." : "Generate League Days"}
-              </Button>
-            </div>
+            <generateDaysForm.Subscribe selector={(state) => state.isSubmitting}>
+              {(generating) => (
+                <div className="flex justify-end gap-2 pt-2">
+                  <DialogClose disabled={generating}>Cancel</DialogClose>
+                  <Button type="submit" variant="primary" disabled={generating}>
+                    {generating ? "Generating..." : "Generate League Days"}
+                  </Button>
+                </div>
+              )}
+            </generateDaysForm.Subscribe>
           </form>
         </DialogContent>
       </Dialog>
@@ -696,7 +712,13 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
       <Dialog open={editSeasonOpen} onOpenChange={setEditSeasonOpen}>
         <DialogBackdrop />
         <DialogContent>
-          <form className="flex flex-col gap-4" onSubmit={handleSaveSeason}>
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void editSeasonForm.handleSubmit();
+            }}
+          >
             <div className="flex flex-col gap-1">
               <DialogTitle>Edit Season</DialogTitle>
               <DialogDescription>
@@ -704,40 +726,61 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
               </DialogDescription>
             </div>
 
-            <Field name="seasonName">
-              <FieldLabel>Season name</FieldLabel>
-              <Input maxLength={100} required value={seasonName} onValueChange={setSeasonName} />
-            </Field>
+            <editSeasonForm.Field name="name">
+              {(field) => (
+                <Field name="seasonName">
+                  <FieldLabel>Season name</FieldLabel>
+                  <Input
+                    maxLength={100}
+                    required
+                    value={field.state.value}
+                    onValueChange={(next) => field.handleChange(next)}
+                  />
+                </Field>
+              )}
+            </editSeasonForm.Field>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field name="seasonStart">
-                <FieldLabel>Start date</FieldLabel>
-                <Input
-                  type="date"
-                  required
-                  className="font-mono tabular-nums"
-                  value={seasonStart}
-                  onValueChange={setSeasonStart}
-                />
-              </Field>
-              <Field name="seasonEnd">
-                <FieldLabel>End date</FieldLabel>
-                <Input
-                  type="date"
-                  required
-                  className="font-mono tabular-nums"
-                  value={seasonEnd}
-                  onValueChange={setSeasonEnd}
-                />
-              </Field>
+              <editSeasonForm.Field name="startDate">
+                {(field) => (
+                  <Field name="seasonStart">
+                    <FieldLabel>Start date</FieldLabel>
+                    <Input
+                      type="date"
+                      required
+                      className="font-mono tabular-nums"
+                      value={field.state.value}
+                      onValueChange={(next) => field.handleChange(next)}
+                    />
+                  </Field>
+                )}
+              </editSeasonForm.Field>
+              <editSeasonForm.Field name="endDate">
+                {(field) => (
+                  <Field name="seasonEnd">
+                    <FieldLabel>End date</FieldLabel>
+                    <Input
+                      type="date"
+                      required
+                      className="font-mono tabular-nums"
+                      value={field.state.value}
+                      onValueChange={(next) => field.handleChange(next)}
+                    />
+                  </Field>
+                )}
+              </editSeasonForm.Field>
             </div>
 
-            <div className="flex justify-end gap-2 pt-2">
-              <DialogClose disabled={savingSeason}>Cancel</DialogClose>
-              <Button type="submit" variant="primary" disabled={savingSeason}>
-                {savingSeason ? "Saving..." : "Save changes"}
-              </Button>
-            </div>
+            <editSeasonForm.Subscribe selector={(state) => state.isSubmitting}>
+              {(savingSeason) => (
+                <div className="flex justify-end gap-2 pt-2">
+                  <DialogClose disabled={savingSeason}>Cancel</DialogClose>
+                  <Button type="submit" variant="primary" disabled={savingSeason}>
+                    {savingSeason ? "Saving..." : "Save changes"}
+                  </Button>
+                </div>
+              )}
+            </editSeasonForm.Subscribe>
           </form>
         </DialogContent>
       </Dialog>

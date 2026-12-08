@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { and, asc, eq, inArray, or } from "drizzle-orm";
 import { requireLeagueAccess } from "#/features/leagues/leagues.server.ts";
 import {
@@ -16,7 +16,6 @@ import { normalizeEmail, normalizePhoneKey } from "#/features/players/players.sc
 import type { OrganizerPlayer } from "#/features/players/players.server.ts";
 import {
   assertNoDuplicateContact,
-  buildPlayerMagicPath,
   generateMagicToken,
   toOrganizerPlayer,
 } from "#/features/players/players.server.ts";
@@ -28,6 +27,7 @@ import {
 import type { Clock } from "#/server/clock.ts";
 import type { Db } from "#/server/db.ts";
 import { AppError } from "#/server/errors.ts";
+import { buildPlayerMagicUrl, hashToken } from "#/server/tokens.ts";
 import type { NotificationTransport } from "#/server/notifications.ts";
 import type {
   LeagueDiscipline,
@@ -135,25 +135,13 @@ export type RespondToSubInviteResult = {
 
 type DbTx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
-function hashInviteToken(token: string): string {
-  return createHash("sha256").update(token).digest("hex");
-}
-
 function generateInviteToken() {
   const token = randomBytes(24).toString("base64url");
-  return { token, tokenHash: hashInviteToken(token) };
+  return { token, tokenHash: hashToken(token) };
 }
 
 export function buildSubInvitePath(token: string): string {
   return `/sub/${encodeURIComponent(token)}`;
-}
-
-function buildPlayerMagicUrl(magicToken: string | null, baseURL: string): string | null {
-  if (!magicToken) {
-    return null;
-  }
-  const normalizedBase = baseURL.replace(/\/+$/, "");
-  return `${normalizedBase}${buildPlayerMagicPath(magicToken)}`;
 }
 
 function deriveGuestPreferredChannel(
@@ -564,28 +552,7 @@ async function notifyAffectedMatchPlayers(
   const pRows = db.select().from(player).where(inArray(player.id, pIds)).all();
   const playerMap = new Map(pRows.map((p) => [p.id, p]));
 
-  let teamMatchLabel: string | null = null;
-  if (leagueRow.format === "team" && matchRow.teamMatchId) {
-    const [tm] = db
-      .select()
-      .from(teamMatch)
-      .where(eq(teamMatch.id, matchRow.teamMatchId))
-      .limit(1)
-      .all();
-    if (tm) {
-      const tRows = db
-        .select({ id: team.id, name: team.name })
-        .from(team)
-        .where(inArray(team.id, [tm.teamAId, tm.teamBId]))
-        .all();
-      const tMap = new Map(tRows.map((t) => [t.id, t.name]));
-      const baseTm = `${tMap.get(tm.teamAId) ?? "Team A"} vs ${tMap.get(tm.teamBId) ?? "Team B"}`;
-      teamMatchLabel =
-        matchRow.lineNumber !== null
-          ? `${baseTm} · ${formatLineLabel(leagueRow.discipline, matchRow.lineNumber)}`
-          : baseTm;
-    }
-  }
+  const teamMatchLabel = formatMatchTeamAndLineLabel(db, leagueRow, matchRow);
 
   const formattedDate = formatLeagueDayDate(dayRow.date, leagueRow.timezone);
   const subName = playerMap.get(filledByPlayerId)?.name ?? "A Sub";
@@ -793,6 +760,7 @@ export async function assignSubToSlot(
       const pRows =
         pIds.length > 0 ? db.select().from(player).where(inArray(player.id, pIds)).all() : [];
       const pMap = new Map(pRows.map((p) => [p.id, p]));
+      const teamMatchLabel = formatMatchTeamAndLineLabel(db, leagueRow, matchRow);
       const body = formatScheduledAssignmentBody({
         leagueRow,
         dayRow,
@@ -800,7 +768,7 @@ export async function assignSubToSlot(
         playerId: subPlayer.id,
         matchSlots: mSlots,
         playerMap: pMap,
-        teamMatchLabel: null,
+        teamMatchLabel,
         magicUrl,
         headline: `You are confirmed as a Sub for ${leagueRow.name} on ${formattedDate}.`,
       });
@@ -831,6 +799,18 @@ type TeamMatchLabelRef = {
   teamMatchLabel: string | null;
   lineLabel: string | null;
 };
+
+function formatMatchTeamAndLineLabel(
+  db: Db,
+  leagueRow: typeof league.$inferSelect,
+  matchRow: typeof match.$inferSelect,
+): string | null {
+  const { teamMatchLabel, lineLabel } = resolveTeamMatchLabel(db, leagueRow, matchRow);
+  if (!teamMatchLabel) {
+    return null;
+  }
+  return lineLabel ? `${teamMatchLabel} · ${lineLabel}` : teamMatchLabel;
+}
 
 function resolveTeamMatchLabel(
   db: Db,
@@ -1196,7 +1176,7 @@ export async function cancelSubInvite(
 }
 
 export async function getSubInviteByToken(db: Db, token: string): Promise<SubInviteView> {
-  const tokenHash = hashInviteToken(token);
+  const tokenHash = hashToken(token);
   const [invite] = db
     .select()
     .from(subInvite)
@@ -1364,7 +1344,7 @@ export async function respondToSubInvite(
   input: RespondToSubInviteInput,
   baseURL = "http://localhost:3000",
 ): Promise<RespondToSubInviteResult> {
-  const tokenHash = hashInviteToken(input.token);
+  const tokenHash = hashToken(input.token);
   const now = clock.now();
 
   const { inviteRow, leagueRow, seasonRow, dayRow, matchRow, candidatePlayer } = db.transaction(

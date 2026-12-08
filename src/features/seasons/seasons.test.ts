@@ -460,7 +460,6 @@ describe("seasons, league days, rosters & season rollover application seam", () 
     const springCheck = await harness.getSeasonDetail(teamLeague.id, spring.season.id);
     expect(springCheck.teams.find((t) => t.name === "Alpha")?.members.map((m) => m.id)).toEqual([
       p1.id,
-      p2.id,
     ]);
 
     // Pool League rollover (using explicit rolloverFromSeason action as well).
@@ -664,5 +663,202 @@ describe("seasons, league days, rosters & season rollover application seam", () 
     });
     const freshView = await anon.getPublicSeasonByToken(regenerated.shareToken);
     expect(freshView.status).toBe("valid");
+  });
+
+  it("removes deactivated or Sub-List-moved Players from Team/Pool rosters in getSeasonDetail and /s/$token while keeping past match results intact", async () => {
+    harness = createTestHarness({ now: "2026-06-01T12:00:00.000Z" });
+    const teamLeague = await setupOrganizerWithLeague(harness, {
+      leagueName: "Midseason Team League",
+      format: "team",
+      defaultCourtSlots: [{ court: "Court 1", startTime: "18:00" }],
+    });
+    await harness.updateLeague(teamLeague.id, {
+      name: teamLeague.name,
+      discipline: "singles",
+      format: "team",
+      timezone: teamLeague.timezone,
+      defaultVenue: teamLeague.defaultVenue,
+      defaultCourtSlots: [{ court: "Court 1", startTime: "18:00" }],
+      teamLinesPerMatch: 1,
+      teamStandingsMode: "team_match_wins",
+      defaultAskDaysBefore: teamLeague.defaultAskDaysBefore,
+      defaultReminderDaysBefore: teamLeague.defaultReminderDaysBefore,
+    });
+
+    const alice = await harness.createPlayer(teamLeague.id, {
+      name: "Alice Active",
+      email: "alice@example.com",
+      preferredChannel: "email",
+    });
+    const bob = await harness.createPlayer(teamLeague.id, {
+      name: "Bob Deactivated",
+      email: "bob@example.com",
+      preferredChannel: "email",
+    });
+    const carol = await harness.createPlayer(teamLeague.id, {
+      name: "Carol MovedToSub",
+      email: "carol@example.com",
+      preferredChannel: "email",
+    });
+    const dave = await harness.createPlayer(teamLeague.id, {
+      name: "Dave SubToRoster",
+      email: "dave@example.com",
+      preferredChannel: "email",
+      isSubList: true,
+    });
+
+    const teamSeason = await harness.createSeason(teamLeague.id, {
+      name: "Summer Team",
+      startDate: "2026-06-02",
+      endDate: "2026-06-23",
+      initialDates: ["2026-06-02", "2026-06-09"],
+    });
+    const alpha = await harness.createTeam(teamLeague.id, teamSeason.season.id, "Alpha");
+    const beta = await harness.createTeam(teamLeague.id, teamSeason.season.id, "Beta");
+    await harness.assignPlayerToTeam(teamLeague.id, teamSeason.season.id, alpha.id, alice.id);
+    await harness.assignPlayerToTeam(teamLeague.id, teamSeason.season.id, alpha.id, bob.id);
+    await harness.assignPlayerToTeam(teamLeague.id, teamSeason.season.id, beta.id, carol.id);
+
+    const day1 = teamSeason.leagueDays[0];
+    if (!day1) {
+      throw new Error("Expected day1");
+    }
+    await harness.generateTeamSchedule(teamLeague.id, teamSeason.season.id, {
+      replaceExisting: true,
+    });
+    const detailWithMatch = await harness.getSeasonDetail(teamLeague.id, teamSeason.season.id);
+    const tm1 = detailWithMatch.teamMatches.find((m) => m.leagueDayId === day1.id);
+    if (!tm1) {
+      throw new Error("Expected tm1");
+    }
+
+    await harness.saveDraftLineup(teamLeague.id, teamSeason.season.id, day1.id, {
+      teamLines: [
+        {
+          teamMatchId: tm1.id,
+          lineNumber: 1,
+          court: "Court 1",
+          startTime: "18:00",
+          sideAPlayerIds: [bob.id],
+          sideBPlayerIds: [carol.id],
+        },
+      ],
+    });
+    await harness.publishLeagueDayLineup(teamLeague.id, teamSeason.season.id, day1.id);
+
+    const day1Lineup = await harness.getLeagueDayLineup(
+      teamLeague.id,
+      teamSeason.season.id,
+      day1.id,
+    );
+    const matchId = day1Lineup.teamMatches[0]?.lines[0]?.matchId;
+    if (!matchId) {
+      throw new Error("Expected matchId");
+    }
+    await harness.submitOrganizerMatchResult(teamLeague.id, teamSeason.season.id, matchId, {
+      outcome: "completed",
+      sets: [
+        { sideAGames: 6, sideBGames: 4 },
+        { sideAGames: 6, sideBGames: 3 },
+      ],
+    });
+
+    // Mid-season: deactivate Bob, move Carol to Sub List via setPlayerSubList, move Dave off Sub List.
+    await harness.setPlayerActive(teamLeague.id, bob.id, false);
+    await harness.setPlayerSubList(teamLeague.id, carol.id, true);
+    await harness.setPlayerSubList(teamLeague.id, dave.id, false);
+
+    const refreshedTeamSeason = await harness.getSeasonDetail(teamLeague.id, teamSeason.season.id);
+    expect(
+      refreshedTeamSeason.teams.find((t) => t.id === alpha.id)?.members.map((m) => m.id),
+    ).toEqual([alice.id]);
+    expect(
+      refreshedTeamSeason.teams.find((t) => t.id === beta.id)?.members.map((m) => m.id),
+    ).toEqual([]);
+    expect(refreshedTeamSeason.subListPlayers.map((p) => p.id)).toEqual([carol.id]);
+    expect(refreshedTeamSeason.standings?.format).toBe("team");
+    if (refreshedTeamSeason.standings?.format === "team") {
+      expect(
+        refreshedTeamSeason.standings.rows.find((s) => s.teamId === alpha.id)?.teamMatchWins,
+      ).toBe(1);
+    }
+
+    const anon = harness.createVisitor();
+    const publicTeamSeason = await anon.getPublicSeasonByToken(teamSeason.season.shareToken);
+    expect(publicTeamSeason.status).toBe("valid");
+    if (publicTeamSeason.status === "valid") {
+      expect(
+        publicTeamSeason.teams.find((t) => t.id === alpha.id)?.players.map((p) => p.id),
+      ).toEqual([alice.id]);
+      expect(
+        publicTeamSeason.teams.find((t) => t.id === beta.id)?.players.map((p) => p.id),
+      ).toEqual([]);
+      expect(publicTeamSeason.subListPlayers.map((p) => p.id)).toEqual([carol.id]);
+      if (publicTeamSeason.standings?.format === "team") {
+        expect(
+          publicTeamSeason.standings.rows.find((s) => s.teamId === alpha.id)?.teamMatchWins,
+        ).toBe(1);
+      }
+      const day1Public = publicTeamSeason.leagueDays.find((d) => d.id === day1.id);
+      expect(day1Public?.publishedLineup?.teamMatchLines[0]?.lines[0]?.result?.formattedScore).toBe(
+        "6-4, 6-3",
+      );
+    }
+
+    // Pool League: updatePlayer moving a Pool player onto Sub List and deactivating another.
+    const poolLeague = await harness.createLeague({
+      name: "Midseason Pool League",
+      discipline: "singles",
+      format: "pool",
+      timezone: "America/New_York",
+      defaultVenue: "Park Courts",
+      defaultCourtSlots: [{ court: "Court 1", startTime: "18:00" }],
+      defaultAskDaysBefore: 5,
+      defaultReminderDaysBefore: 2,
+    });
+    const p1 = await harness.createPlayer(poolLeague.id, {
+      name: "Pool Keep",
+      email: "keep@example.com",
+      preferredChannel: "email",
+    });
+    const p2 = await harness.createPlayer(poolLeague.id, {
+      name: "Pool Deactivate",
+      email: "deact@example.com",
+      preferredChannel: "email",
+    });
+    const p3 = await harness.createPlayer(poolLeague.id, {
+      name: "Pool MoveToSub",
+      email: "movetosub@example.com",
+      preferredChannel: "email",
+    });
+
+    const poolSeason = await harness.createSeason(poolLeague.id, {
+      name: "Summer Pool",
+      startDate: "2026-06-03",
+      endDate: "2026-06-24",
+      initialDates: ["2026-06-03"],
+    });
+    await harness.enrollPoolPlayers(poolLeague.id, poolSeason.season.id, [p1.id, p2.id, p3.id]);
+
+    await harness.setPlayerActive(poolLeague.id, p2.id, false);
+    await harness.updatePlayer(poolLeague.id, p3.id, {
+      name: p3.name,
+      email: p3.email ?? "",
+      phone: "",
+      preferredChannel: "email",
+      skillLabel: "",
+      isSubList: true,
+    });
+
+    const refreshedPoolSeason = await harness.getSeasonDetail(poolLeague.id, poolSeason.season.id);
+    expect(refreshedPoolSeason.poolPlayers.map((p) => p.id)).toEqual([p1.id]);
+    expect(refreshedPoolSeason.subListPlayers.map((p) => p.id)).toEqual([p3.id]);
+
+    const publicPoolSeason = await anon.getPublicSeasonByToken(poolSeason.season.shareToken);
+    expect(publicPoolSeason.status).toBe("valid");
+    if (publicPoolSeason.status === "valid") {
+      expect(publicPoolSeason.poolPlayers.map((p) => p.id)).toEqual([p1.id]);
+      expect(publicPoolSeason.subListPlayers.map((p) => p.id)).toEqual([p3.id]);
+    }
   });
 });

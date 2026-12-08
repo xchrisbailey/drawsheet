@@ -1,3 +1,4 @@
+import { useForm } from "@tanstack/react-form";
 import { Link } from "@tanstack/react-router";
 import {
   CheckIcon,
@@ -86,13 +87,63 @@ export function SeasonRosterPanel({
   );
 
   // Team management state
-  const [newTeamName, setNewTeamName] = useState("");
-  const [creatingTeam, setCreatingTeam] = useState(false);
   const [renamingTeam, setRenamingTeam] = useState<SeasonTeam | null>(null);
-  const [renameValue, setRenameValue] = useState("");
   const [deletingTeam, setDeletingTeam] = useState<SeasonTeam | null>(null);
   const [teamBusyId, setTeamBusyId] = useState<string | null>(null);
   const [assignPickByTeam, setAssignPickByTeam] = useState<Record<string, string>>({});
+
+  const createTeamForm = useForm({
+    defaultValues: { name: "" },
+    onSubmit: async ({ value }) => {
+      const trimmed = value.name.trim();
+      if (!trimmed) {
+        setErrorMessage("Enter a Team name.");
+        return;
+      }
+      setErrorMessage(null);
+      try {
+        await createTeamFn({
+          data: { leagueId: league.id, seasonId: season.id, name: trimmed },
+        });
+        createTeamForm.reset();
+        await onRefresh();
+      } catch (error) {
+        setErrorMessage(toAppError(error).message);
+      }
+    },
+  });
+
+  const renameTeamForm = useForm({
+    defaultValues: { name: "" },
+    onSubmit: async ({ value }) => {
+      if (!renamingTeam) {
+        return;
+      }
+      const trimmed = value.name.trim();
+      if (!trimmed) {
+        setErrorMessage("Enter a Team name.");
+        return;
+      }
+      setErrorMessage(null);
+      setTeamBusyId(renamingTeam.id);
+      try {
+        await updateTeamFn({
+          data: {
+            leagueId: league.id,
+            seasonId: season.id,
+            teamId: renamingTeam.id,
+            name: trimmed,
+          },
+        });
+        setRenamingTeam(null);
+        await onRefresh();
+      } catch (error) {
+        setErrorMessage(toAppError(error).message);
+      } finally {
+        setTeamBusyId(null);
+      }
+    },
+  });
 
   // Pool / Sub enrollment state
   const [selectedPoolIds, setSelectedPoolIds] = useState<Set<string>>(() => new Set());
@@ -126,58 +177,6 @@ export function SeasonRosterPanel({
       setErrorMessage(toAppError(error).message);
     } finally {
       setRolloverBusy(false);
-    }
-  }
-
-  async function handleCreateTeam(event: React.FormEvent) {
-    event.preventDefault();
-    const trimmed = newTeamName.trim();
-    if (!trimmed) {
-      setErrorMessage("Enter a Team name.");
-      return;
-    }
-    setErrorMessage(null);
-    setCreatingTeam(true);
-    try {
-      await createTeamFn({
-        data: { leagueId: league.id, seasonId: season.id, name: trimmed },
-      });
-      setNewTeamName("");
-      await onRefresh();
-    } catch (error) {
-      setErrorMessage(toAppError(error).message);
-    } finally {
-      setCreatingTeam(false);
-    }
-  }
-
-  async function handleRenameTeam(event: React.FormEvent) {
-    event.preventDefault();
-    if (!renamingTeam) {
-      return;
-    }
-    const trimmed = renameValue.trim();
-    if (!trimmed) {
-      setErrorMessage("Enter a Team name.");
-      return;
-    }
-    setErrorMessage(null);
-    setTeamBusyId(renamingTeam.id);
-    try {
-      await updateTeamFn({
-        data: {
-          leagueId: league.id,
-          seasonId: season.id,
-          teamId: renamingTeam.id,
-          name: trimmed,
-        },
-      });
-      setRenamingTeam(null);
-      await onRefresh();
-    } catch (error) {
-      setErrorMessage(toAppError(error).message);
-    } finally {
-      setTeamBusyId(null);
     }
   }
 
@@ -417,20 +416,34 @@ export function SeasonRosterPanel({
               </Button>
             </div>
 
-            <form className="flex flex-wrap items-end gap-2" onSubmit={handleCreateTeam}>
-              <Field name="teamName" className="min-w-0 w-full sm:w-auto sm:min-w-56 flex-1">
-                <FieldLabel>New Team name</FieldLabel>
-                <Input
-                  placeholder="Baseline Aces"
-                  maxLength={80}
-                  value={newTeamName}
-                  onValueChange={setNewTeamName}
-                />
-              </Field>
-              <Button type="submit" variant="primary" disabled={creatingTeam}>
-                <PlusIcon className="h-4 w-4" aria-hidden="true" />
-                {creatingTeam ? "Adding..." : "Add Team"}
-              </Button>
+            <form
+              className="flex flex-wrap items-end gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void createTeamForm.handleSubmit();
+              }}
+            >
+              <createTeamForm.Field name="name">
+                {(field) => (
+                  <Field name="teamName" className="min-w-0 w-full sm:w-auto sm:min-w-56 flex-1">
+                    <FieldLabel>New Team name</FieldLabel>
+                    <Input
+                      placeholder="Baseline Aces"
+                      maxLength={80}
+                      value={field.state.value}
+                      onValueChange={(next) => field.handleChange(next)}
+                    />
+                  </Field>
+                )}
+              </createTeamForm.Field>
+              <createTeamForm.Subscribe selector={(state) => state.isSubmitting}>
+                {(creatingTeam) => (
+                  <Button type="submit" variant="primary" disabled={creatingTeam}>
+                    <PlusIcon className="h-4 w-4" aria-hidden="true" />
+                    {creatingTeam ? "Adding..." : "Add Team"}
+                  </Button>
+                )}
+              </createTeamForm.Subscribe>
             </form>
           </Card>
 
@@ -467,7 +480,7 @@ export function SeasonRosterPanel({
                           aria-label={`Rename ${t.name}`}
                           onClick={() => {
                             setRenamingTeam(t);
-                            setRenameValue(t.name);
+                            renameTeamForm.reset({ name: t.name });
                           }}
                         >
                           <PencilIcon className="h-4 w-4" aria-hidden="true" />
@@ -784,16 +797,31 @@ export function SeasonRosterPanel({
       >
         <DialogBackdrop />
         <DialogContent>
-          <form className="flex flex-col gap-4" onSubmit={handleRenameTeam}>
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void renameTeamForm.handleSubmit();
+            }}
+          >
             <div className="flex flex-col gap-1">
               <DialogTitle>Rename Team</DialogTitle>
               <DialogDescription>Update the display name for this Team.</DialogDescription>
             </div>
-            <Field name="renameTeam">
-              <FieldLabel>Team name</FieldLabel>
-              <Input maxLength={80} required value={renameValue} onValueChange={setRenameValue} />
-              <FieldError />
-            </Field>
+            <renameTeamForm.Field name="name">
+              {(field) => (
+                <Field name="renameTeam">
+                  <FieldLabel>Team name</FieldLabel>
+                  <Input
+                    maxLength={80}
+                    required
+                    value={field.state.value}
+                    onValueChange={(next) => field.handleChange(next)}
+                  />
+                  <FieldError />
+                </Field>
+              )}
+            </renameTeamForm.Field>
             <div className="flex justify-end gap-2">
               <DialogClose>Cancel</DialogClose>
               <Button type="submit" variant="primary" disabled={teamBusyId !== null}>

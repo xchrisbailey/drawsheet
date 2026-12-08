@@ -1,15 +1,16 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { and, asc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import type { Clock } from "#/server/clock.ts";
 import type { Db } from "#/server/db.ts";
 import { AppError } from "#/server/errors.ts";
+import { hashToken } from "#/server/tokens.ts";
 import type {
   CourtSlot,
   LeagueDiscipline,
   LeagueFormat,
   TeamStandingsMode,
 } from "#/server/schema.ts";
-import { league, leagueInvite, leagueOrganizer, user } from "#/server/schema.ts";
+import { league, leagueInvite, leagueOrganizer, season, user } from "#/server/schema.ts";
 import type { LeagueInput } from "./leagues.schema.ts";
 
 export type LeagueSummary = {
@@ -45,6 +46,7 @@ export type LeaguePendingInvite = {
 };
 
 export type LeagueDetail = LeagueSummary & {
+  hasSeasons: boolean;
   organizers: Array<LeagueOrganizerMember>;
   pendingInvites: Array<LeaguePendingInvite>;
 };
@@ -170,6 +172,12 @@ export async function getLeagueDetail(
     )
     .orderBy(asc(leagueInvite.createdAt));
 
+  const [existingSeason] = await db
+    .select({ id: season.id })
+    .from(season)
+    .where(eq(season.leagueId, leagueId))
+    .limit(1);
+
   return {
     id: found.id,
     name: found.name,
@@ -183,6 +191,7 @@ export async function getLeagueDetail(
     defaultAskDaysBefore: found.defaultAskDaysBefore,
     defaultReminderDaysBefore: found.defaultReminderDaysBefore,
     organizerCount: organizers.length,
+    hasSeasons: Boolean(existingSeason),
     createdAt: found.createdAt,
     updatedAt: found.updatedAt,
     organizers,
@@ -240,7 +249,23 @@ export async function updateLeague(
   leagueId: string,
   input: LeagueInput,
 ): Promise<LeagueDetail> {
-  await requireLeagueAccess(db, organizerId, leagueId);
+  const existing = await requireLeagueAccess(db, organizerId, leagueId);
+
+  if (input.discipline !== existing.discipline || input.format !== existing.format) {
+    const [existingSeason] = await db
+      .select({ id: season.id })
+      .from(season)
+      .where(eq(season.leagueId, leagueId))
+      .limit(1);
+
+    if (existingSeason) {
+      throw new AppError(
+        "CONFLICT",
+        "Discipline and format cannot be changed once a Season exists for this League.",
+        input.discipline !== existing.discipline ? "discipline" : "format",
+      );
+    }
+  }
 
   const now = clock.now();
   const teamLinesPerMatch = input.format === "team" ? (input.teamLinesPerMatch ?? null) : null;
@@ -272,10 +297,6 @@ export async function deleteLeague(db: Db, organizerId: string, leagueId: string
 }
 
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-
-function hashInviteToken(token: string): string {
-  return createHash("sha256").update(token).digest("hex");
-}
 
 function buildInvitePath(token: string): string {
   return `/invites/organizer/${encodeURIComponent(token)}`;
@@ -309,7 +330,7 @@ export async function createCoOrganizerInvite(
   const expiresAt = new Date(now.getTime() + INVITE_TTL_MS);
   const id = randomUUID();
   const token = randomBytes(24).toString("base64url");
-  const tokenHash = hashInviteToken(token);
+  const tokenHash = hashToken(token);
 
   await db.insert(leagueInvite).values({
     id,
@@ -370,7 +391,7 @@ export async function previewCoOrganizerInvite(
   clock: Clock,
   token: string,
 ): Promise<InvitePreview> {
-  const tokenHash = hashInviteToken(token);
+  const tokenHash = hashToken(token);
   const [row] = await db
     .select({
       leagueId: league.id,
@@ -414,7 +435,7 @@ export async function acceptCoOrganizerInvite(
   organizerId: string,
   token: string,
 ): Promise<{ leagueId: string; leagueName: string; alreadyOrganizer: boolean }> {
-  const tokenHash = hashInviteToken(token);
+  const tokenHash = hashToken(token);
   const now = clock.now();
 
   return db.transaction((tx) => {

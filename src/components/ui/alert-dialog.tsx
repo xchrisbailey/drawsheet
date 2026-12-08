@@ -8,31 +8,22 @@ import {
   AlertDialogTrigger as BaseAlertDialogTrigger,
 } from "@ui-sdk/react/alert-dialog";
 import type { ComponentProps } from "react";
-import type { ButtonVariant } from "./button.tsx";
+import type { ButtonSize, ButtonVariant } from "./button.tsx";
+import { buttonVariants } from "./button.tsx";
 
 export const AlertDialog = BaseAlertDialog;
 
 export function AlertDialogTrigger({
   variant = "secondary",
+  size = "sm",
   className = "",
   ...props
 }: Omit<ComponentProps<typeof BaseAlertDialogTrigger>, "className"> & {
   variant?: ButtonVariant;
+  size?: ButtonSize;
   className?: string;
 }) {
-  const variantClasses: Record<ButtonVariant, string> = {
-    primary: "bg-primary text-on-primary border-transparent hover:bg-primary-hover",
-    secondary: "bg-bg-subtle text-text border-border-strong hover:bg-bg-muted",
-    ghost: "bg-transparent text-text-muted border-transparent hover:bg-bg-subtle hover:text-text",
-    danger: "bg-danger text-on-danger border-transparent hover:opacity-90",
-  };
-
-  return (
-    <BaseAlertDialogTrigger
-      className={`inline-flex h-9 items-center justify-center gap-2 rounded-md border px-3 text-callout font-medium select-none touch-manipulation transition-colors duration-150 outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary data-disabled:opacity-50 data-disabled:pointer-events-none ${variantClasses[variant]} ${className}`.trim()}
-      {...props}
-    />
-  );
+  return <BaseAlertDialogTrigger className={buttonVariants(variant, size, className)} {...props} />;
 }
 
 export function AlertDialogBackdrop({
@@ -82,23 +73,13 @@ export function AlertDialogDescription({
 
 export function AlertDialogClose({
   variant = "secondary",
+  size = "md",
   className = "",
   ...props
 }: Omit<ComponentProps<typeof BaseAlertDialogClose>, "className"> & {
   variant?: ButtonVariant;
+  size?: ButtonSize;
   className?: string;
 }) {
-  const variantClasses: Record<ButtonVariant, string> = {
-    primary: "bg-primary text-on-primary border-transparent hover:bg-primary-hover",
-    secondary: "bg-bg-subtle text-text border-border-strong hover:bg-bg-muted",
-    ghost: "bg-transparent text-text-muted border-transparent hover:bg-bg-subtle hover:text-text",
-    danger: "bg-danger text-on-danger border-transparent hover:opacity-90",
-  };
-
-  return (
-    <BaseAlertDialogClose
-      className={`inline-flex h-10 items-center justify-center rounded-md border px-4 text-callout font-medium select-none touch-manipulation transition-colors duration-150 outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${variantClasses[variant]} ${className}`.trim()}
-      {...props}
-    />
-  );
+  return <BaseAlertDialogClose className={buttonVariants(variant, size, className)} {...props} />;
 }

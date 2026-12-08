@@ -17,13 +17,29 @@ export function ToggleGroup<T extends string = string>({
   );
 }
 
+export type ToggleTone = "default" | "success" | "warning" | "danger";
+
+const TONE_CLASSES: Record<ToggleTone, string> = {
+  default:
+    "data-pressed:border-primary data-pressed:bg-primary-subtle data-pressed:text-primary-text",
+  success:
+    "data-pressed:border-success data-pressed:bg-success-subtle data-pressed:text-success-text",
+  warning:
+    "data-pressed:border-warning data-pressed:bg-warning-subtle data-pressed:text-warning-text",
+  danger: "data-pressed:border-danger data-pressed:bg-danger-subtle data-pressed:text-danger-text",
+};
+
 export function Toggle({
+  tone = "default",
   className = "",
   ...props
-}: Omit<ComponentProps<typeof BaseToggle>, "className"> & { className?: string }) {
+}: Omit<ComponentProps<typeof BaseToggle>, "className"> & {
+  tone?: ToggleTone;
+  className?: string;
+}) {
   return (
     <BaseToggle
-      className={`inline-flex h-8 min-w-8 items-center justify-center gap-1.5 rounded-sm border border-transparent px-2.5 text-callout font-medium text-text-muted select-none touch-manipulation transition-colors duration-150 hover:text-text hover:bg-bg-surface data-pressed:border-primary data-pressed:bg-primary-subtle data-pressed:text-primary-text outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary data-disabled:opacity-50 data-disabled:pointer-events-none ${className}`.trim()}
+      className={`inline-flex h-8 min-w-8 items-center justify-center gap-1.5 rounded-sm border border-transparent px-2.5 text-callout font-medium text-text-muted select-none touch-manipulation transition-colors duration-150 hover:text-text hover:bg-bg-surface ${TONE_CLASSES[tone]} outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary data-disabled:opacity-50 data-disabled:pointer-events-none ${className}`.trim()}
       {...props}
     />
   );

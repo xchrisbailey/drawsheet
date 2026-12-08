@@ -545,4 +545,49 @@ describe("UI wrappers (@ui-sdk/react + @ui-sdk/core/testing)", () => {
     expect(onValueChange).toHaveBeenLastCalledWith(["tue", "thu"], expect.anything());
     expect(thu.getAttribute("aria-pressed")).toBe("true");
   });
+
+  it("ToggleGroup supports single-select Availability Yes/Maybe/No tones with deselectable=false and keyboard activation", async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+
+    render(
+      <ToggleGroup
+        deselectable={false}
+        defaultValue={["maybe"]}
+        aria-label="Availability for May 5"
+        onValueChange={onValueChange}
+      >
+        <Toggle value="yes" tone="success">
+          Yes
+        </Toggle>
+        <Toggle value="maybe" tone="warning">
+          Maybe
+        </Toggle>
+        <Toggle value="no" tone="danger">
+          No
+        </Toggle>
+      </ToggleGroup>,
+    );
+
+    const yesBtn = screen.getByRole("button", { name: "Yes" });
+    const maybeBtn = screen.getByRole("button", { name: "Maybe" });
+    const noBtn = screen.getByRole("button", { name: "No" });
+
+    expect(maybeBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(yesBtn.getAttribute("aria-pressed")).toBe("false");
+
+    // Pressing already-pressed toggle with deselectable=false keeps it pressed.
+    maybeBtn.focus();
+    await user.keyboard("{Enter}");
+    expect(maybeBtn.getAttribute("aria-pressed")).toBe("true");
+
+    // ArrowLeft moves to Yes and Space selects it.
+    await user.keyboard("{ArrowLeft}");
+    expect(document.activeElement).toBe(yesBtn);
+    await user.keyboard(" ");
+    expect(onValueChange).toHaveBeenLastCalledWith(["yes"], expect.anything());
+    expect(yesBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(maybeBtn.getAttribute("aria-pressed")).toBe("false");
+    expect(noBtn.getAttribute("aria-pressed")).toBe("false");
+  });
 });

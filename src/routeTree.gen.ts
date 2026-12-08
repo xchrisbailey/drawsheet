@@ -25,7 +25,8 @@ import { Route as OrganizerLeaguesLeagueIdIndexRouteImport } from './routes/_org
 import { Route as OrganizerLeaguesLeagueIdPlayersRouteImport } from './routes/_organizer/leagues/$leagueId/players'
 import { Route as OrganizerLeaguesLeagueIdSettingsRouteImport } from './routes/_organizer/leagues/$leagueId/settings'
 import { Route as OrganizerLeaguesLeagueIdSeasonsIndexRouteImport } from './routes/_organizer/leagues/$leagueId/seasons/index'
-import { Route as OrganizerLeaguesLeagueIdSeasonsSeasonIdRouteImport } from './routes/_organizer/leagues/$leagueId/seasons/$seasonId'
+import { Route as OrganizerLeaguesLeagueIdSeasonsSeasonIdIndexRouteImport } from './routes/_organizer/leagues/$leagueId/seasons/$seasonId/index'
+import { Route as OrganizerLeaguesLeagueIdSeasonsSeasonIdDaysLeagueDayIdRouteImport } from './routes/_organizer/leagues/$leagueId/seasons/$seasonId/days/$leagueDayId'
 
 const OrganizerRoute = OrganizerRouteImport.update({
   id: '/_organizer',
@@ -111,10 +112,16 @@ const OrganizerLeaguesLeagueIdSeasonsIndexRoute =
     path: '/seasons/',
     getParentRoute: () => OrganizerLeaguesLeagueIdRoute,
   } as any)
-const OrganizerLeaguesLeagueIdSeasonsSeasonIdRoute =
-  OrganizerLeaguesLeagueIdSeasonsSeasonIdRouteImport.update({
-    id: '/seasons/$seasonId',
-    path: '/seasons/$seasonId',
+const OrganizerLeaguesLeagueIdSeasonsSeasonIdIndexRoute =
+  OrganizerLeaguesLeagueIdSeasonsSeasonIdIndexRouteImport.update({
+    id: '/seasons/$seasonId/',
+    path: '/seasons/$seasonId/',
+    getParentRoute: () => OrganizerLeaguesLeagueIdRoute,
+  } as any)
+const OrganizerLeaguesLeagueIdSeasonsSeasonIdDaysLeagueDayIdRoute =
+  OrganizerLeaguesLeagueIdSeasonsSeasonIdDaysLeagueDayIdRouteImport.update({
+    id: '/seasons/$seasonId/days/$leagueDayId',
+    path: '/seasons/$seasonId/days/$leagueDayId',
     getParentRoute: () => OrganizerLeaguesLeagueIdRoute,
   } as any)
 
@@ -133,8 +140,9 @@ export interface FileRoutesByFullPath {
   '/leagues/$leagueId/players': typeof OrganizerLeaguesLeagueIdPlayersRoute
   '/leagues/$leagueId/settings': typeof OrganizerLeaguesLeagueIdSettingsRoute
   '/leagues/$leagueId/': typeof OrganizerLeaguesLeagueIdIndexRoute
-  '/leagues/$leagueId/seasons/$seasonId': typeof OrganizerLeaguesLeagueIdSeasonsSeasonIdRoute
   '/leagues/$leagueId/seasons/': typeof OrganizerLeaguesLeagueIdSeasonsIndexRoute
+  '/leagues/$leagueId/seasons/$seasonId/': typeof OrganizerLeaguesLeagueIdSeasonsSeasonIdIndexRoute
+  '/leagues/$leagueId/seasons/$seasonId/days/$leagueDayId': typeof OrganizerLeaguesLeagueIdSeasonsSeasonIdDaysLeagueDayIdRoute
 }
 export interface FileRoutesByTo {
   '/forgot-password': typeof ForgotPasswordRoute
@@ -150,8 +158,9 @@ export interface FileRoutesByTo {
   '/leagues/$leagueId/players': typeof OrganizerLeaguesLeagueIdPlayersRoute
   '/leagues/$leagueId/settings': typeof OrganizerLeaguesLeagueIdSettingsRoute
   '/leagues/$leagueId': typeof OrganizerLeaguesLeagueIdIndexRoute
-  '/leagues/$leagueId/seasons/$seasonId': typeof OrganizerLeaguesLeagueIdSeasonsSeasonIdRoute
   '/leagues/$leagueId/seasons': typeof OrganizerLeaguesLeagueIdSeasonsIndexRoute
+  '/leagues/$leagueId/seasons/$seasonId': typeof OrganizerLeaguesLeagueIdSeasonsSeasonIdIndexRoute
+  '/leagues/$leagueId/seasons/$seasonId/days/$leagueDayId': typeof OrganizerLeaguesLeagueIdSeasonsSeasonIdDaysLeagueDayIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -170,8 +179,9 @@ export interface FileRoutesById {
   '/_organizer/leagues/$leagueId/players': typeof OrganizerLeaguesLeagueIdPlayersRoute
   '/_organizer/leagues/$leagueId/settings': typeof OrganizerLeaguesLeagueIdSettingsRoute
   '/_organizer/leagues/$leagueId/': typeof OrganizerLeaguesLeagueIdIndexRoute
-  '/_organizer/leagues/$leagueId/seasons/$seasonId': typeof OrganizerLeaguesLeagueIdSeasonsSeasonIdRoute
   '/_organizer/leagues/$leagueId/seasons/': typeof OrganizerLeaguesLeagueIdSeasonsIndexRoute
+  '/_organizer/leagues/$leagueId/seasons/$seasonId/': typeof OrganizerLeaguesLeagueIdSeasonsSeasonIdIndexRoute
+  '/_organizer/leagues/$leagueId/seasons/$seasonId/days/$leagueDayId': typeof OrganizerLeaguesLeagueIdSeasonsSeasonIdDaysLeagueDayIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -190,8 +200,9 @@ export interface FileRouteTypes {
     | '/leagues/$leagueId/players'
     | '/leagues/$leagueId/settings'
     | '/leagues/$leagueId/'
-    | '/leagues/$leagueId/seasons/$seasonId'
     | '/leagues/$leagueId/seasons/'
+    | '/leagues/$leagueId/seasons/$seasonId/'
+    | '/leagues/$leagueId/seasons/$seasonId/days/$leagueDayId'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/forgot-password'
@@ -207,8 +218,9 @@ export interface FileRouteTypes {
     | '/leagues/$leagueId/players'
     | '/leagues/$leagueId/settings'
     | '/leagues/$leagueId'
-    | '/leagues/$leagueId/seasons/$seasonId'
     | '/leagues/$leagueId/seasons'
+    | '/leagues/$leagueId/seasons/$seasonId'
+    | '/leagues/$leagueId/seasons/$seasonId/days/$leagueDayId'
   id:
     | '__root__'
     | '/_organizer'
@@ -226,8 +238,9 @@ export interface FileRouteTypes {
     | '/_organizer/leagues/$leagueId/players'
     | '/_organizer/leagues/$leagueId/settings'
     | '/_organizer/leagues/$leagueId/'
-    | '/_organizer/leagues/$leagueId/seasons/$seasonId'
     | '/_organizer/leagues/$leagueId/seasons/'
+    | '/_organizer/leagues/$leagueId/seasons/$seasonId/'
+    | '/_organizer/leagues/$leagueId/seasons/$seasonId/days/$leagueDayId'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -356,11 +369,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrganizerLeaguesLeagueIdSeasonsIndexRouteImport
       parentRoute: typeof OrganizerLeaguesLeagueIdRoute
     }
-    '/_organizer/leagues/$leagueId/seasons/$seasonId': {
-      id: '/_organizer/leagues/$leagueId/seasons/$seasonId'
+    '/_organizer/leagues/$leagueId/seasons/$seasonId/': {
+      id: '/_organizer/leagues/$leagueId/seasons/$seasonId/'
       path: '/seasons/$seasonId'
-      fullPath: '/leagues/$leagueId/seasons/$seasonId'
-      preLoaderRoute: typeof OrganizerLeaguesLeagueIdSeasonsSeasonIdRouteImport
+      fullPath: '/leagues/$leagueId/seasons/$seasonId/'
+      preLoaderRoute: typeof OrganizerLeaguesLeagueIdSeasonsSeasonIdIndexRouteImport
+      parentRoute: typeof OrganizerLeaguesLeagueIdRoute
+    }
+    '/_organizer/leagues/$leagueId/seasons/$seasonId/days/$leagueDayId': {
+      id: '/_organizer/leagues/$leagueId/seasons/$seasonId/days/$leagueDayId'
+      path: '/seasons/$seasonId/days/$leagueDayId'
+      fullPath: '/leagues/$leagueId/seasons/$seasonId/days/$leagueDayId'
+      preLoaderRoute: typeof OrganizerLeaguesLeagueIdSeasonsSeasonIdDaysLeagueDayIdRouteImport
       parentRoute: typeof OrganizerLeaguesLeagueIdRoute
     }
   }
@@ -370,8 +390,9 @@ interface OrganizerLeaguesLeagueIdRouteChildren {
   OrganizerLeaguesLeagueIdPlayersRoute: typeof OrganizerLeaguesLeagueIdPlayersRoute
   OrganizerLeaguesLeagueIdSettingsRoute: typeof OrganizerLeaguesLeagueIdSettingsRoute
   OrganizerLeaguesLeagueIdIndexRoute: typeof OrganizerLeaguesLeagueIdIndexRoute
-  OrganizerLeaguesLeagueIdSeasonsSeasonIdRoute: typeof OrganizerLeaguesLeagueIdSeasonsSeasonIdRoute
   OrganizerLeaguesLeagueIdSeasonsIndexRoute: typeof OrganizerLeaguesLeagueIdSeasonsIndexRoute
+  OrganizerLeaguesLeagueIdSeasonsSeasonIdIndexRoute: typeof OrganizerLeaguesLeagueIdSeasonsSeasonIdIndexRoute
+  OrganizerLeaguesLeagueIdSeasonsSeasonIdDaysLeagueDayIdRoute: typeof OrganizerLeaguesLeagueIdSeasonsSeasonIdDaysLeagueDayIdRoute
 }
 
 const OrganizerLeaguesLeagueIdRouteChildren: OrganizerLeaguesLeagueIdRouteChildren =
@@ -380,10 +401,12 @@ const OrganizerLeaguesLeagueIdRouteChildren: OrganizerLeaguesLeagueIdRouteChildr
     OrganizerLeaguesLeagueIdSettingsRoute:
       OrganizerLeaguesLeagueIdSettingsRoute,
     OrganizerLeaguesLeagueIdIndexRoute: OrganizerLeaguesLeagueIdIndexRoute,
-    OrganizerLeaguesLeagueIdSeasonsSeasonIdRoute:
-      OrganizerLeaguesLeagueIdSeasonsSeasonIdRoute,
     OrganizerLeaguesLeagueIdSeasonsIndexRoute:
       OrganizerLeaguesLeagueIdSeasonsIndexRoute,
+    OrganizerLeaguesLeagueIdSeasonsSeasonIdIndexRoute:
+      OrganizerLeaguesLeagueIdSeasonsSeasonIdIndexRoute,
+    OrganizerLeaguesLeagueIdSeasonsSeasonIdDaysLeagueDayIdRoute:
+      OrganizerLeaguesLeagueIdSeasonsSeasonIdDaysLeagueDayIdRoute,
   }
 
 const OrganizerLeaguesLeagueIdRouteWithChildren =

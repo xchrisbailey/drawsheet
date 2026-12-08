@@ -13,6 +13,7 @@ import type {
   PlayerNotificationChannel,
 } from "#/server/schema.ts";
 import {
+  availability,
   league,
   leagueDay,
   player,
@@ -57,6 +58,14 @@ export type SeasonSummary = {
   updatedAt: Date;
 };
 
+export type LeagueDayAvailabilityCounts = {
+  yes: number;
+  maybe: number;
+  no: number;
+  nonResponder: number;
+  totalRoster: number;
+};
+
 export type SeasonLeagueDay = {
   id: string;
   seasonId: string;
@@ -68,6 +77,9 @@ export type SeasonLeagueDay = {
   notes: string | null;
   isVenueOverridden: boolean;
   isCourtSlotsOverridden: boolean;
+  askSentAt: Date | null;
+  reminderSentAt: Date | null;
+  availabilityCounts: LeagueDayAvailabilityCounts;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -265,9 +277,18 @@ function cloneCourtSlots(slots: ReadonlyArray<CourtSlot>): Array<CourtSlot> {
   return slots.map((slot) => ({ court: slot.court, startTime: slot.startTime }));
 }
 
+const EMPTY_AVAILABILITY_COUNTS: LeagueDayAvailabilityCounts = {
+  yes: 0,
+  maybe: 0,
+  no: 0,
+  nonResponder: 0,
+  totalRoster: 0,
+};
+
 function toSeasonLeagueDay(
   row: typeof leagueDay.$inferSelect,
   leagueDefaults: { defaultVenue: string; defaultCourtSlots: Array<CourtSlot> },
+  availabilityCounts: LeagueDayAvailabilityCounts = EMPTY_AVAILABILITY_COUNTS,
 ): SeasonLeagueDay {
   return {
     id: row.id,
@@ -280,6 +301,9 @@ function toSeasonLeagueDay(
     notes: row.notes,
     isVenueOverridden: row.venue !== leagueDefaults.defaultVenue,
     isCourtSlotsOverridden: !areCourtSlotsEqual(row.courtSlots, leagueDefaults.defaultCourtSlots),
+    askSentAt: row.askSentAt,
+    reminderSentAt: row.reminderSentAt,
+    availabilityCounts,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -613,6 +637,41 @@ export async function getSeasonDetail(
     .all();
   const otherSummaries = buildSeasonSummaries(db, leagueRow, otherSeasonRows, baseURL);
 
+  const activeRegularRosterIds = new Set<string>();
+  for (const playerId of enrolledRegularIds) {
+    const p = playerMap.get(playerId);
+    if (p && p.active && !p.isSubList) {
+      activeRegularRosterIds.add(playerId);
+    }
+  }
+  const totalRoster = activeRegularRosterIds.size;
+
+  const availabilityRows = db
+    .select({
+      leagueDayId: availability.leagueDayId,
+      playerId: availability.playerId,
+      response: availability.response,
+    })
+    .from(availability)
+    .where(eq(availability.seasonId, seasonId))
+    .all();
+
+  const countsByDayId = new Map<string, { yes: number; maybe: number; no: number }>();
+  for (const av of availabilityRows) {
+    if (!activeRegularRosterIds.has(av.playerId)) {
+      continue;
+    }
+    const bucket = countsByDayId.get(av.leagueDayId) ?? { yes: 0, maybe: 0, no: 0 };
+    if (av.response === "yes") {
+      bucket.yes += 1;
+    } else if (av.response === "maybe") {
+      bucket.maybe += 1;
+    } else {
+      bucket.no += 1;
+    }
+    countsByDayId.set(av.leagueDayId, bucket);
+  }
+
   return {
     season: summary,
     league: {
@@ -624,7 +683,17 @@ export async function getSeasonDetail(
       defaultVenue: leagueRow.defaultVenue,
       defaultCourtSlots: leagueRow.defaultCourtSlots,
     },
-    leagueDays: dayRows.map((row) => toSeasonLeagueDay(row, leagueRow)),
+    leagueDays: dayRows.map((row) => {
+      const bucket = countsByDayId.get(row.id) ?? { yes: 0, maybe: 0, no: 0 };
+      const responded = bucket.yes + bucket.maybe + bucket.no;
+      return toSeasonLeagueDay(row, leagueRow, {
+        yes: bucket.yes,
+        maybe: bucket.maybe,
+        no: bucket.no,
+        nonResponder: Math.max(0, totalRoster - responded),
+        totalRoster,
+      });
+    }),
     teams,
     teamMatches,
     teamByes,

@@ -13,6 +13,9 @@ export type LeagueFormat = "team" | "pool";
 export type TeamStandingsMode = "team_match_wins" | "total_line_wins";
 export type PlayerNotificationChannel = "sms" | "email" | "both";
 export type LeagueDayStatus = "scheduled" | "cancelled" | "rescheduled";
+export type AvailabilityResponse = "yes" | "no" | "maybe";
+export type NotificationDeliveryLogStatus = "queued" | "sent" | "failed" | "opted_out";
+export type NotificationTriggerSource = "manual" | "scheduler";
 
 export type CourtSlot = {
   court: string;
@@ -155,6 +158,10 @@ export const leagueDay = sqliteTable(
       .notNull()
       .default("scheduled"),
     notes: text("notes"),
+    askSentAt: integer("ask_sent_at", { mode: "timestamp_ms" }),
+    reminderSentAt: integer("reminder_sent_at", { mode: "timestamp_ms" }),
+    autoAskDispatchedAt: integer("auto_ask_dispatched_at", { mode: "timestamp_ms" }),
+    autoReminderDispatchedAt: integer("auto_reminder_dispatched_at", { mode: "timestamp_ms" }),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
   },
@@ -295,5 +302,62 @@ export const teamBye = sqliteTable(
     index("team_bye_seasonId_idx").on(table.seasonId),
     index("team_bye_leagueDayId_idx").on(table.leagueDayId),
     uniqueIndex("team_bye_day_team_idx").on(table.leagueDayId, table.teamId),
+  ],
+);
+
+export const availability = sqliteTable(
+  "availability",
+  {
+    id: text("id").primaryKey(),
+    leagueDayId: text("league_day_id")
+      .notNull()
+      .references(() => leagueDay.id, { onDelete: "cascade" }),
+    seasonId: text("season_id")
+      .notNull()
+      .references(() => season.id, { onDelete: "cascade" }),
+    leagueId: text("league_id")
+      .notNull()
+      .references(() => league.id, { onDelete: "cascade" }),
+    playerId: text("player_id")
+      .notNull()
+      .references(() => player.id, { onDelete: "cascade" }),
+    response: text("response", { enum: ["yes", "no", "maybe"] }).notNull(),
+    respondedAt: integer("responded_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("availability_league_day_player_idx").on(table.leagueDayId, table.playerId),
+    index("availability_seasonId_idx").on(table.seasonId),
+    index("availability_playerId_idx").on(table.playerId),
+  ],
+);
+
+export const notificationDelivery = sqliteTable(
+  "notification_delivery",
+  {
+    id: text("id").primaryKey(),
+    leagueId: text("league_id")
+      .notNull()
+      .references(() => league.id, { onDelete: "cascade" }),
+    seasonId: text("season_id").references(() => season.id, { onDelete: "cascade" }),
+    leagueDayId: text("league_day_id").references(() => leagueDay.id, { onDelete: "cascade" }),
+    playerId: text("player_id")
+      .notNull()
+      .references(() => player.id, { onDelete: "cascade" }),
+    notificationType: text("notification_type").notNull(),
+    channel: text("channel", { enum: ["sms", "email"] }).notNull(),
+    recipient: text("recipient").notNull(),
+    status: text("status", { enum: ["queued", "sent", "failed", "opted_out"] }).notNull(),
+    providerMessageId: text("provider_message_id"),
+    error: text("error"),
+    triggerSource: text("trigger_source", { enum: ["manual", "scheduler"] })
+      .notNull()
+      .default("manual"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [
+    index("notification_delivery_leagueDayId_idx").on(table.leagueDayId),
+    index("notification_delivery_playerId_idx").on(table.playerId),
+    index("notification_delivery_leagueId_idx").on(table.leagueId),
   ],
 );

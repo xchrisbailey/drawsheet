@@ -1,8 +1,10 @@
 import {
+  availability,
   league,
   leagueDay,
   leagueInvite,
   leagueOrganizer,
+  notificationDelivery,
   player,
   season,
   seasonPoolMember,
@@ -15,10 +17,12 @@ import {
 import { account, session, user, verification } from "./auth-schema.ts";
 
 export {
+  availability,
   league,
   leagueDay,
   leagueInvite,
   leagueOrganizer,
+  notificationDelivery,
   player,
   season,
   seasonPoolMember,
@@ -27,10 +31,13 @@ export {
   teamBye,
   teamMatch,
   teamMember,
+  type AvailabilityResponse,
   type CourtSlot,
   type LeagueDayStatus,
   type LeagueDiscipline,
   type LeagueFormat,
+  type NotificationDeliveryLogStatus,
+  type NotificationTriggerSource,
   type PlayerNotificationChannel,
   type TeamStandingsMode,
 } from "./app-schema.ts";
@@ -53,4 +60,6 @@ export const schema = {
   seasonSubMember,
   teamMatch,
   teamBye,
+  availability,
+  notificationDelivery,
 };

@@ -33,6 +33,7 @@ import {
   leagueDay,
   leagueOrganizer,
   match,
+  matchResult,
   matchSlot,
   notificationDelivery,
   player,
@@ -2453,6 +2454,16 @@ export function processPublishedDropoutTx(
   }
 
   const matchIds = Array.from(new Set(assignedSlots.map((s) => s.matchId)));
+  const [scoredMatch] = tx
+    .select({ matchId: matchResult.matchId })
+    .from(matchResult)
+    .where(inArray(matchResult.matchId, matchIds))
+    .limit(1)
+    .all();
+  if (scoredMatch) {
+    throw new AppError("CONFLICT", "You cannot drop out after a match result has been recorded.");
+  }
+
   const matchRows = tx.select().from(match).where(inArray(match.id, matchIds)).all();
   const matchMap = new Map(matchRows.map((m) => [m.id, m]));
 

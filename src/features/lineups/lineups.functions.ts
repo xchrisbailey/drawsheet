@@ -1,5 +1,4 @@
 import { createServerFn } from "@tanstack/react-start";
-import { getRequestHeaders } from "@tanstack/react-start/server";
 import { systemClock } from "#/server/clock.ts";
 import { getDatabase } from "#/server/db.ts";
 import { baseUrl } from "#/server/env.ts";
@@ -20,14 +19,6 @@ import {
   saveDraftLineup,
   updatePublishedLineup,
 } from "./lineups.server.ts";
-
-function resolveRequestOrigin(): string {
-  try {
-    return getRequestHeaders().get("origin") ?? baseUrl();
-  } catch {
-    return baseUrl();
-  }
-}
 
 export const getLeagueDayLineupFn = createServerFn({ method: "GET" })
   .middleware([authed])
@@ -86,7 +77,7 @@ export const publishLeagueDayLineupFn = createServerFn({ method: "POST" })
       data.leagueDayId,
       {
         notifyByePlayers: data.notifyByePlayers,
-        baseURL: resolveRequestOrigin(),
+        baseURL: baseUrl(),
       },
     );
   });
@@ -104,6 +95,6 @@ export const updatePublishedLineupFn = createServerFn({ method: "POST" })
       data.seasonId,
       data.leagueDayId,
       data,
-      resolveRequestOrigin(),
+      baseUrl(),
     );
   });

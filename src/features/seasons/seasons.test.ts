@@ -861,4 +861,31 @@ describe("seasons, league days, rosters & season rollover application seam", () 
       expect(publicPoolSeason.subListPlayers.map((p) => p.id)).toEqual([p3.id]);
     }
   });
+
+  it("enforces bounded Season spans and League Day generation caps", async () => {
+    harness = createTestHarness();
+    const league = await setupOrganizerWithLeague(harness, {
+      leagueName: "Bounded Season League",
+      format: "pool",
+    });
+
+    // Rejects Season span > 731 days.
+    await expect(
+      harness.createSeason(league.id, {
+        name: "Multi-Millennium Season",
+        startDate: "2026-01-01",
+        endDate: "2030-01-01",
+      }),
+    ).rejects.toSatisfy((err: unknown) => toAppError(err).code === "VALIDATION");
+
+    // Rejects generating > 104 League Days within a valid 2-year span.
+    await expect(
+      harness.createSeason(league.id, {
+        name: "Too Many Days",
+        startDate: "2026-01-01",
+        endDate: "2027-06-01",
+        scheduleGenerator: { weekdays: [0, 1, 2, 3, 4, 5, 6], intervalWeeks: 1 },
+      }),
+    ).rejects.toSatisfy((err: unknown) => toAppError(err).code === "VALIDATION");
+  });
 });

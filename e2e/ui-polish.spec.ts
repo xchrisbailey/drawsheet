@@ -185,7 +185,12 @@ test.describe("Bedrock UI polish, break-ui worst case, dark mode, and keyboard n
     });
     try {
       const pPage = await playerContext.newPage();
-      await pPage.goto(playerPath);
+      const response = await pPage.goto(playerPath);
+      expect(response?.headers()["cache-control"]).toBe("private, no-store");
+      expect(response?.headers()["referrer-policy"]).toBe("no-referrer");
+      expect(response?.headers()["x-frame-options"]).toBe("DENY");
+      expect(response?.headers()["content-security-policy"]).toBe("frame-ancestors 'none'");
+      expect(response?.headers()["x-content-type-options"]).toBe("nosniff");
       await expect(
         pPage.getByRole("heading", { name: /Aleksandra Wiśniewska-Kowalczyk/ }),
       ).toBeVisible();

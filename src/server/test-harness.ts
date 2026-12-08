@@ -1390,7 +1390,7 @@ function createVisitor(
     },
     async getSubInviteByToken(token: string) {
       const parsed = validateSubInviteToken({ token });
-      return getSubInviteByToken(db, parsed.token);
+      return getSubInviteByToken(db, parsed.token, clock);
     },
     async respondToSubInvite(token: string, decision: SubInviteDecision) {
       const parsed = validateRespondToSubInvite({ token, decision });

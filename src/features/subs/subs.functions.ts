@@ -1,5 +1,4 @@
 import { createServerFn } from "@tanstack/react-start";
-import { getRequestHeaders } from "@tanstack/react-start/server";
 import { systemClock } from "#/server/clock.ts";
 import { getDatabase } from "#/server/db.ts";
 import { baseUrl } from "#/server/env.ts";
@@ -23,14 +22,6 @@ import {
   sendSubInvite,
 } from "./subs.server.ts";
 
-function resolveRequestOrigin(): string {
-  try {
-    return getRequestHeaders().get("origin") ?? baseUrl();
-  } catch {
-    return baseUrl();
-  }
-}
-
 export const quickAddGuestSubFn = createServerFn({ method: "POST" })
   .middleware([authed])
   .validator(zodValidator(quickAddGuestSubSchema))
@@ -41,7 +32,7 @@ export const quickAddGuestSubFn = createServerFn({ method: "POST" })
       context.organizer.id,
       data.leagueId,
       data,
-      resolveRequestOrigin(),
+      baseUrl(),
     );
   });
 
@@ -58,7 +49,7 @@ export const assignSubToSlotFn = createServerFn({ method: "POST" })
       data.seasonId,
       data.leagueDayId,
       data,
-      resolveRequestOrigin(),
+      baseUrl(),
     );
   });
 
@@ -75,7 +66,7 @@ export const sendSubInviteFn = createServerFn({ method: "POST" })
       data.seasonId,
       data.leagueDayId,
       data,
-      resolveRequestOrigin(),
+      baseUrl(),
     );
   });
 
@@ -97,7 +88,7 @@ export const cancelSubInviteFn = createServerFn({ method: "POST" })
 export const getSubInviteByTokenFn = createServerFn({ method: "GET" })
   .validator(zodValidator(subInviteTokenSchema))
   .handler(async ({ data }) => {
-    return getSubInviteByToken(getDatabase().db, data.token);
+    return getSubInviteByToken(getDatabase().db, data.token, systemClock);
   });
 
 export const respondToSubInviteFn = createServerFn({ method: "POST" })
@@ -108,6 +99,6 @@ export const respondToSubInviteFn = createServerFn({ method: "POST" })
       systemClock,
       getNotificationTransport(),
       data,
-      resolveRequestOrigin(),
+      baseUrl(),
     );
   });

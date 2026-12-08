@@ -92,7 +92,7 @@ export function SubInviteResponseView({
 
   return (
     <div className="min-h-dvh bg-bg flex flex-col">
-      <SubInviteHeader leagueName={summary.leagueName} />
+      <SubInviteHeader leagueName={summary?.leagueName} />
 
       <main className="mx-auto w-full max-w-lg flex-1 px-4 py-8">
         <div className="flex flex-col gap-4">
@@ -115,7 +115,7 @@ export function SubInviteResponseView({
                 <h1 className="text-title1 text-text">Sub spot no longer available</h1>
                 <p className="text-body text-text-muted">{view.message}</p>
               </div>
-              <MatchSummaryBlock summary={summary} />
+              {view.summary ? <MatchSummaryBlock summary={view.summary} /> : null}
             </Card>
           ) : view.status === "accepted" ? (
             <Card className="flex flex-col gap-4">
@@ -125,14 +125,14 @@ export function SubInviteResponseView({
               <div className="flex flex-col gap-1">
                 <span className="text-caption font-medium text-success-text">Confirmed</span>
                 <h1 className="text-title1 text-text">
-                  You&apos;re in as Sub, {summary.candidateName}
+                  You&apos;re in as Sub, {view.summary.candidateName}
                 </h1>
                 <p className="text-body text-text-muted">
                   This spot is now filled and the League Organizer has been notified. No account
                   needed.
                 </p>
               </div>
-              <MatchSummaryBlock summary={summary} />
+              <MatchSummaryBlock summary={view.summary} />
             </Card>
           ) : view.status === "declined" ? (
             <Card className="flex flex-col gap-4">
@@ -147,7 +147,7 @@ export function SubInviteResponseView({
                   invite another Sub.
                 </p>
               </div>
-              <MatchSummaryBlock summary={summary} />
+              <MatchSummaryBlock summary={view.summary} />
             </Card>
           ) : (
             <Card className="flex flex-col gap-5">
@@ -155,14 +155,16 @@ export function SubInviteResponseView({
                 <span className="text-caption font-medium text-primary-text">
                   1-to-1 Sub Invite
                 </span>
-                <h1 className="wrap-anywhere text-title1 text-text">Hi, {summary.candidateName}</h1>
+                <h1 className="wrap-anywhere text-title1 text-text">
+                  Hi, {view.summary.candidateName}
+                </h1>
                 <p className="wrap-anywhere text-body text-text-muted">
-                  You&apos;re invited to fill an open Sub spot in {summary.leagueName}. Tap Accept
-                  or Decline below — no account needed.
+                  You&apos;re invited to fill an open Sub spot in {view.summary.leagueName}. Tap
+                  Accept or Decline below — no account needed.
                 </p>
               </div>
 
-              <MatchSummaryBlock summary={summary} />
+              <MatchSummaryBlock summary={view.summary} />
 
               <div className="flex flex-col gap-2.5 sm:flex-row">
                 <Button

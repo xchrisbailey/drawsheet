@@ -119,22 +119,29 @@ export async function requestOrganizerPasswordReset(
   auth: Auth,
   input: ForgotPasswordInput,
   redirectTo = "/reset-password",
+  headers?: Headers,
 ): Promise<void> {
   await auth.api.requestPasswordReset({
     body: {
       email: input.email,
       redirectTo,
     },
+    headers,
   });
 }
 
-export async function resetOrganizerPassword(auth: Auth, input: ResetPasswordInput): Promise<void> {
+export async function resetOrganizerPassword(
+  auth: Auth,
+  input: ResetPasswordInput,
+  headers?: Headers,
+): Promise<void> {
   try {
     await auth.api.resetPassword({
       body: {
         token: input.token,
         newPassword: input.newPassword,
       },
+      headers,
     });
   } catch (error) {
     if (error instanceof APIError) {

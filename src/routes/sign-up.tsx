@@ -3,24 +3,18 @@ import { z } from "zod";
 import { getSessionOrganizerFn } from "#/features/auth/auth.functions.ts";
 import { AuthShell } from "#/features/auth/components/auth-shell.tsx";
 import { SignUpForm } from "#/features/auth/components/sign-up-form.tsx";
+import { safeRedirectPath } from "#/features/auth/safe-redirect.ts";
 
 const authSearchSchema = z.object({
   redirect: z.string().optional(),
 });
-
-function safeRedirect(raw: string | undefined): string | undefined {
-  if (!raw) {
-    return undefined;
-  }
-  return raw.startsWith("/") && !raw.startsWith("//") ? raw : undefined;
-}
 
 export const Route = createFileRoute("/sign-up")({
   validateSearch: authSearchSchema,
   beforeLoad: async ({ search }) => {
     const organizer = await getSessionOrganizerFn();
     if (organizer) {
-      redirect({ href: safeRedirect(search.redirect) ?? "/", throw: true });
+      redirect({ href: safeRedirectPath(search.redirect) ?? "/", throw: true });
     }
   },
   component: SignUpPage,
@@ -28,7 +22,7 @@ export const Route = createFileRoute("/sign-up")({
 
 function SignUpPage() {
   const search = Route.useSearch();
-  const redirectTarget = safeRedirect(search.redirect);
+  const redirectTarget = safeRedirectPath(search.redirect);
 
   return (
     <AuthShell

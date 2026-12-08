@@ -897,4 +897,78 @@ describe("match score entry and season standings application seam", () => {
       expect(serialized).not.toContain("alpha1@example.com");
     }
   });
+
+  it("blocks same-day Player dropout (No) once a Match result has been recorded", async () => {
+    const harness = makeHarness("2026-05-06T22:00:00.000Z");
+    await harness.signUp({
+      name: "Claire Coach",
+      email: "claire@clubtennis.org",
+      password: "serve-and-volley-99",
+    });
+
+    const league = await harness.createLeague({
+      name: "Wednesday Pool Singles",
+      discipline: "singles",
+      format: "pool",
+      timezone: "America/New_York",
+      defaultVenue: "Riverside Park",
+      defaultCourtSlots: [{ court: "Court 1", startTime: "18:00" }],
+      defaultAskDaysBefore: 5,
+      defaultReminderDaysBefore: 2,
+    });
+
+    const alice = await harness.createPlayer(league.id, {
+      name: "Alice Winner",
+      email: "alice@example.com",
+      preferredChannel: "email",
+    });
+    const bob = await harness.createPlayer(league.id, {
+      name: "Bob Loser",
+      email: "bob@example.com",
+      preferredChannel: "email",
+    });
+
+    const season = await harness.createSeason(league.id, {
+      name: "Spring 2026",
+      startDate: "2026-05-06",
+      endDate: "2026-05-20",
+      initialDates: ["2026-05-06"],
+    });
+    await harness.enrollPoolPlayers(league.id, season.season.id, [alice.id, bob.id]);
+    const day1 = must(season.leagueDays[0]);
+
+    await harness.saveDraftLineup(league.id, season.season.id, day1.id, {
+      poolMatches: [
+        {
+          court: "Court 1",
+          startTime: "18:00",
+          sideAPlayerIds: [alice.id],
+          sideBPlayerIds: [bob.id],
+        },
+      ],
+    });
+    await harness.publishLeagueDayLineup(league.id, season.season.id, day1.id);
+
+    const lineup = await harness.getLeagueDayLineup(league.id, season.season.id, day1.id);
+    const matchId = must(lineup.poolMatches[0]?.matchId);
+
+    // Record and lock the result on match day (2026-05-06 local).
+    await harness.submitOrganizerMatchResult(league.id, season.season.id, matchId, {
+      outcome: "completed",
+      sets: [{ sideAGames: 6, sideBGames: 2 }],
+    });
+    await harness.setMatchResultLock(league.id, season.season.id, matchId, true);
+
+    const anon = harness.createVisitor();
+    await expect(
+      anon.submitPlayerAvailability(must(bob.magicToken), day1.id, "no"),
+    ).rejects.toSatisfy((err: unknown) => toAppError(err).code === "CONFLICT");
+
+    // Bob's slot and recorded loss in Standings remain intact.
+    const standings = await harness.getSeasonStandings(league.id, season.season.id);
+    expect(standings.format).toBe("pool");
+    if (standings.format === "pool") {
+      expect(standings.rows.find((r) => r.playerId === bob.id)?.losses).toBe(1);
+    }
+  });
 });

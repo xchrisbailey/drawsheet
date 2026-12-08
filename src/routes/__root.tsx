@@ -19,10 +19,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       // oxlint-disable-next-line unicorn/text-encoding-identifier-case -- HTML5 requires utf-8
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
+      { name: "referrer", content: "no-referrer" },
       { title: "Drawsheet" },
     ],
     links: [
-      { rel: "stylesheet", href: KATAGAMI_CSS_URL },
+      { rel: "stylesheet", href: KATAGAMI_CSS_URL, referrerPolicy: "no-referrer" },
       { rel: "stylesheet", href: appCss },
     ],
   }),

@@ -1,4 +1,5 @@
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 import { z } from "zod";
 import { getSessionOrganizerFn } from "#/features/auth/auth.functions.ts";
 import { AuthShell } from "#/features/auth/components/auth-shell.tsx";
@@ -22,6 +23,16 @@ export const Route = createFileRoute("/reset-password")({
 
 function ResetPasswordPage() {
   const { token, error } = Route.useSearch();
+  const [capturedToken] = useState(() => token);
+
+  useEffect(() => {
+    if (token && typeof window !== "undefined" && window.location.search.includes("token=")) {
+      const nextUrl = error
+        ? `/reset-password?error=${encodeURIComponent(error)}`
+        : "/reset-password";
+      window.history.replaceState(null, "", nextUrl);
+    }
+  }, [token, error]);
 
   return (
     <AuthShell
@@ -36,7 +47,7 @@ function ResetPasswordPage() {
         </Link>
       }
     >
-      <ResetPasswordForm token={token} tokenError={error} />
+      <ResetPasswordForm token={capturedToken} tokenError={error} />
     </AuthShell>
   );
 }

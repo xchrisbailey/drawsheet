@@ -1,5 +1,4 @@
 import { createServerFn } from "@tanstack/react-start";
-import { getRequestHeaders } from "@tanstack/react-start/server";
 import { systemClock } from "#/server/clock.ts";
 import { getDatabase } from "#/server/db.ts";
 import { baseUrl } from "#/server/env.ts";
@@ -14,20 +13,12 @@ import {
   submitPlayerAvailability,
 } from "./availability.server.ts";
 
-function resolveRequestOrigin(): string {
-  try {
-    return getRequestHeaders().get("origin") ?? baseUrl();
-  } catch {
-    return baseUrl();
-  }
-}
-
 export const submitPlayerAvailabilityFn = createServerFn({ method: "POST" })
   .validator(zodValidator(submitAvailabilitySchema))
   .handler(async ({ data }) => {
     return submitPlayerAvailability(getDatabase().db, systemClock, data, {
       notifications: getNotificationTransport(),
-      baseURL: resolveRequestOrigin(),
+      baseURL: baseUrl(),
     });
   });
 
@@ -56,7 +47,7 @@ export const sendLeagueDayAvailabilityAskFn = createServerFn({ method: "POST" })
       data.leagueId,
       data.seasonId,
       data.leagueDayId,
-      resolveRequestOrigin(),
+      baseUrl(),
     );
   });
 
@@ -72,6 +63,6 @@ export const remindLeagueDayNonRespondersFn = createServerFn({ method: "POST" })
       data.leagueId,
       data.seasonId,
       data.leagueDayId,
-      resolveRequestOrigin(),
+      baseUrl(),
     );
   });

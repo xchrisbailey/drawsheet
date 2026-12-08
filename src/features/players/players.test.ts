@@ -497,4 +497,17 @@ describe("players, sub list, bulk import & personal magic links application seam
     expect(reissued.magicTokenRevokedAt).toBeNull();
     expect((await anon.getPlayerPortalByToken(reissued.magicToken!)).status).toBe("valid");
   });
+
+  it("rejects bulk imports exceeding 500 parsed rows", async () => {
+    harness = createTestHarness();
+    const league = await setupOrganizerWithLeague(harness, { leagueName: "Import Cap League" });
+    const lines = Array.from(
+      { length: 501 },
+      (_, idx) => `Player ${idx + 1},player${idx + 1}@example.com,,3.5`,
+    ).join("\n");
+
+    await expect(
+      harness.previewBulkImportPlayers(league.id, { rawText: lines, isSubList: false }),
+    ).rejects.toSatisfy((err: unknown) => toAppError(err).code === "VALIDATION");
+  });
 });

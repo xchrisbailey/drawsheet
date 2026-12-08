@@ -721,6 +721,9 @@ function computeImportPreview(db: Db, leagueId: string, rawText: string): BulkIm
 
   const mapping = resolveColumnMapping(firstLine.cells);
   const dataLines = mapping.hasHeader ? parsedLines.slice(1) : parsedLines;
+  if (dataLines.length > 500) {
+    throw new AppError("VALIDATION", "Bulk import supports at most 500 rows per batch.", "rawText");
+  }
 
   const existingPlayers = db
     .select({

@@ -42,9 +42,15 @@ export const saveDraftLineupSchema = z.object({
   leagueId: z.string().min(1),
   seasonId: z.string().min(1),
   leagueDayId: z.string().min(1),
-  teamLines: z.array(teamLineInputSchema).optional(),
-  poolMatches: z.array(poolMatchInputSchema).optional(),
-  poolByePlayerIds: z.array(z.string().min(1)).optional(),
+  teamLines: z.array(teamLineInputSchema).max(200, "Too many Team Lines (maximum 200).").optional(),
+  poolMatches: z
+    .array(poolMatchInputSchema)
+    .max(60, "Too many Pool Matches (maximum 60).")
+    .optional(),
+  poolByePlayerIds: z
+    .array(z.string().min(1))
+    .max(200, "Too many Bye Players (maximum 200).")
+    .optional(),
 });
 
 export type SaveDraftLineupInput = z.infer<typeof saveDraftLineupSchema>;
@@ -72,6 +78,7 @@ export const autoSuggestLineupSchema = leagueDayLineupKeySchema.extend({
         startTime: z.string().regex(TIME_24H_REGEX, "Start time must be in 24-hour HH:MM format."),
       }),
     )
+    .max(30, "Maximum 30 court slots.")
     .optional(),
 });
 

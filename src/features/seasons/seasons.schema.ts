@@ -56,6 +56,8 @@ export function getIsoDateWeekday(dateStr: string): number {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+export const MAX_SEASON_SPAN_DAYS = 731;
+export const MAX_LEAGUE_DAYS_PER_SEASON = 104;
 
 /**
  * Generates sorted unique "YYYY-MM-DD" dates between startDate and endDate (inclusive)
@@ -71,6 +73,9 @@ export function generateRecurringDates(
   const endMs = isoDateToUtcMs(endDate);
   if (endMs < startMs || weekdays.length === 0) {
     return [];
+  }
+  if ((endMs - startMs) / DAY_MS > MAX_SEASON_SPAN_DAYS) {
+    throw new Error(`Season span cannot exceed ${MAX_SEASON_SPAN_DAYS} days.`);
   }
 
   const weekdaySet = new Set(weekdays);
@@ -241,6 +246,15 @@ export const createSeasonSchema = z
         path: ["endDate"],
         message: "End date must be on or after the start date.",
       });
+      return;
+    }
+    const spanDays = (isoDateToUtcMs(data.endDate) - isoDateToUtcMs(data.startDate)) / DAY_MS;
+    if (spanDays > MAX_SEASON_SPAN_DAYS) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["endDate"],
+        message: `Season span cannot exceed ${MAX_SEASON_SPAN_DAYS} days (2 years).`,
+      });
     }
   });
 
@@ -264,6 +278,15 @@ export const updateSeasonSchema = z
         code: "custom",
         path: ["endDate"],
         message: "End date must be on or after the start date.",
+      });
+      return;
+    }
+    const spanDays = (isoDateToUtcMs(data.endDate) - isoDateToUtcMs(data.startDate)) / DAY_MS;
+    if (spanDays > MAX_SEASON_SPAN_DAYS) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["endDate"],
+        message: `Season span cannot exceed ${MAX_SEASON_SPAN_DAYS} days (2 years).`,
       });
     }
   });
@@ -381,7 +404,10 @@ export const teamMemberSchema = z.object({
 export const enrollPoolPlayersSchema = z.object({
   leagueId: z.string().min(1),
   seasonId: z.string().min(1),
-  playerIds: z.array(z.string().min(1)).min(1, "Select at least one Player to enroll."),
+  playerIds: z
+    .array(z.string().min(1))
+    .min(1, "Select at least one Player to enroll.")
+    .max(500, "Too many Players selected at once (maximum 500)."),
 });
 
 export const removePoolPlayerSchema = z.object({
@@ -393,7 +419,10 @@ export const removePoolPlayerSchema = z.object({
 export const enrollSeasonSubPlayersSchema = z.object({
   leagueId: z.string().min(1),
   seasonId: z.string().min(1),
-  playerIds: z.array(z.string().min(1)).min(1, "Select at least one Sub List Player."),
+  playerIds: z
+    .array(z.string().min(1))
+    .min(1, "Select at least one Sub List Player.")
+    .max(500, "Too many Players selected at once (maximum 500)."),
 });
 
 export const removeSeasonSubPlayerSchema = z.object({

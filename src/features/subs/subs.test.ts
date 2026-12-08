@@ -740,4 +740,196 @@ describe("sub workflows: direct assignment, guest subs & 1-to-1 invites", () => 
     expect(subMessages).toHaveLength(1);
     expect(subMessages[0]?.body).toContain("Match: Alpha vs Beta · Doubles 2");
   });
+
+  it("enforces /sub/$token lifecycle bounds (no draft leak when cancelled/inactive, cancels on day rainout, blocks past-day, scored-match, and unenrolled regular players)", async () => {
+    harness = createTestHarness({ now: "2026-05-01T14:00:00.000Z" });
+    const setup = await setupTeamScenario(harness);
+
+    const initial = await harness.getLeagueDayLineup(
+      setup.league.id,
+      setup.season.season.id,
+      setup.day1.id,
+    );
+    const tmId = initial.teamMatches[0].id;
+
+    // Keep lineup unpublished ("draft") with assigned players on Line 2.
+    await harness.saveDraftLineup(setup.league.id, setup.season.season.id, setup.day1.id, {
+      teamLines: [
+        {
+          teamMatchId: tmId,
+          lineNumber: 1,
+          court: "Court 1",
+          startTime: "18:30",
+          sideAPlayerIds: [setup.playersA[0].id, setup.playersA[1].id],
+          sideBPlayerIds: [setup.playersB[0].id, setup.playersB[1].id],
+        },
+        {
+          teamMatchId: tmId,
+          lineNumber: 2,
+          court: "Court 2",
+          startTime: "19:45",
+          sideAPlayerIds: [setup.playersA[2].id, null],
+          sideBPlayerIds: [setup.playersB[2].id, setup.playersB[3].id],
+        },
+      ],
+    });
+    const draftLineup = await harness.getLeagueDayLineup(
+      setup.league.id,
+      setup.season.season.id,
+      setup.day1.id,
+    );
+    const openSlotId = must(draftLineup.teamMatches[0].lines[1].sideASlots[1].slotId);
+    const line2MatchId = must(draftLineup.teamMatches[0].lines[1].matchId);
+
+    const anon = harness.createVisitor();
+
+    // 1) Cancelled invite redacts summary (does not disclose unpublished draft participants).
+    const cancelledInvite = await harness.sendSubInvite(
+      setup.league.id,
+      setup.season.season.id,
+      setup.day1.id,
+      {
+        slotTarget: { kind: "slot_id", slotId: openSlotId },
+        subPlayerId: setup.subListEve.id,
+      },
+    );
+    await harness.cancelSubInvite(
+      setup.league.id,
+      setup.season.season.id,
+      setup.day1.id,
+      cancelledInvite.inviteId,
+    );
+    const cancelledView = await anon.getSubInviteByToken(cancelledInvite.token);
+    expect(cancelledView).toMatchObject({
+      status: "expired",
+      reason: "organizer_cancelled",
+      summary: null,
+    });
+
+    // 2) Removing an idle regular player from Season Team invalidates their pending Sub invite.
+    const gammaPlayer = setup.ginaBye;
+    const idleInvite = await harness.sendSubInvite(
+      setup.league.id,
+      setup.season.season.id,
+      setup.day1.id,
+      {
+        slotTarget: { kind: "slot_id", slotId: openSlotId },
+        subPlayerId: gammaPlayer.id,
+      },
+    );
+    await harness.removePlayerFromTeam(
+      setup.league.id,
+      setup.season.season.id,
+      setup.teamC.id,
+      gammaPlayer.id,
+    );
+    const unenrolledView = await anon.getSubInviteByToken(idleInvite.token);
+    expect(unenrolledView).toMatchObject({
+      status: "expired",
+      reason: "not_enrolled",
+      summary: null,
+    });
+    await expect(anon.respondToSubInvite(idleInvite.token, "accept")).rejects.toSatisfy(
+      (err: unknown) => toAppError(err).code === "CONFLICT",
+    );
+
+    // 3) Invite for a scored match cannot be accepted.
+    const inviteForScored = await harness.sendSubInvite(
+      setup.league.id,
+      setup.season.season.id,
+      setup.day1.id,
+      {
+        slotTarget: { kind: "slot_id", slotId: openSlotId },
+        subPlayerId: setup.subListDan.id,
+      },
+    );
+    await harness.publishLeagueDayLineup(setup.league.id, setup.season.season.id, setup.day1.id);
+    await harness.submitOrganizerMatchResult(
+      setup.league.id,
+      setup.season.season.id,
+      line2MatchId,
+      {
+        outcome: "walkover",
+        winnerSide: "b",
+      },
+    );
+    expect(await anon.getSubInviteByToken(inviteForScored.token)).toMatchObject({
+      status: "expired",
+      reason: "match_scored",
+    });
+    await expect(anon.respondToSubInvite(inviteForScored.token, "accept")).rejects.toSatisfy(
+      (err: unknown) => toAppError(err).code === "CONFLICT",
+    );
+
+    // 4) Cancelling a League Day permanently cancels pending Sub invites even if later rescheduled.
+    const day2 = must(setup.season.leagueDays[1]);
+    const day2Season = await harness.createTeamMatch(setup.league.id, setup.season.season.id, {
+      leagueDayId: day2.id,
+      teamAId: setup.teamA.id,
+      teamBId: setup.teamB.id,
+    });
+    const day2TmId = must(day2Season.teamMatches.find((tm) => tm.leagueDayId === day2.id)?.id);
+    const day2Invite = await harness.sendSubInvite(
+      setup.league.id,
+      setup.season.season.id,
+      day2.id,
+      {
+        slotTarget: {
+          kind: "team_line_slot",
+          teamMatchId: day2TmId,
+          lineNumber: 1,
+          side: "a",
+          position: 1,
+        },
+        subPlayerId: setup.subListEve.id,
+      },
+    );
+    await harness.cancelLeagueDay(setup.league.id, setup.season.season.id, day2.id, {
+      notes: "Rainout",
+    });
+    await harness.rescheduleLeagueDay(setup.league.id, setup.season.season.id, day2.id, {
+      date: "2026-05-14",
+    });
+    expect(await anon.getSubInviteByToken(day2Invite.token)).toMatchObject({
+      status: "expired",
+      reason: "day_cancelled",
+      summary: null,
+    });
+    await expect(anon.respondToSubInvite(day2Invite.token, "accept")).rejects.toSatisfy(
+      (err: unknown) => toAppError(err).code === "CONFLICT",
+    );
+
+    // 5) Past-day invite cannot be accepted once League Day local date has passed.
+    const day3 = must(setup.season.leagueDays[2]);
+    const day3Season = await harness.createTeamMatch(setup.league.id, setup.season.season.id, {
+      leagueDayId: day3.id,
+      teamAId: setup.teamA.id,
+      teamBId: setup.teamB.id,
+    });
+    const day3TmId = must(day3Season.teamMatches.find((tm) => tm.leagueDayId === day3.id)?.id);
+    const day3Invite = await harness.sendSubInvite(
+      setup.league.id,
+      setup.season.season.id,
+      day3.id,
+      {
+        slotTarget: {
+          kind: "team_line_slot",
+          teamMatchId: day3TmId,
+          lineNumber: 1,
+          side: "a",
+          position: 1,
+        },
+        subPlayerId: setup.subListEve.id,
+      },
+    );
+    // Advance clock well past day3 (2026-05-20).
+    harness.clock.setNow("2026-05-25T14:00:00.000Z");
+    expect(await anon.getSubInviteByToken(day3Invite.token)).toMatchObject({
+      status: "expired",
+      reason: "day_passed",
+    });
+    await expect(anon.respondToSubInvite(day3Invite.token, "accept")).rejects.toSatisfy(
+      (err: unknown) => toAppError(err).code === "CONFLICT",
+    );
+  });
 });

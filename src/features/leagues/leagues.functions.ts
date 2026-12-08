@@ -1,5 +1,4 @@
 import { createServerFn } from "@tanstack/react-start";
-import { getRequestHeaders } from "@tanstack/react-start/server";
 import { systemClock } from "#/server/clock.ts";
 import { getDatabase } from "#/server/db.ts";
 import { baseUrl } from "#/server/env.ts";
@@ -66,13 +65,12 @@ export const createCoOrganizerInviteFn = createServerFn({ method: "POST" })
   .middleware([authed])
   .validator(zodValidator(leagueIdSchema))
   .handler(async ({ context, data }) => {
-    const origin = getRequestHeaders().get("origin") ?? baseUrl();
     return createCoOrganizerInvite(
       getDatabase().db,
       systemClock,
       context.organizer.id,
       data.leagueId,
-      origin,
+      baseUrl(),
     );
   });
 

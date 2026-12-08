@@ -1,5 +1,11 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
+import { createFakeClock } from "#/server/clock.ts";
+import { authSecret, baseUrl } from "#/server/env.ts";
 import { toAppError } from "#/server/errors.ts";
+import { enforceAuthRateLimit, RateLimiter } from "#/server/rate-limit.ts";
 import type { TestHarness } from "#/server/test-harness.ts";
 import { createTestHarness } from "#/server/test-harness.ts";
 
@@ -102,6 +108,14 @@ describe("organizer auth application seam", () => {
       password: "old-password-123",
     });
 
+    // Sign in with an existing session that must be revoked once password reset completes.
+    const activeSessionVisitor = harness.createVisitor();
+    await activeSessionVisitor.signIn({
+      email: "sam@clubtennis.org",
+      password: "old-password-123",
+    });
+    expect((await activeSessionVisitor.requireOrganizer()).email).toBe("sam@clubtennis.org");
+
     const anonVisitor = harness.createVisitor();
 
     // Unknown email should succeed silently without sending a notification.
@@ -120,6 +134,7 @@ describe("organizer auth application seam", () => {
       status: "sent",
       sentAt: new Date("2026-05-10T09:00:00.000Z"),
     });
+    expect(resetMsg.metadata?.token).toBeUndefined();
     const resetUrl = resetMsg.links?.[0]?.url ?? "";
     expect(resetUrl).toContain("/api/auth/reset-password/");
 
@@ -137,6 +152,12 @@ describe("organizer auth application seam", () => {
       token: token!,
       newPassword: "new-password-456",
     });
+
+    // Previously active Organizer session is revoked immediately on password reset.
+    expect(await activeSessionVisitor.getSessionOrganizer()).toBeNull();
+    await expect(activeSessionVisitor.requireOrganizer()).rejects.toSatisfy(
+      (err: unknown) => toAppError(err).code === "UNAUTHORIZED",
+    );
 
     // Old password no longer works.
     await expect(
@@ -157,5 +178,66 @@ describe("organizer auth application seam", () => {
         newPassword: "another-password-789",
       }),
     ).rejects.toSatisfy((err: unknown) => toAppError(err).code === "VALIDATION");
+  });
+
+  it("enforces fail-fast auth secret & HTTPS baseUrl validation in strict production", () => {
+    const tempDir = mkdtempSync(join(tmpdir(), "drawsheet-env-"));
+    try {
+      expect(() => authSecret(tempDir, { BETTER_AUTH_SECRET: "too-short" })).toThrow(
+        /at least 32 characters/,
+      );
+      expect(() => authSecret(tempDir, { NODE_ENV: "production" })).toThrow(/must be configured/);
+      expect(() => baseUrl({ NODE_ENV: "production" })).toThrow(/must be configured/);
+      expect(() =>
+        baseUrl({ NODE_ENV: "production", BETTER_AUTH_URL: "http://drawsheet.example" }),
+      ).toThrow(/https:\/\//);
+
+      expect(
+        baseUrl({
+          NODE_ENV: "production",
+          BETTER_AUTH_URL: "https://drawsheet.example/subpath",
+        }),
+      ).toBe("https://drawsheet.example");
+      expect(
+        authSecret(tempDir, {
+          NODE_ENV: "production",
+          BETTER_AUTH_SECRET: "0123456789abcdef0123456789abcdef",
+        }),
+      ).toBe("0123456789abcdef0123456789abcdef");
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it("rate-limits repeated auth server-function attempts and resets after the window expires", () => {
+    const clock = createFakeClock("2026-05-10T10:00:00.000Z");
+    const limiter = new RateLimiter({ clock });
+    const headers = new Headers({ "x-forwarded-for": "203.0.113.99" });
+
+    // Without TRUSTED_PROXIES, client IP resolves conservatively so spoofed X-Forwarded-For
+    // cannot bypass per-account sign-in throttling.
+    for (let i = 0; i < 8; i += 1) {
+      enforceAuthRateLimit(
+        limiter,
+        "sign_in",
+        new Headers({ "x-forwarded-for": `198.51.100.${i}` }),
+        "victim@clubtennis.org",
+        {},
+      );
+    }
+    expect(() =>
+      enforceAuthRateLimit(limiter, "sign_in", headers, "victim@clubtennis.org", {}),
+    ).toThrowError();
+    try {
+      enforceAuthRateLimit(limiter, "sign_in", headers, "victim@clubtennis.org", {});
+    } catch (error) {
+      expect(toAppError(error).code).toBe("TOO_MANY_REQUESTS");
+    }
+
+    // Advances past the 60s window and allows attempts again.
+    clock.advanceBy(61_000);
+    expect(() =>
+      enforceAuthRateLimit(limiter, "sign_in", headers, "victim@clubtennis.org", {}),
+    ).not.toThrow();
   });
 });

@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { and, asc, eq, inArray, or } from "drizzle-orm";
+import { getLocalDateInTimezone } from "#/features/availability/availability.schema.ts";
 import { requireLeagueAccess } from "#/features/leagues/leagues.server.ts";
 import {
   dispatchPlayerNotification,
@@ -25,6 +26,7 @@ import {
   getTimezoneShortName,
 } from "#/features/seasons/seasons.schema.ts";
 import type { Clock } from "#/server/clock.ts";
+import { systemClock } from "#/server/clock.ts";
 import type { Db } from "#/server/db.ts";
 import { AppError } from "#/server/errors.ts";
 import { buildPlayerMagicUrl, hashToken } from "#/server/tokens.ts";
@@ -43,6 +45,7 @@ import {
   leagueDay,
   leagueOrganizer,
   match,
+  matchResult,
   matchSlot,
   notificationDelivery,
   player,
@@ -112,6 +115,9 @@ export type SubInviteExpiredReason =
   | SubInviteCancelReason
   | "player_inactive"
   | "already_scheduled"
+  | "day_passed"
+  | "match_scored"
+  | "not_enrolled"
   | "cancelled";
 
 export type SubInviteView =
@@ -123,7 +129,7 @@ export type SubInviteView =
       status: "expired";
       reason: SubInviteExpiredReason;
       message: string;
-      summary: SubInviteMatchSummary;
+      summary: SubInviteMatchSummary | null;
     };
 
 export type RespondToSubInviteResult = {
@@ -860,6 +866,12 @@ function getExpiredInviteMessage(reason: SubInviteExpiredReason): string {
       return "Your Player profile in this League is currently inactive.";
     case "already_scheduled":
       return "You are already scheduled in another Match on this League Day.";
+    case "day_passed":
+      return "This League Day has already passed.";
+    case "match_scored":
+      return "This Match already has a recorded score.";
+    case "not_enrolled":
+      return "You are no longer enrolled in this Season's roster.";
     default:
       return "This Sub invite is no longer active.";
   }
@@ -1175,7 +1187,35 @@ export async function cancelSubInvite(
   return getLeagueDayLineup(db, organizerId, leagueId, seasonId, leagueDayId);
 }
 
-export async function getSubInviteByToken(db: Db, token: string): Promise<SubInviteView> {
+function isRegularCandidateEnrolled(
+  db: Db | DbTx,
+  format: LeagueFormat,
+  seasonId: string,
+  playerId: string,
+): boolean {
+  if (format === "team") {
+    const [enrolled] = db
+      .select({ playerId: teamMember.playerId })
+      .from(teamMember)
+      .where(and(eq(teamMember.seasonId, seasonId), eq(teamMember.playerId, playerId)))
+      .limit(1)
+      .all();
+    return Boolean(enrolled);
+  }
+  const [enrolled] = db
+    .select({ playerId: seasonPoolMember.playerId })
+    .from(seasonPoolMember)
+    .where(and(eq(seasonPoolMember.seasonId, seasonId), eq(seasonPoolMember.playerId, playerId)))
+    .limit(1)
+    .all();
+  return Boolean(enrolled);
+}
+
+export async function getSubInviteByToken(
+  db: Db,
+  token: string,
+  clock: Clock = systemClock,
+): Promise<SubInviteView> {
   const tokenHash = hashToken(token);
   const [invite] = db
     .select()
@@ -1214,92 +1254,14 @@ export async function getSubInviteByToken(db: Db, token: string): Promise<SubInv
     return { status: "invalid" };
   }
 
-  const mSlots = db
-    .select()
-    .from(matchSlot)
-    .where(eq(matchSlot.matchId, matchRow.id))
-    .orderBy(asc(matchSlot.side), asc(matchSlot.position))
-    .all();
-
-  const refIds = Array.from(
-    new Set(mSlots.map((s) => s.playerId).filter((id): id is string => Boolean(id))),
-  );
-  const publicPlayers =
-    refIds.length > 0
-      ? db
-          .select({ id: player.id, name: player.name, skillLabel: player.skillLabel })
-          .from(player)
-          .where(inArray(player.id, refIds))
-          .all()
-      : [];
-  const publicMap = new Map(publicPlayers.map((p) => [p.id, p]));
-
-  const oppSide: MatchSide = slotRow.side === "a" ? "b" : "a";
-  const toParticipant = (s: typeof matchSlot.$inferSelect): SubInvitePublicParticipant => {
-    const p = s.playerId ? (publicMap.get(s.playerId) ?? null) : null;
-    return {
-      status: s.status,
-      isSub: s.isSub,
-      name: p?.name ?? null,
-      skillLabel: p?.skillLabel ?? null,
-    };
-  };
-
-  const partners = mSlots
-    .filter((s) => s.side === slotRow.side && s.id !== slotRow.id)
-    .map(toParticipant);
-  const opponents = mSlots.filter((s) => s.side === oppSide).map(toParticipant);
-
-  const tzAbbr = getTimezoneShortName(dayRow.date, leagueRow.timezone);
-  const formattedTime = matchRow.startTime
-    ? `${formatCourtTimeShort(dayRow.date, matchRow.startTime, leagueRow.timezone)} ${tzAbbr}`
-    : null;
-  const { teamMatchLabel, lineLabel } = resolveTeamMatchLabel(db, leagueRow, matchRow);
-
-  const summary: SubInviteMatchSummary = {
-    leagueId: leagueRow.id,
-    leagueName: leagueRow.name,
-    discipline: leagueRow.discipline,
-    format: leagueRow.format,
-    seasonName: seasonRow.name,
-    leagueDayId: dayRow.id,
-    date: dayRow.date,
-    formattedDate: formatLeagueDayDate(dayRow.date, leagueRow.timezone),
-    timezoneAbbr: tzAbbr,
-    venue: dayRow.venue,
-    court: matchRow.court,
-    startTime: matchRow.startTime,
-    formattedTime,
-    lineLabel,
-    teamMatchLabel,
-    side: slotRow.side,
-    position: slotRow.position,
-    candidateName: candidatePlayer.name,
-    partners,
-    opponents,
-  };
-
-  if (invite.status === "accepted") {
-    return { status: "accepted", summary };
-  }
-  if (invite.status === "declined") {
-    return { status: "declined", summary };
-  }
+  // Revoked/cancelled invites and deactivated candidates must never read live match participants.
   if (invite.status === "cancelled") {
     const reason: SubInviteExpiredReason = invite.cancelReason ?? "cancelled";
     return {
       status: "expired",
       reason,
       message: getExpiredInviteMessage(reason),
-      summary,
-    };
-  }
-  if (dayRow.status === "cancelled") {
-    return {
-      status: "expired",
-      reason: "day_cancelled",
-      message: getExpiredInviteMessage("day_cancelled"),
-      summary,
+      summary: null,
     };
   }
   if (!candidatePlayer.active) {
@@ -1307,7 +1269,127 @@ export async function getSubInviteByToken(db: Db, token: string): Promise<SubInv
       status: "expired",
       reason: "player_inactive",
       message: getExpiredInviteMessage("player_inactive"),
-      summary,
+      summary: null,
+    };
+  }
+  if (dayRow.status === "cancelled") {
+    return {
+      status: "expired",
+      reason: "day_cancelled",
+      message: getExpiredInviteMessage("day_cancelled"),
+      summary: null,
+    };
+  }
+
+  const todayLocal = getLocalDateInTimezone(clock.now(), leagueRow.timezone);
+  const [existingResult] = db
+    .select({ matchId: matchResult.matchId })
+    .from(matchResult)
+    .where(eq(matchResult.matchId, matchRow.id))
+    .limit(1)
+    .all();
+
+  const buildSummary = (): SubInviteMatchSummary => {
+    const mSlots = db
+      .select()
+      .from(matchSlot)
+      .where(eq(matchSlot.matchId, matchRow.id))
+      .orderBy(asc(matchSlot.side), asc(matchSlot.position))
+      .all();
+
+    const refIds = Array.from(
+      new Set(mSlots.map((s) => s.playerId).filter((id): id is string => Boolean(id))),
+    );
+    const publicPlayers =
+      refIds.length > 0
+        ? db
+            .select({ id: player.id, name: player.name, skillLabel: player.skillLabel })
+            .from(player)
+            .where(inArray(player.id, refIds))
+            .all()
+        : [];
+    const publicMap = new Map(publicPlayers.map((p) => [p.id, p]));
+
+    const oppSide: MatchSide = slotRow.side === "a" ? "b" : "a";
+    const toParticipant = (s: typeof matchSlot.$inferSelect): SubInvitePublicParticipant => {
+      const p = s.playerId ? (publicMap.get(s.playerId) ?? null) : null;
+      return {
+        status: s.status,
+        isSub: s.isSub,
+        name: p?.name ?? null,
+        skillLabel: p?.skillLabel ?? null,
+      };
+    };
+
+    const partners = mSlots
+      .filter((s) => s.side === slotRow.side && s.id !== slotRow.id)
+      .map(toParticipant);
+    const opponents = mSlots.filter((s) => s.side === oppSide).map(toParticipant);
+
+    const tzAbbr = getTimezoneShortName(dayRow.date, leagueRow.timezone);
+    const formattedTime = matchRow.startTime
+      ? `${formatCourtTimeShort(dayRow.date, matchRow.startTime, leagueRow.timezone)} ${tzAbbr}`
+      : null;
+    const { teamMatchLabel, lineLabel } = resolveTeamMatchLabel(db, leagueRow, matchRow);
+
+    return {
+      leagueId: leagueRow.id,
+      leagueName: leagueRow.name,
+      discipline: leagueRow.discipline,
+      format: leagueRow.format,
+      seasonName: seasonRow.name,
+      leagueDayId: dayRow.id,
+      date: dayRow.date,
+      formattedDate: formatLeagueDayDate(dayRow.date, leagueRow.timezone),
+      timezoneAbbr: tzAbbr,
+      venue: dayRow.venue,
+      court: matchRow.court,
+      startTime: matchRow.startTime,
+      formattedTime,
+      lineLabel,
+      teamMatchLabel,
+      side: slotRow.side,
+      position: slotRow.position,
+      candidateName: candidatePlayer.name,
+      partners,
+      opponents,
+    };
+  };
+
+  if (invite.status === "accepted") {
+    return { status: "accepted", summary: buildSummary() };
+  }
+  if (invite.status === "declined") {
+    return {
+      status: "declined",
+      summary: buildSummary(),
+    };
+  }
+  if (dayRow.date < todayLocal) {
+    return {
+      status: "expired",
+      reason: "day_passed",
+      message: getExpiredInviteMessage("day_passed"),
+      summary: dayRow.lineupStatus === "published" ? buildSummary() : null,
+    };
+  }
+  if (existingResult) {
+    return {
+      status: "expired",
+      reason: "match_scored",
+      message: getExpiredInviteMessage("match_scored"),
+      summary: dayRow.lineupStatus === "published" ? buildSummary() : null,
+    };
+  }
+  if (
+    !candidatePlayer.isSubList &&
+    !isRegularCandidateEnrolled(db, leagueRow.format, seasonRow.id, candidatePlayer.id)
+  ) {
+    return {
+      status: "expired",
+      reason: "not_enrolled",
+      message: getExpiredInviteMessage("not_enrolled"),
+      summary: null,
     };
   }
   if (slotRow.status !== "empty" && slotRow.status !== "needs_sub") {
@@ -1315,7 +1397,7 @@ export async function getSubInviteByToken(db: Db, token: string): Promise<SubInv
       status: "expired",
       reason: "slot_filled",
       message: getExpiredInviteMessage("slot_filled"),
-      summary,
+      summary: dayRow.lineupStatus === "published" ? buildSummary() : null,
     };
   }
 
@@ -1330,11 +1412,11 @@ export async function getSubInviteByToken(db: Db, token: string): Promise<SubInv
       status: "expired",
       reason: "already_scheduled",
       message: getExpiredInviteMessage("already_scheduled"),
-      summary,
+      summary: dayRow.lineupStatus === "published" ? buildSummary() : null,
     };
   }
 
-  return { status: "pending", summary };
+  return { status: "pending", summary: buildSummary() };
 }
 
 export async function respondToSubInvite(
@@ -1399,6 +1481,22 @@ export async function respondToSubInvite(
       }
       if (!cand.active) {
         throw new AppError("FORBIDDEN", getExpiredInviteMessage("player_inactive"));
+      }
+      const todayLocal = getLocalDateInTimezone(now, lRow.timezone);
+      if (dRow.date < todayLocal) {
+        throw new AppError("CONFLICT", getExpiredInviteMessage("day_passed"));
+      }
+      const [scoredMatch] = tx
+        .select({ matchId: matchResult.matchId })
+        .from(matchResult)
+        .where(eq(matchResult.matchId, mRow.id))
+        .limit(1)
+        .all();
+      if (scoredMatch) {
+        throw new AppError("CONFLICT", getExpiredInviteMessage("match_scored"));
+      }
+      if (!cand.isSubList && !isRegularCandidateEnrolled(tx, lRow.format, sRow.id, cand.id)) {
+        throw new AppError("CONFLICT", getExpiredInviteMessage("not_enrolled"));
       }
 
       if (input.decision === "decline") {
@@ -1537,7 +1635,7 @@ export async function respondToSubInvite(
     });
   }
 
-  const view = await getSubInviteByToken(db, input.token);
+  const view = await getSubInviteByToken(db, input.token, clock);
 
   return {
     status: input.decision === "accept" ? "accepted" : "declined",

@@ -6,6 +6,7 @@ export type AppErrorCode =
   | "VALIDATION"
   | "NOT_FOUND"
   | "CONFLICT"
+  | "TOO_MANY_REQUESTS"
   | "INTERNAL";
 
 export type AppErrorShape = { code: AppErrorCode; message: string; field?: string };
@@ -16,6 +17,7 @@ const VALID_CODES = new Set<string>([
   "VALIDATION",
   "NOT_FOUND",
   "CONFLICT",
+  "TOO_MANY_REQUESTS",
   "INTERNAL",
 ]);
 

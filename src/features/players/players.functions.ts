@@ -1,5 +1,4 @@
 import { createServerFn } from "@tanstack/react-start";
-import { getRequestHeaders } from "@tanstack/react-start/server";
 import { leagueIdSchema } from "#/features/leagues/leagues.schema.ts";
 import { systemClock } from "#/server/clock.ts";
 import { getDatabase } from "#/server/db.ts";
@@ -28,24 +27,11 @@ import {
   updatePlayer,
 } from "./players.server.ts";
 
-function resolveRequestOrigin(): string {
-  try {
-    return getRequestHeaders().get("origin") ?? baseUrl();
-  } catch {
-    return baseUrl();
-  }
-}
-
 export const listLeaguePlayersFn = createServerFn({ method: "GET" })
   .middleware([authed])
   .validator(zodValidator(leagueIdSchema))
   .handler(async ({ context, data }) => {
-    return listLeaguePlayers(
-      getDatabase().db,
-      context.organizer.id,
-      data.leagueId,
-      resolveRequestOrigin(),
-    );
+    return listLeaguePlayers(getDatabase().db, context.organizer.id, data.leagueId, baseUrl());
   });
 
 export const createPlayerFn = createServerFn({ method: "POST" })
@@ -59,7 +45,7 @@ export const createPlayerFn = createServerFn({ method: "POST" })
       context.organizer.id,
       leagueId,
       input,
-      resolveRequestOrigin(),
+      baseUrl(),
     );
   });
 
@@ -75,7 +61,7 @@ export const updatePlayerFn = createServerFn({ method: "POST" })
       leagueId,
       playerId,
       input,
-      resolveRequestOrigin(),
+      baseUrl(),
     );
   });
 
@@ -90,7 +76,7 @@ export const setPlayerActiveFn = createServerFn({ method: "POST" })
       data.leagueId,
       data.playerId,
       data.active,
-      resolveRequestOrigin(),
+      baseUrl(),
     );
   });
 
@@ -105,7 +91,7 @@ export const setPlayerSubListFn = createServerFn({ method: "POST" })
       data.leagueId,
       data.playerId,
       data.isSubList,
-      resolveRequestOrigin(),
+      baseUrl(),
     );
   });
 
@@ -119,7 +105,7 @@ export const regeneratePlayerMagicLinkFn = createServerFn({ method: "POST" })
       context.organizer.id,
       data.leagueId,
       data.playerId,
-      resolveRequestOrigin(),
+      baseUrl(),
     );
   });
 
@@ -133,7 +119,7 @@ export const revokePlayerMagicLinkFn = createServerFn({ method: "POST" })
       context.organizer.id,
       data.leagueId,
       data.playerId,
-      resolveRequestOrigin(),
+      baseUrl(),
     );
   });
 
@@ -160,7 +146,7 @@ export const commitBulkImportPlayersFn = createServerFn({ method: "POST" })
         rawText: data.rawText,
         isSubList: data.isSubList,
       },
-      resolveRequestOrigin(),
+      baseUrl(),
     );
   });
 

@@ -39,6 +39,7 @@ import {
   season,
   seasonPoolMember,
   seasonSubMember,
+  subInvite,
   team,
   teamBye,
   teamMatch,
@@ -59,6 +60,7 @@ import {
   formatLeagueDayDate,
   generateRecurringDates,
   getTimezoneShortName,
+  MAX_LEAGUE_DAYS_PER_SEASON,
 } from "./seasons.schema.ts";
 
 export type SeasonSummary = {
@@ -845,6 +847,13 @@ export async function createSeason(
     }
   }
   const initialDates = Array.from(datesSet).toSorted();
+  if (initialDates.length > MAX_LEAGUE_DAYS_PER_SEASON) {
+    throw new AppError(
+      "VALIDATION",
+      `A Season can have at most ${MAX_LEAGUE_DAYS_PER_SEASON} League Days.`,
+      "endDate",
+    );
+  }
 
   const shouldIncludeInitialSubList = !rolloverSourceId && (input.includeSubList ?? isFirstSeason);
 
@@ -1054,6 +1063,13 @@ export async function generateLeagueDays(
     input.weekdays,
     input.intervalWeeks,
   );
+  if (candidateDates.length > MAX_LEAGUE_DAYS_PER_SEASON) {
+    throw new AppError(
+      "VALIDATION",
+      `Generated schedule exceeds the ${MAX_LEAGUE_DAYS_PER_SEASON} League Day limit.`,
+      "weekdays",
+    );
+  }
 
   if (candidateDates.length === 0) {
     return { addedDays: [], skippedDates: [] };
@@ -1425,15 +1441,34 @@ export async function cancelLeagueDay(
   const nextNotes =
     input?.notes !== undefined ? normalizeOptionalText(input.notes) : existing.notes;
 
-  const [updated] = await db
-    .update(leagueDay)
-    .set({
-      status: "cancelled",
-      notes: nextNotes,
-      updatedAt: now,
-    })
-    .where(and(eq(leagueDay.id, leagueDayId), eq(leagueDay.seasonId, seasonId)))
-    .returning();
+  const updated = db.transaction((tx) => {
+    const [row] = tx
+      .update(leagueDay)
+      .set({
+        status: "cancelled",
+        notes: nextNotes,
+        updatedAt: now,
+      })
+      .where(and(eq(leagueDay.id, leagueDayId), eq(leagueDay.seasonId, seasonId)))
+      .returning()
+      .all();
+
+    if (!row) {
+      return null;
+    }
+
+    tx.update(subInvite)
+      .set({
+        status: "cancelled",
+        cancelReason: "day_cancelled",
+        cancelledAt: now,
+        updatedAt: now,
+      })
+      .where(and(eq(subInvite.leagueDayId, leagueDayId), eq(subInvite.status, "pending")))
+      .run();
+
+    return row;
+  });
 
   if (!updated) {
     throw new AppError("NOT_FOUND", "League Day not found.");

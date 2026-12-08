@@ -1,5 +1,4 @@
 import { createServerFn } from "@tanstack/react-start";
-import { getRequestHeaders } from "@tanstack/react-start/server";
 import { leagueIdSchema } from "#/features/leagues/leagues.schema.ts";
 import { systemClock } from "#/server/clock.ts";
 import { getDatabase } from "#/server/db.ts";
@@ -68,24 +67,11 @@ import {
   updateTeamMatch,
 } from "./seasons.server.ts";
 
-function resolveRequestOrigin(): string {
-  try {
-    return getRequestHeaders().get("origin") ?? baseUrl();
-  } catch {
-    return baseUrl();
-  }
-}
-
 export const listLeagueSeasonsFn = createServerFn({ method: "GET" })
   .middleware([authed])
   .validator(zodValidator(leagueIdSchema))
   .handler(async ({ context, data }) => {
-    return listLeagueSeasons(
-      getDatabase().db,
-      context.organizer.id,
-      data.leagueId,
-      resolveRequestOrigin(),
-    );
+    return listLeagueSeasons(getDatabase().db, context.organizer.id, data.leagueId, baseUrl());
   });
 
 export const getSeasonDetailFn = createServerFn({ method: "GET" })
@@ -97,7 +83,7 @@ export const getSeasonDetailFn = createServerFn({ method: "GET" })
       context.organizer.id,
       data.leagueId,
       data.seasonId,
-      resolveRequestOrigin(),
+      baseUrl(),
     );
   });
 
@@ -112,7 +98,7 @@ export const createSeasonFn = createServerFn({ method: "POST" })
       context.organizer.id,
       leagueId,
       input,
-      resolveRequestOrigin(),
+      baseUrl(),
     );
   });
 
@@ -128,7 +114,7 @@ export const updateSeasonFn = createServerFn({ method: "POST" })
       leagueId,
       seasonId,
       input,
-      resolveRequestOrigin(),
+      baseUrl(),
     );
   });
 
@@ -150,7 +136,7 @@ export const regenerateSeasonShareLinkFn = createServerFn({ method: "POST" })
       context.organizer.id,
       data.leagueId,
       data.seasonId,
-      resolveRequestOrigin(),
+      baseUrl(),
     );
   });
 
@@ -214,7 +200,7 @@ export const cancelLeagueDayFn = createServerFn({ method: "POST" })
       seasonId,
       leagueDayId,
       input,
-      resolveRequestOrigin(),
+      baseUrl(),
     );
   });
 
@@ -232,7 +218,7 @@ export const rescheduleLeagueDayFn = createServerFn({ method: "POST" })
       seasonId,
       leagueDayId,
       input,
-      resolveRequestOrigin(),
+      baseUrl(),
     );
   });
 
@@ -390,7 +376,7 @@ export const rolloverFromSeasonFn = createServerFn({ method: "POST" })
       data.leagueId,
       data.seasonId,
       data.sourceSeasonId,
-      resolveRequestOrigin(),
+      baseUrl(),
     );
   });
 
@@ -411,7 +397,7 @@ export const generateTeamScheduleFn = createServerFn({ method: "POST" })
       data.leagueId,
       data.seasonId,
       { replaceExisting: data.replaceExisting },
-      resolveRequestOrigin(),
+      baseUrl(),
     );
   });
 
@@ -430,7 +416,7 @@ export const createTeamMatchFn = createServerFn({ method: "POST" })
         teamAId: data.teamAId,
         teamBId: data.teamBId,
       },
-      resolveRequestOrigin(),
+      baseUrl(),
     );
   });
 
@@ -450,7 +436,7 @@ export const updateTeamMatchFn = createServerFn({ method: "POST" })
         teamAId: data.teamAId,
         teamBId: data.teamBId,
       },
-      resolveRequestOrigin(),
+      baseUrl(),
     );
   });
 
@@ -464,7 +450,7 @@ export const deleteTeamMatchFn = createServerFn({ method: "POST" })
       data.leagueId,
       data.seasonId,
       data.teamMatchId,
-      resolveRequestOrigin(),
+      baseUrl(),
     );
   });
 
@@ -483,7 +469,7 @@ export const swapTeamMatchTeamsFn = createServerFn({ method: "POST" })
         firstTeamId: data.firstTeamId,
         secondTeamId: data.secondTeamId,
       },
-      resolveRequestOrigin(),
+      baseUrl(),
     );
   });
 
@@ -501,7 +487,7 @@ export const swapTeamMatchesBetweenDaysFn = createServerFn({ method: "POST" })
         firstMatchId: data.firstMatchId,
         secondMatchId: data.secondMatchId,
       },
-      resolveRequestOrigin(),
+      baseUrl(),
     );
   });
 
@@ -519,6 +505,6 @@ export const setLeagueDayByeFn = createServerFn({ method: "POST" })
         leagueDayId: data.leagueDayId,
         teamId: data.teamId,
       },
-      resolveRequestOrigin(),
+      baseUrl(),
     );
   });

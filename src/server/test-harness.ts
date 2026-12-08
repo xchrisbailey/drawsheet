@@ -118,13 +118,16 @@ import {
 } from "#/features/players/players.server.ts";
 import type {
   AddLeagueDayInput,
+  CancelLeagueDayInput,
   CreateSeasonInput,
   GenerateLeagueDaysInput,
+  RescheduleLeagueDayInput,
   UpdateLeagueDayInput,
   UpdateSeasonInput,
 } from "#/features/seasons/seasons.schema.ts";
 import {
   addLeagueDaySchema,
+  cancelLeagueDaySchema,
   createSeasonSchema,
   createTeamMatchSchema,
   createTeamSchema,
@@ -136,6 +139,7 @@ import {
   leagueDayActionSchema,
   removePoolPlayerSchema,
   removeSeasonSubPlayerSchema,
+  rescheduleLeagueDaySchema,
   rolloverSeasonSchema,
   seasonActionSchema,
   seasonShareTokenSchema,
@@ -150,6 +154,7 @@ import {
   updateTeamSchema,
 } from "#/features/seasons/seasons.schema.ts";
 import type {
+  LeagueDayRainoutResult,
   PublicSeasonView,
   RolloverResult,
   SeasonDetail,
@@ -160,6 +165,7 @@ import type {
 import {
   addLeagueDay,
   assignPlayerToTeam,
+  cancelLeagueDay,
   createSeason,
   createTeam,
   createTeamMatch,
@@ -178,6 +184,7 @@ import {
   removePlayerFromTeam,
   removePoolPlayer,
   removeSeasonSubPlayer,
+  rescheduleLeagueDay,
   rolloverFromSeason,
   setLeagueDayBye,
   swapTeamMatchesBetweenDays,
@@ -315,6 +322,18 @@ export type TestVisitor = {
     leagueDayId: string,
     input: Omit<UpdateLeagueDayInput, "leagueId" | "seasonId" | "leagueDayId">,
   ): Promise<SeasonLeagueDay>;
+  cancelLeagueDay(
+    leagueId: string,
+    seasonId: string,
+    leagueDayId: string,
+    input?: Omit<CancelLeagueDayInput, "leagueId" | "seasonId" | "leagueDayId">,
+  ): Promise<LeagueDayRainoutResult>;
+  rescheduleLeagueDay(
+    leagueId: string,
+    seasonId: string,
+    leagueDayId: string,
+    input: Omit<RescheduleLeagueDayInput, "leagueId" | "seasonId" | "leagueDayId">,
+  ): Promise<LeagueDayRainoutResult>;
   deleteLeagueDay(leagueId: string, seasonId: string, leagueDayId: string): Promise<void>;
   createTeam(leagueId: string, seasonId: string, name: string): Promise<SeasonTeam>;
   updateTeam(leagueId: string, seasonId: string, teamId: string, name: string): Promise<SeasonTeam>;
@@ -456,6 +475,8 @@ const validateSeasonAction = zodValidator(seasonActionSchema);
 const validateAddLeagueDay = zodValidator(addLeagueDaySchema);
 const validateGenerateLeagueDays = zodValidator(generateLeagueDaysSchema);
 const validateUpdateLeagueDay = zodValidator(updateLeagueDaySchema);
+const validateCancelLeagueDay = zodValidator(cancelLeagueDaySchema);
+const validateRescheduleLeagueDay = zodValidator(rescheduleLeagueDaySchema);
 const validateLeagueDayAction = zodValidator(leagueDayActionSchema);
 const validateCreateTeam = zodValidator(createTeamSchema);
 const validateUpdateTeam = zodValidator(updateTeamSchema);
@@ -735,6 +756,56 @@ function createVisitor(
         parsed.seasonId,
         parsed.leagueDayId,
         parsed,
+      );
+    },
+    async cancelLeagueDay(
+      leagueId: string,
+      seasonId: string,
+      leagueDayId: string,
+      input?: Omit<CancelLeagueDayInput, "leagueId" | "seasonId" | "leagueDayId">,
+    ) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateCancelLeagueDay({
+        ...input,
+        leagueId,
+        seasonId,
+        leagueDayId,
+      });
+      return cancelLeagueDay(
+        db,
+        clock,
+        notifications,
+        organizer.id,
+        parsed.leagueId,
+        parsed.seasonId,
+        parsed.leagueDayId,
+        parsed,
+        baseURL,
+      );
+    },
+    async rescheduleLeagueDay(
+      leagueId: string,
+      seasonId: string,
+      leagueDayId: string,
+      input: Omit<RescheduleLeagueDayInput, "leagueId" | "seasonId" | "leagueDayId">,
+    ) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateRescheduleLeagueDay({
+        ...input,
+        leagueId,
+        seasonId,
+        leagueDayId,
+      });
+      return rescheduleLeagueDay(
+        db,
+        clock,
+        notifications,
+        organizer.id,
+        parsed.leagueId,
+        parsed.seasonId,
+        parsed.leagueDayId,
+        parsed,
+        baseURL,
       );
     },
     async deleteLeagueDay(leagueId: string, seasonId: string, leagueDayId: string) {

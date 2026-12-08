@@ -83,6 +83,8 @@ export type PlayerPortalLeagueDay = {
     formattedTime: string;
   }>;
   status: LeagueDayStatus;
+  rescheduledFromDate: string | null;
+  formattedRescheduledFromDate: string | null;
   lineupStatus: LineupStatus;
   notes: string | null;
   availability: AvailabilityResponse | null;
@@ -155,6 +157,8 @@ export type LeagueDayAvailabilityDetail = {
       formattedTime: string;
     }>;
     status: LeagueDayStatus;
+    rescheduledFromDate: string | null;
+    formattedRescheduledFromDate: string | null;
     notes: string | null;
     askSentAt: Date | null;
     reminderSentAt: Date | null;
@@ -506,6 +510,10 @@ export async function getPlayerPortalUpcomingLeagueDays(
         formattedTime: `${formatCourtTimeShort(day.date, slot.startTime, params.timezone)} ${tzAbbr}`,
       })),
       status: day.status,
+      rescheduledFromDate: day.rescheduledFromDate,
+      formattedRescheduledFromDate: day.rescheduledFromDate
+        ? formatLeagueDayDate(day.rescheduledFromDate, params.timezone)
+        : null,
       lineupStatus: day.lineupStatus,
       notes: day.notes,
       availability: av?.response ?? null,
@@ -1083,6 +1091,10 @@ export async function getLeagueDayAvailability(
         formattedTime: `${formatCourtTimeShort(dayRow.date, slot.startTime, leagueRow.timezone)} ${tzAbbr}`,
       })),
       status: dayRow.status,
+      rescheduledFromDate: dayRow.rescheduledFromDate,
+      formattedRescheduledFromDate: dayRow.rescheduledFromDate
+        ? formatLeagueDayDate(dayRow.rescheduledFromDate, leagueRow.timezone)
+        : null,
       notes: dayRow.notes,
       askSentAt: dayRow.askSentAt,
       reminderSentAt: dayRow.reminderSentAt,

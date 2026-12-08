@@ -160,6 +160,7 @@ export const leagueDay = sqliteTable(
     status: text("status", { enum: ["scheduled", "cancelled", "rescheduled"] })
       .notNull()
       .default("scheduled"),
+    rescheduledFromDate: text("rescheduled_from_date"),
     lineupStatus: text("lineup_status", { enum: ["draft", "published"] })
       .notNull()
       .default("draft"),

@@ -60,6 +60,10 @@ import type {
   TeamMatchLineup,
 } from "#/features/lineups/lineups.server.ts";
 import { formatCourtTimeShort } from "#/features/seasons/seasons.schema.ts";
+import type { SubSlotContext } from "#/features/subs/components/sub-workflow-dialog.tsx";
+import { SubWorkflowDialog } from "#/features/subs/components/sub-workflow-dialog.tsx";
+import { cancelSubInviteFn } from "#/features/subs/subs.functions.ts";
+import type { SlotTarget } from "#/features/subs/subs.schema.ts";
 import { toAppError } from "#/server/errors.ts";
 import type { AvailabilityResponse, PlayerNotificationChannel } from "#/server/schema.ts";
 
@@ -248,6 +252,7 @@ export function LeagueDayLineupWorkspace({
 
   const [changeDialogOpen, setChangeDialogOpen] = useState(false);
   const [notificationScope, setNotificationScope] = useState<NotificationScope>("affected_matches");
+  const [subDialogSlot, setSubDialogSlot] = useState<SubSlotContext | null>(null);
 
   const isCancelled = leagueDay.status === "cancelled";
   const isPublished = leagueDay.lineupStatus === "published";
@@ -621,6 +626,56 @@ export function LeagueDayLineupWorkspace({
     }
   }
 
+  async function openSubDialog(context: SubSlotContext) {
+    setErrorMessage(null);
+    if (dirty) {
+      if (isPublished) {
+        setErrorMessage(
+          "Save or discard your pending published Lineup edits before assigning or inviting a Sub.",
+        );
+        return;
+      }
+      setBusyAction("save_draft");
+      try {
+        await saveDraftLineupFn({
+          data: {
+            leagueId: league.id,
+            seasonId: season.id,
+            leagueDayId: leagueDay.id,
+            ...buildLineupPayload(),
+          },
+        });
+        setDraftOverride(null);
+        await onRefresh();
+      } catch (error) {
+        setErrorMessage(toAppError(error).message);
+        return;
+      } finally {
+        setBusyAction(null);
+      }
+    }
+    setSubDialogSlot(context);
+  }
+
+  async function handleCancelPendingSubInvite(inviteId: string, candidateName: string) {
+    setErrorMessage(null);
+    setStatusNotice(null);
+    try {
+      await cancelSubInviteFn({
+        data: {
+          leagueId: league.id,
+          seasonId: season.id,
+          leagueDayId: leagueDay.id,
+          inviteId,
+        },
+      });
+      setStatusNotice(`Cancelled pending Sub invite for ${candidateName}.`);
+      await onRefresh();
+    } catch (error) {
+      setErrorMessage(toAppError(error).message);
+    }
+  }
+
   async function handleConfirmPublishedUpdate() {
     setErrorMessage(null);
     setStatusNotice(null);
@@ -828,14 +883,37 @@ export function LeagueDayLineupWorkspace({
               Sub after dropout
             </span>
           </div>
-          <ul className="flex flex-col gap-1 text-caption">
+          <ul className="flex flex-col gap-2 text-caption">
             {needsSubSlots.map((alert) => (
-              <li key={alert.slotId}>
-                <strong>{alert.matchLabel}</strong> (Side {alert.side.toUpperCase()}, Spot{" "}
-                {alert.position})
-                {alert.droppedOutPlayerName
-                  ? ` — ${alert.droppedOutPlayerName} switched to No`
-                  : ""}
+              <li key={alert.slotId} className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  <strong>{alert.matchLabel}</strong> (Side {alert.side.toUpperCase()}, Spot{" "}
+                  {alert.position})
+                  {alert.droppedOutPlayerName
+                    ? ` — ${alert.droppedOutPlayerName} switched to No`
+                    : ""}
+                  {alert.pendingInvite
+                    ? ` · Pending invite: ${alert.pendingInvite.candidateName}`
+                    : ""}
+                </span>
+                {!isCancelled ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() =>
+                      void openSubDialog({
+                        label: `${alert.matchLabel} · Side ${alert.side.toUpperCase()} Spot ${alert.position}`,
+                        slotTarget: { kind: "slot_id", slotId: alert.slotId },
+                        pendingInvite: alert.pendingInvite,
+                        droppedOutPlayerName: alert.droppedOutPlayerName,
+                      })
+                    }
+                  >
+                    <UserPlusIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                    {alert.pendingInvite ? "Manage Sub invite" : "Find Sub"}
+                  </Button>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -1060,6 +1138,26 @@ export function LeagueDayLineupWorkspace({
                                 onChangeSlot={(posIdx, pid) =>
                                   updateTeamLineSlot(tm.id, line.lineNumber, "a", posIdx, pid)
                                 }
+                                onOpenSub={(posIdx, meta) => {
+                                  const slotTarget: SlotTarget = meta?.slotId
+                                    ? { kind: "slot_id", slotId: meta.slotId }
+                                    : {
+                                        kind: "team_line_slot",
+                                        teamMatchId: tm.id,
+                                        lineNumber: line.lineNumber,
+                                        side: "a",
+                                        position: posIdx + 1,
+                                      };
+                                  void openSubDialog({
+                                    label: `${tm.teamA.name} vs ${tm.teamB.name} · ${line.label} (${tm.teamA.name} Spot ${posIdx + 1})`,
+                                    slotTarget,
+                                    pendingInvite: meta?.pendingInvite ?? null,
+                                    droppedOutPlayerName: meta?.droppedOutPlayer?.name ?? null,
+                                  });
+                                }}
+                                onCancelPendingInvite={(inv) =>
+                                  void handleCancelPendingSubInvite(inv.inviteId, inv.candidateName)
+                                }
                               />
                               <TeamSideSlots
                                 teamName={tm.teamB.name}
@@ -1072,6 +1170,26 @@ export function LeagueDayLineupWorkspace({
                                 disabled={isCancelled}
                                 onChangeSlot={(posIdx, pid) =>
                                   updateTeamLineSlot(tm.id, line.lineNumber, "b", posIdx, pid)
+                                }
+                                onOpenSub={(posIdx, meta) => {
+                                  const slotTarget: SlotTarget = meta?.slotId
+                                    ? { kind: "slot_id", slotId: meta.slotId }
+                                    : {
+                                        kind: "team_line_slot",
+                                        teamMatchId: tm.id,
+                                        lineNumber: line.lineNumber,
+                                        side: "b",
+                                        position: posIdx + 1,
+                                      };
+                                  void openSubDialog({
+                                    label: `${tm.teamA.name} vs ${tm.teamB.name} · ${line.label} (${tm.teamB.name} Spot ${posIdx + 1})`,
+                                    slotTarget,
+                                    pendingInvite: meta?.pendingInvite ?? null,
+                                    droppedOutPlayerName: meta?.droppedOutPlayer?.name ?? null,
+                                  });
+                                }}
+                                onCancelPendingInvite={(inv) =>
+                                  void handleCancelPendingSubInvite(inv.inviteId, inv.candidateName)
                                 }
                               />
                             </div>
@@ -1153,6 +1271,28 @@ export function LeagueDayLineupWorkspace({
                           onChangeSlot={(posIdx, pid) =>
                             updatePoolMatchSlot(pm.key, "a", posIdx, pid)
                           }
+                          onOpenSub={(posIdx, meta) => {
+                            const slotTarget: SlotTarget = meta?.slotId
+                              ? { kind: "slot_id", slotId: meta.slotId }
+                              : {
+                                  kind: "pool_match_slot",
+                                  matchId: pm.matchId,
+                                  court: pm.court,
+                                  startTime: pm.startTime,
+                                  sortOrder: idx,
+                                  side: "a",
+                                  position: posIdx + 1,
+                                };
+                            void openSubDialog({
+                              label: `${pm.court} (${formattedTime}) · Side A Spot ${posIdx + 1}`,
+                              slotTarget,
+                              pendingInvite: meta?.pendingInvite ?? null,
+                              droppedOutPlayerName: meta?.droppedOutPlayer?.name ?? null,
+                            });
+                          }}
+                          onCancelPendingInvite={(inv) =>
+                            void handleCancelPendingSubInvite(inv.inviteId, inv.candidateName)
+                          }
                         />
                         <TeamSideSlots
                           teamName="Side B"
@@ -1165,6 +1305,28 @@ export function LeagueDayLineupWorkspace({
                           disabled={isCancelled}
                           onChangeSlot={(posIdx, pid) =>
                             updatePoolMatchSlot(pm.key, "b", posIdx, pid)
+                          }
+                          onOpenSub={(posIdx, meta) => {
+                            const slotTarget: SlotTarget = meta?.slotId
+                              ? { kind: "slot_id", slotId: meta.slotId }
+                              : {
+                                  kind: "pool_match_slot",
+                                  matchId: pm.matchId,
+                                  court: pm.court,
+                                  startTime: pm.startTime,
+                                  sortOrder: idx,
+                                  side: "b",
+                                  position: posIdx + 1,
+                                };
+                            void openSubDialog({
+                              label: `${pm.court} (${formattedTime}) · Side B Spot ${posIdx + 1}`,
+                              slotTarget,
+                              pendingInvite: meta?.pendingInvite ?? null,
+                              droppedOutPlayerName: meta?.droppedOutPlayer?.name ?? null,
+                            });
+                          }}
+                          onCancelPendingInvite={(inv) =>
+                            void handleCancelPendingSubInvite(inv.inviteId, inv.candidateName)
                           }
                         />
                       </div>
@@ -1414,6 +1576,30 @@ export function LeagueDayLineupWorkspace({
           </div>
         </DialogContent>
       </Dialog>
+
+      <SubWorkflowDialog
+        key={
+          subDialogSlot
+            ? `${subDialogSlot.label}-${subDialogSlot.pendingInvite?.inviteId ?? "none"}`
+            : "closed"
+        }
+        open={subDialogSlot !== null}
+        onOpenChange={(next) => {
+          if (!next) {
+            setSubDialogSlot(null);
+          }
+        }}
+        leagueId={league.id}
+        seasonId={season.id}
+        leagueDayId={leagueDay.id}
+        isPublished={isPublished}
+        slotContext={subDialogSlot}
+        candidates={detail.subCandidates}
+        onSuccess={async (msg) => {
+          setStatusNotice(msg);
+          await onRefresh();
+        }}
+      />
     </div>
   );
 }
@@ -1428,6 +1614,8 @@ function TeamSideSlots({
   placementMap,
   disabled,
   onChangeSlot,
+  onOpenSub,
+  onCancelPendingInvite,
 }: {
   teamName: string;
   lineLabel: string;
@@ -1438,6 +1626,8 @@ function TeamSideSlots({
   placementMap: ReadonlyMap<string, string>;
   disabled: boolean;
   onChangeSlot: (positionIndex: number, playerId: string | null) => void;
+  onOpenSub: (positionIndex: number, meta: LineupSlot | undefined) => void;
+  onCancelPendingInvite: (invite: NonNullable<LineupSlot["pendingInvite"]>) => void;
 }) {
   return (
     <div className="flex flex-col gap-2 rounded-md border border-border bg-bg-surface p-2.5">
@@ -1448,12 +1638,18 @@ function TeamSideSlots({
         const selectedPlayer = selectedId
           ? candidates.find((c) => c.playerId === selectedId)
           : undefined;
+        const isAssignedSub = Boolean(meta?.isSub && selectedId && meta.player?.id === selectedId);
+        const extraSubOption =
+          selectedId && !selectedPlayer && meta?.player?.id === selectedId
+            ? [{ value: meta.player.id, label: `${meta.player.name} [Sub]` }]
+            : [];
 
         const playerItems = [
           {
             value: UNASSIGNED_VALUE,
             label: isNeedsSub ? "Needs Sub (Open)" : "Unassigned",
           },
+          ...extraSubOption,
           ...candidates.map((c) => {
             const avLabel = c.response ? AVAILABILITY_SHORT[c.response] : "No reply";
             const currentPlacement = placementMap.get(c.playerId);
@@ -1468,30 +1664,73 @@ function TeamSideSlots({
 
         return (
           <div key={`${side}-${posIdx}`} className="flex flex-col gap-1">
-            <Select
-              items={playerItems}
-              value={selectedId ?? UNASSIGNED_VALUE}
-              onValueChange={(val) => {
-                if (typeof val === "string") {
-                  onChangeSlot(posIdx, val === UNASSIGNED_VALUE ? null : val);
-                }
-              }}
-              disabled={disabled}
-            >
-              <SelectTrigger
-                aria-label={`${lineLabel} ${teamName} Player ${posIdx + 1}`}
-                className={`h-9 text-callout ${isNeedsSub ? "border-danger" : ""}`}
-              >
-                <SelectValue placeholder="Unassigned" />
-              </SelectTrigger>
-              <SelectContent>
-                {playerItems.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <div className="flex items-center gap-1.5">
+              <div className="min-w-0 flex-1">
+                <Select
+                  items={playerItems}
+                  value={selectedId ?? UNASSIGNED_VALUE}
+                  onValueChange={(val) => {
+                    if (typeof val === "string") {
+                      onChangeSlot(posIdx, val === UNASSIGNED_VALUE ? null : val);
+                    }
+                  }}
+                  disabled={disabled}
+                >
+                  <SelectTrigger
+                    aria-label={`${lineLabel} ${teamName} Player ${posIdx + 1}`}
+                    className={`h-9 text-callout ${isNeedsSub ? "border-danger" : ""}`}
+                  >
+                    <SelectValue placeholder="Unassigned" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {playerItems.map((item) => (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              {!selectedId && !disabled ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  aria-label={`Sub for ${lineLabel} ${teamName} Player ${posIdx + 1}`}
+                  onClick={() => onOpenSub(posIdx, meta)}
+                >
+                  <UserPlusIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                  Sub
+                </Button>
+              ) : null}
+            </div>
+
+            {isAssignedSub ? (
+              <span className="inline-flex w-fit items-center gap-1 rounded-full bg-info-subtle px-2 py-0.5 text-caption font-medium text-info-text">
+                Sub-filled
+              </span>
+            ) : null}
+
+            {!selectedId && meta?.pendingInvite ? (
+              <div className="flex flex-wrap items-center justify-between gap-1.5 rounded-sm bg-warning-subtle px-2 py-1 text-caption text-warning-text">
+                <span>
+                  Pending invite: <strong>{meta.pendingInvite.candidateName}</strong>
+                </span>
+                {!disabled ? (
+                  <button
+                    type="button"
+                    className="font-medium underline hover:no-underline outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-xs"
+                    onClick={() => {
+                      if (meta.pendingInvite) {
+                        onCancelPendingInvite(meta.pendingInvite);
+                      }
+                    }}
+                  >
+                    Cancel invite
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
 
             {isNeedsSub ? (
               <span className="inline-flex items-center gap-1 text-caption font-medium text-danger-text">

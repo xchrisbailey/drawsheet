@@ -129,6 +129,7 @@ function buildTeamLineupDetail(overrides?: Partial<LeagueDayLineupDetail>): Leag
                 availability: "yes",
                 droppedOutPlayer: null,
                 droppedOutAt: null,
+                pendingInvite: null,
               },
               {
                 slotId: "s-2",
@@ -140,6 +141,7 @@ function buildTeamLineupDetail(overrides?: Partial<LeagueDayLineupDetail>): Leag
                 availability: null,
                 droppedOutPlayer: null,
                 droppedOutAt: null,
+                pendingInvite: null,
               },
             ],
             sideBSlots: [
@@ -153,6 +155,7 @@ function buildTeamLineupDetail(overrides?: Partial<LeagueDayLineupDetail>): Leag
                 availability: "yes",
                 droppedOutPlayer: null,
                 droppedOutAt: null,
+                pendingInvite: null,
               },
               {
                 slotId: "s-4",
@@ -164,6 +167,7 @@ function buildTeamLineupDetail(overrides?: Partial<LeagueDayLineupDetail>): Leag
                 availability: null,
                 droppedOutPlayer: null,
                 droppedOutAt: null,
+                pendingInvite: null,
               },
             ],
           },
@@ -174,6 +178,7 @@ function buildTeamLineupDetail(overrides?: Partial<LeagueDayLineupDetail>): Leag
     poolMatches: [],
     poolByes: [],
     needsSubSlots: [],
+    subCandidates: [],
     ...overrides,
   };
 }
@@ -262,6 +267,7 @@ function buildPoolLineupDetail(overrides?: Partial<LeagueDayLineupDetail>): Leag
             availability: "yes",
             droppedOutPlayer: null,
             droppedOutAt: null,
+            pendingInvite: null,
           },
         ],
         sideBSlots: [
@@ -275,12 +281,14 @@ function buildPoolLineupDetail(overrides?: Partial<LeagueDayLineupDetail>): Leag
             availability: "yes",
             droppedOutPlayer: null,
             droppedOutAt: null,
+            pendingInvite: null,
           },
         ],
       },
     ],
     poolByes: [{ playerId: "p-5", name: "Pool Five", skillLabel: "4.0", availability: "yes" }],
     needsSubSlots: [],
+    subCandidates: [],
     ...overrides,
   };
 }
@@ -299,6 +307,7 @@ describe("LeagueDayLineupWorkspace & PublishedLineupDisplay UI controls (@ui-sdk
           droppedOutPlayerId: "p-a3",
           droppedOutPlayerName: "Aria Alpha",
           droppedOutAt: new Date("2026-05-05T15:00:00.000Z"),
+          pendingInvite: null,
         },
       ],
     });
@@ -312,6 +321,7 @@ describe("LeagueDayLineupWorkspace & PublishedLineupDisplay UI controls (@ui-sdk
       availability: null,
       droppedOutPlayer: { id: "p-a3", name: "Aria Alpha" },
       droppedOutAt: new Date("2026-05-05T15:00:00.000Z"),
+      pendingInvite: null,
     };
 
     render(<LeagueDayLineupWorkspace detail={detail} onRefresh={vi.fn(async () => {})} />);
@@ -470,5 +480,69 @@ describe("LeagueDayLineupWorkspace & PublishedLineupDisplay UI controls (@ui-sdk
     expect(screen.getByText("7:45 PM EDT").isConnected).toBe(true);
     expect(screen.getAllByText("Needs Sub").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("Pool Five").isConnected).toBe(true);
+  });
+
+  it("opens SubWorkflowDialog from open/Needs Sub slots and displays Pending invite and Sub-filled badges", async () => {
+    const user = userEvent.setup();
+    const detail = buildTeamLineupDetail({
+      subCandidates: [
+        {
+          playerId: "sub-eve",
+          name: "Eve Sub",
+          skillLabel: "4.0",
+          source: "sub_list",
+          teamId: null,
+          teamName: null,
+          isOnBye: false,
+          availability: null,
+          preferredChannel: "email",
+          hasReachableContact: true,
+        },
+      ],
+    });
+    detail.teamMatches[0].lines[0].sideASlots[1] = {
+      slotId: "s-2",
+      side: "a",
+      position: 2,
+      status: "needs_sub",
+      isSub: false,
+      player: null,
+      availability: null,
+      droppedOutPlayer: { id: "p-a3", name: "Aria Alpha" },
+      droppedOutAt: new Date("2026-05-05T15:00:00.000Z"),
+      pendingInvite: {
+        inviteId: "inv-1",
+        candidatePlayerId: "sub-eve",
+        candidateName: "Eve Sub",
+        candidateSkillLabel: "4.0",
+        isSubList: true,
+        isGuest: false,
+        createdAt: new Date("2026-05-05T15:10:00.000Z"),
+      },
+    };
+    detail.teamMatches[0].lines[0].sideBSlots[1] = {
+      slotId: "s-4",
+      side: "b",
+      position: 2,
+      status: "assigned",
+      isSub: true,
+      player: { id: "sub-dan", name: "Dan Sub", skillLabel: "3.5" },
+      availability: null,
+      droppedOutPlayer: null,
+      droppedOutAt: null,
+      pendingInvite: null,
+    };
+
+    render(<LeagueDayLineupWorkspace detail={detail} onRefresh={vi.fn(async () => {})} />);
+
+    expect(screen.getByText(/Pending invite:/i).isConnected).toBe(true);
+    expect(screen.getByText("Sub-filled").isConnected).toBe(true);
+
+    const subBtn = screen.getByRole("button", { name: "Sub for Doubles 1 Alpha Player 2" });
+    await user.click(subBtn);
+    await waitFor(() => {
+      expect(screen.getByRole("dialog").isConnected).toBe(true);
+    });
+    expect(screen.getByText("Fill Spot with Sub").isConnected).toBe(true);
   });
 });

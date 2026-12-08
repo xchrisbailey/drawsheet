@@ -48,7 +48,7 @@ export function normalizePhoneKey(value: string | null | undefined): string | nu
   return digits;
 }
 
-const optionalEmailSchema = z
+export const optionalEmailSchema = z
   .string()
   .trim()
   .max(254, "Email address is too long.")
@@ -57,7 +57,7 @@ const optionalEmailSchema = z
   .transform((v) => normalizeOptionalText(v))
   .refine((v) => v === null || isValidEmail(v), "Enter a valid email address.");
 
-const optionalPhoneSchema = z
+export const optionalPhoneSchema = z
   .string()
   .trim()
   .max(30, "Phone number is too long.")
@@ -66,7 +66,7 @@ const optionalPhoneSchema = z
   .transform((v) => normalizeOptionalText(v))
   .refine((v) => v === null || isValidPhone(v), "Enter a valid phone number.");
 
-const optionalSkillLabelSchema = z
+export const optionalSkillLabelSchema = z
   .string()
   .trim()
   .max(40, "Skill label must be 40 characters or fewer.")

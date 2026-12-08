@@ -36,6 +36,33 @@ import type {
   SaveDraftLineupInput,
   UpdatePublishedLineupInput,
 } from "#/features/lineups/lineups.schema.ts";
+import type {
+  AssignSubToSlotInput,
+  QuickAddGuestSubInput,
+  SendSubInviteInput,
+  SubInviteDecision,
+} from "#/features/subs/subs.schema.ts";
+import {
+  assignSubToSlotSchema,
+  cancelSubInviteSchema,
+  quickAddGuestSubSchema,
+  respondToSubInviteSchema,
+  sendSubInviteSchema,
+  subInviteTokenSchema,
+} from "#/features/subs/subs.schema.ts";
+import type {
+  RespondToSubInviteResult,
+  SendSubInviteResult,
+  SubInviteView,
+} from "#/features/subs/subs.server.ts";
+import {
+  assignSubToSlot,
+  cancelSubInvite,
+  getSubInviteByToken,
+  quickAddGuestSub,
+  respondToSubInvite,
+  sendSubInvite,
+} from "#/features/subs/subs.server.ts";
 import type { AvailabilityResponse } from "./schema.ts";
 import { resolve } from "node:path";
 import type {
@@ -424,6 +451,30 @@ export type TestVisitor = {
     leagueDayId: string,
     input: Omit<UpdatePublishedLineupInput, "leagueId" | "seasonId" | "leagueDayId">,
   ): Promise<LineupUpdateResult>;
+  quickAddGuestSub(
+    leagueId: string,
+    input: Omit<QuickAddGuestSubInput, "leagueId">,
+  ): Promise<OrganizerPlayer>;
+  assignSubToSlot(
+    leagueId: string,
+    seasonId: string,
+    leagueDayId: string,
+    input: Omit<AssignSubToSlotInput, "leagueId" | "seasonId" | "leagueDayId">,
+  ): Promise<LeagueDayLineupDetail>;
+  sendSubInvite(
+    leagueId: string,
+    seasonId: string,
+    leagueDayId: string,
+    input: Omit<SendSubInviteInput, "leagueId" | "seasonId" | "leagueDayId">,
+  ): Promise<SendSubInviteResult>;
+  cancelSubInvite(
+    leagueId: string,
+    seasonId: string,
+    leagueDayId: string,
+    inviteId: string,
+  ): Promise<LeagueDayLineupDetail>;
+  getSubInviteByToken(token: string): Promise<SubInviteView>;
+  respondToSubInvite(token: string, decision: SubInviteDecision): Promise<RespondToSubInviteResult>;
 };
 
 export type TestHarness = TestVisitor & {
@@ -480,6 +531,12 @@ const validateLeagueDayLineupKey = zodValidator(leagueDayLineupKeySchema);
 const validateSaveDraftLineup = zodValidator(saveDraftLineupSchema);
 const validatePublishLineup = zodValidator(publishLineupSchema);
 const validateUpdatePublishedLineup = zodValidator(updatePublishedLineupSchema);
+const validateQuickAddGuestSub = zodValidator(quickAddGuestSubSchema);
+const validateAssignSubToSlot = zodValidator(assignSubToSlotSchema);
+const validateSendSubInvite = zodValidator(sendSubInviteSchema);
+const validateCancelSubInvite = zodValidator(cancelSubInviteSchema);
+const validateSubInviteToken = zodValidator(subInviteTokenSchema);
+const validateRespondToSubInvite = zodValidator(respondToSubInviteSchema);
 
 function createVisitor(
   auth: Auth,
@@ -1118,6 +1175,77 @@ function createVisitor(
         parsed,
         baseURL,
       );
+    },
+    async quickAddGuestSub(leagueId: string, input: Omit<QuickAddGuestSubInput, "leagueId">) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateQuickAddGuestSub({ ...input, leagueId });
+      return quickAddGuestSub(db, clock, organizer.id, parsed.leagueId, parsed, baseURL);
+    },
+    async assignSubToSlot(
+      leagueId: string,
+      seasonId: string,
+      leagueDayId: string,
+      input: Omit<AssignSubToSlotInput, "leagueId" | "seasonId" | "leagueDayId">,
+    ) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateAssignSubToSlot({ ...input, leagueId, seasonId, leagueDayId });
+      return assignSubToSlot(
+        db,
+        clock,
+        notifications,
+        organizer.id,
+        parsed.leagueId,
+        parsed.seasonId,
+        parsed.leagueDayId,
+        parsed,
+        baseURL,
+      );
+    },
+    async sendSubInvite(
+      leagueId: string,
+      seasonId: string,
+      leagueDayId: string,
+      input: Omit<SendSubInviteInput, "leagueId" | "seasonId" | "leagueDayId">,
+    ) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateSendSubInvite({ ...input, leagueId, seasonId, leagueDayId });
+      return sendSubInvite(
+        db,
+        clock,
+        notifications,
+        organizer.id,
+        parsed.leagueId,
+        parsed.seasonId,
+        parsed.leagueDayId,
+        parsed,
+        baseURL,
+      );
+    },
+    async cancelSubInvite(
+      leagueId: string,
+      seasonId: string,
+      leagueDayId: string,
+      inviteId: string,
+    ) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateCancelSubInvite({ leagueId, seasonId, leagueDayId, inviteId });
+      return cancelSubInvite(
+        db,
+        clock,
+        organizer.id,
+        parsed.leagueId,
+        parsed.seasonId,
+        parsed.leagueDayId,
+        parsed.inviteId,
+      );
+    },
+    async getSubInviteByToken(token: string) {
+      const parsed = validateSubInviteToken({ token });
+      return getSubInviteByToken(db, parsed.token);
+    },
+    async respondToSubInvite(token: string, decision: SubInviteDecision) {
+      const parsed = validateRespondToSubInvite({ token, decision });
+      return respondToSubInvite(db, clock, notifications, parsed, baseURL);
     },
   };
 }

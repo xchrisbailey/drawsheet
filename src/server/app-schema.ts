@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   index,
   integer,
@@ -17,6 +18,12 @@ export type LineupStatus = "draft" | "published";
 export type MatchSlotStatus = "empty" | "assigned" | "needs_sub";
 export type MatchSide = "a" | "b";
 export type AvailabilityResponse = "yes" | "no" | "maybe";
+export type SubInviteStatus = "pending" | "accepted" | "declined" | "cancelled";
+export type SubInviteCancelReason =
+  | "superseded"
+  | "slot_filled"
+  | "organizer_cancelled"
+  | "day_cancelled";
 export type NotificationDeliveryLogStatus = "queued" | "sent" | "failed" | "opted_out";
 export type NotificationTriggerSource = "manual" | "scheduler";
 
@@ -102,6 +109,7 @@ export const player = sqliteTable(
       .default("email"),
     skillLabel: text("skill_label"),
     isSubList: integer("is_sub_list", { mode: "boolean" }).notNull().default(false),
+    isGuest: integer("is_guest", { mode: "boolean" }).notNull().default(false),
     active: integer("active", { mode: "boolean" }).notNull().default(true),
     smsOptedOut: integer("sms_opted_out", { mode: "boolean" }).notNull().default(false),
     emailOptedOut: integer("email_opted_out", { mode: "boolean" }).notNull().default(false),
@@ -426,6 +434,56 @@ export const poolBye = sqliteTable(
   (table) => [
     uniqueIndex("pool_bye_day_player_idx").on(table.leagueDayId, table.playerId),
     index("pool_bye_seasonId_idx").on(table.seasonId),
+  ],
+);
+
+export const subInvite = sqliteTable(
+  "sub_invite",
+  {
+    id: text("id").primaryKey(),
+    leagueId: text("league_id")
+      .notNull()
+      .references(() => league.id, { onDelete: "cascade" }),
+    seasonId: text("season_id")
+      .notNull()
+      .references(() => season.id, { onDelete: "cascade" }),
+    leagueDayId: text("league_day_id")
+      .notNull()
+      .references(() => leagueDay.id, { onDelete: "cascade" }),
+    matchId: text("match_id")
+      .notNull()
+      .references(() => match.id, { onDelete: "cascade" }),
+    matchSlotId: text("match_slot_id")
+      .notNull()
+      .references(() => matchSlot.id, { onDelete: "cascade" }),
+    candidatePlayerId: text("candidate_player_id")
+      .notNull()
+      .references(() => player.id, { onDelete: "cascade" }),
+    invitedByUserId: text("invited_by_user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull().unique(),
+    status: text("status", { enum: ["pending", "accepted", "declined", "cancelled"] })
+      .notNull()
+      .default("pending"),
+    cancelReason: text("cancel_reason", {
+      enum: ["superseded", "slot_filled", "organizer_cancelled", "day_cancelled"],
+    }),
+    notifyMatchPlayersOnAccept: integer("notify_match_players_on_accept", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    respondedAt: integer("responded_at", { mode: "timestamp_ms" }),
+    cancelledAt: integer("cancelled_at", { mode: "timestamp_ms" }),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [
+    index("sub_invite_leagueDayId_idx").on(table.leagueDayId),
+    index("sub_invite_matchSlotId_idx").on(table.matchSlotId),
+    index("sub_invite_candidatePlayerId_idx").on(table.candidatePlayerId),
+    uniqueIndex("sub_invite_slot_pending_idx")
+      .on(table.matchSlotId)
+      .where(sql`${table.status} = 'pending'`),
   ],
 );
 

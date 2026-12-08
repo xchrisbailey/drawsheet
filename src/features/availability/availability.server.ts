@@ -1,6 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import { and, asc, desc, eq, gte, inArray, isNull, ne } from "drizzle-orm";
 import { requireLeagueAccess } from "#/features/leagues/leagues.server.ts";
+import {
+  dispatchDropoutAlerts,
+  processPublishedDropoutTx,
+} from "#/features/lineups/lineups.server.ts";
 import { buildPlayerMagicPath } from "#/features/players/players.server.ts";
 import {
   formatCourtTimeShort,
@@ -16,6 +20,8 @@ import type {
   LeagueDayStatus,
   LeagueDiscipline,
   LeagueFormat,
+  LineupStatus,
+  MatchSlotStatus,
   NotificationTriggerSource,
   PlayerNotificationChannel,
 } from "#/server/schema.ts";
@@ -23,14 +29,44 @@ import {
   availability,
   league,
   leagueDay,
+  match,
+  matchSlot,
   notificationDelivery,
   player,
+  poolBye,
   season,
   seasonPoolMember,
   team,
+  teamBye,
+  teamMatch,
   teamMember,
 } from "#/server/schema.ts";
 import { diffCalendarDays, getLocalDateInTimezone } from "./availability.schema.ts";
+
+export type PlayerDayPartnerOrOpponent = {
+  status: MatchSlotStatus;
+  isSub: boolean;
+  id: string | null;
+  name: string | null;
+  skillLabel: string | null;
+};
+
+export type PlayerDayAssignment =
+  | {
+      kind: "match";
+      matchId: string;
+      lineLabel: string | null;
+      teamMatchLabel: string | null;
+      court: string | null;
+      startTime: string | null;
+      formattedTime: string | null;
+      partners: Array<PlayerDayPartnerOrOpponent>;
+      opponents: Array<PlayerDayPartnerOrOpponent>;
+    }
+  | {
+      kind: "bye";
+      teamName: string | null;
+    };
 
 export type PlayerPortalLeagueDay = {
   id: string;
@@ -47,9 +83,11 @@ export type PlayerPortalLeagueDay = {
     formattedTime: string;
   }>;
   status: LeagueDayStatus;
+  lineupStatus: LineupStatus;
   notes: string | null;
   availability: AvailabilityResponse | null;
   respondedAt: Date | null;
+  playerAssignment: PlayerDayAssignment | null;
 };
 
 export type PlayerAvailabilityUpdateResult = {
@@ -57,6 +95,8 @@ export type PlayerAvailabilityUpdateResult = {
   playerId: string;
   response: AvailabilityResponse;
   respondedAt: Date;
+  needsSubTriggered: boolean;
+  droppedOutSlotCount: number;
 };
 
 export type LeagueDayChannelDelivery = {
@@ -207,6 +247,7 @@ export async function getPlayerPortalUpcomingLeagueDays(
     playerId: string;
     leagueId: string;
     format: LeagueFormat;
+    discipline?: LeagueDiscipline;
     timezone: string;
     isSubList: boolean;
   },
@@ -218,13 +259,17 @@ export async function getPlayerPortalUpcomingLeagueDays(
     return { nextLeagueDay: null, futureLeagueDays: [] };
   }
 
-  const seasonContextMap = new Map<string, { seasonName: string; teamName: string | null }>();
+  const seasonContextMap = new Map<
+    string,
+    { seasonName: string; teamId: string | null; teamName: string | null }
+  >();
 
   if (params.format === "team") {
     const rows = db
       .select({
         seasonId: season.id,
         seasonName: season.name,
+        teamId: team.id,
         teamName: team.name,
       })
       .from(teamMember)
@@ -234,7 +279,11 @@ export async function getPlayerPortalUpcomingLeagueDays(
       .all();
 
     for (const row of rows) {
-      seasonContextMap.set(row.seasonId, { seasonName: row.seasonName, teamName: row.teamName });
+      seasonContextMap.set(row.seasonId, {
+        seasonName: row.seasonName,
+        teamId: row.teamId,
+        teamName: row.teamName,
+      });
     }
   } else {
     const rows = db
@@ -250,7 +299,11 @@ export async function getPlayerPortalUpcomingLeagueDays(
       .all();
 
     for (const row of rows) {
-      seasonContextMap.set(row.seasonId, { seasonName: row.seasonName, teamName: null });
+      seasonContextMap.set(row.seasonId, {
+        seasonName: row.seasonName,
+        teamId: null,
+        teamName: null,
+      });
     }
   }
 
@@ -282,10 +335,162 @@ export async function getPlayerPortalUpcomingLeagueDays(
 
   const availabilityByDay = new Map(existingAvailabilities.map((a) => [a.leagueDayId, a]));
 
+  const publishedDayIds = upcomingDays
+    .filter((d) => d.lineupStatus === "published")
+    .map((d) => d.id);
+
+  const playerSlotByDay = new Map<string, typeof matchSlot.$inferSelect>();
+  const matchById = new Map<string, typeof match.$inferSelect>();
+  const slotsByMatchId = new Map<string, Array<typeof matchSlot.$inferSelect>>();
+  const publicPlayerMap = new Map<
+    string,
+    { id: string; name: string; skillLabel: string | null }
+  >();
+  const poolByeDays = new Set<string>();
+  const teamByeTeamIdsByDay = new Map<string, Set<string>>();
+  const teamMatchLabelMap = new Map<string, string>();
+
+  if (publishedDayIds.length > 0) {
+    const pubMatches = db
+      .select()
+      .from(match)
+      .where(inArray(match.leagueDayId, publishedDayIds))
+      .all();
+    for (const m of pubMatches) {
+      matchById.set(m.id, m);
+    }
+
+    const pubSlots = db
+      .select()
+      .from(matchSlot)
+      .where(inArray(matchSlot.leagueDayId, publishedDayIds))
+      .orderBy(asc(matchSlot.side), asc(matchSlot.position))
+      .all();
+
+    const refIds = new Set<string>();
+    for (const s of pubSlots) {
+      const list = slotsByMatchId.get(s.matchId) ?? [];
+      list.push(s);
+      slotsByMatchId.set(s.matchId, list);
+      if (s.playerId) {
+        refIds.add(s.playerId);
+        if (s.playerId === params.playerId) {
+          playerSlotByDay.set(s.leagueDayId, s);
+        }
+      }
+    }
+
+    if (refIds.size > 0) {
+      const pRows = db
+        .select({ id: player.id, name: player.name, skillLabel: player.skillLabel })
+        .from(player)
+        .where(inArray(player.id, Array.from(refIds)))
+        .all();
+      for (const p of pRows) {
+        publicPlayerMap.set(p.id, p);
+      }
+    }
+
+    if (params.format === "pool") {
+      const pbRows = db
+        .select({ leagueDayId: poolBye.leagueDayId })
+        .from(poolBye)
+        .where(
+          and(eq(poolBye.playerId, params.playerId), inArray(poolBye.leagueDayId, publishedDayIds)),
+        )
+        .all();
+      for (const b of pbRows) {
+        poolByeDays.add(b.leagueDayId);
+      }
+    } else {
+      const tbRows = db
+        .select({ leagueDayId: teamBye.leagueDayId, teamId: teamBye.teamId })
+        .from(teamBye)
+        .where(inArray(teamBye.leagueDayId, publishedDayIds))
+        .all();
+      for (const tb of tbRows) {
+        const set = teamByeTeamIdsByDay.get(tb.leagueDayId) ?? new Set<string>();
+        set.add(tb.teamId);
+        teamByeTeamIdsByDay.set(tb.leagueDayId, set);
+      }
+
+      const tmIds = pubMatches.map((m) => m.teamMatchId).filter((id): id is string => Boolean(id));
+      if (tmIds.length > 0) {
+        const tmRows = db.select().from(teamMatch).where(inArray(teamMatch.id, tmIds)).all();
+        const tRows = db
+          .select({ id: team.id, name: team.name })
+          .from(team)
+          .where(eq(team.leagueId, params.leagueId))
+          .all();
+        const tMap = new Map(tRows.map((t) => [t.id, t.name]));
+        for (const tm of tmRows) {
+          teamMatchLabelMap.set(
+            tm.id,
+            `${tMap.get(tm.teamAId) ?? "Team A"} vs ${tMap.get(tm.teamBId) ?? "Team B"}`,
+          );
+        }
+      }
+    }
+  }
+
+  const linePrefix = params.discipline === "singles" ? "Singles" : "Doubles";
+
   const mapped: Array<PlayerPortalLeagueDay> = upcomingDays.map((day) => {
     const ctx = seasonContextMap.get(day.seasonId);
     const av = availabilityByDay.get(day.id);
     const tzAbbr = getTimezoneShortName(day.date, params.timezone);
+
+    let playerAssignment: PlayerDayAssignment | null = null;
+    if (day.lineupStatus === "published") {
+      const mySlot = playerSlotByDay.get(day.id);
+      const myMatch = mySlot ? matchById.get(mySlot.matchId) : undefined;
+      if (mySlot && myMatch) {
+        const allSlots = slotsByMatchId.get(myMatch.id) ?? [];
+        const oppSide = mySlot.side === "a" ? "b" : "a";
+        const toPartnerOrOpp = (s: typeof matchSlot.$inferSelect): PlayerDayPartnerOrOpponent => {
+          const p = s.playerId ? (publicPlayerMap.get(s.playerId) ?? null) : null;
+          return {
+            status: s.status,
+            isSub: s.isSub,
+            id: p?.id ?? null,
+            name: p?.name ?? null,
+            skillLabel: p?.skillLabel ?? null,
+          };
+        };
+
+        const partners = allSlots
+          .filter((s) => s.side === mySlot.side && s.id !== mySlot.id)
+          .map(toPartnerOrOpp);
+        const opponents = allSlots.filter((s) => s.side === oppSide).map(toPartnerOrOpp);
+
+        const formattedTime = myMatch.startTime
+          ? `${formatCourtTimeShort(day.date, myMatch.startTime, params.timezone)} ${tzAbbr}`
+          : null;
+
+        playerAssignment = {
+          kind: "match",
+          matchId: myMatch.id,
+          lineLabel: myMatch.lineNumber !== null ? `${linePrefix} ${myMatch.lineNumber}` : null,
+          teamMatchLabel: myMatch.teamMatchId
+            ? (teamMatchLabelMap.get(myMatch.teamMatchId) ?? null)
+            : null,
+          court: myMatch.court,
+          startTime: myMatch.startTime,
+          formattedTime,
+          partners,
+          opponents,
+        };
+      } else if (params.format === "pool" && poolByeDays.has(day.id)) {
+        playerAssignment = { kind: "bye", teamName: null };
+      } else if (
+        params.format === "team" &&
+        ctx?.teamId &&
+        teamByeTeamIdsByDay.get(day.id)?.has(ctx.teamId)
+      ) {
+        playerAssignment = { kind: "bye", teamName: ctx.teamName };
+      }
+    }
+
     return {
       id: day.id,
       seasonId: day.seasonId,
@@ -301,9 +506,11 @@ export async function getPlayerPortalUpcomingLeagueDays(
         formattedTime: `${formatCourtTimeShort(day.date, slot.startTime, params.timezone)} ${tzAbbr}`,
       })),
       status: day.status,
+      lineupStatus: day.lineupStatus,
       notes: day.notes,
       availability: av?.response ?? null,
       respondedAt: av?.respondedAt ?? null,
+      playerAssignment,
     };
   });
 
@@ -317,6 +524,7 @@ export async function submitPlayerAvailability(
   db: Db,
   clock: Clock,
   input: { token: string; leagueDayId: string; response: AvailabilityResponse },
+  options?: { notifications?: NotificationTransport; baseURL?: string },
 ): Promise<PlayerAvailabilityUpdateResult> {
   const tokenHash = hashMagicToken(input.token);
   const [foundPlayer] = db
@@ -372,31 +580,55 @@ export async function submitPlayerAvailability(
     throw new AppError("FORBIDDEN", "You are not enrolled in this Season's roster.");
   }
 
-  const [saved] = db
-    .insert(availability)
-    .values({
-      id: randomUUID(),
-      leagueDayId: dayRow.id,
-      seasonId: dayRow.seasonId,
-      leagueId: leagueRow.id,
-      playerId: foundPlayer.id,
-      response: input.response,
-      respondedAt: now,
-      updatedAt: now,
-    })
-    .onConflictDoUpdate({
-      target: [availability.leagueDayId, availability.playerId],
-      set: {
+  const { saved, droppedSlots } = db.transaction((tx) => {
+    const [upserted] = tx
+      .insert(availability)
+      .values({
+        id: randomUUID(),
+        leagueDayId: dayRow.id,
+        seasonId: dayRow.seasonId,
+        leagueId: leagueRow.id,
+        playerId: foundPlayer.id,
         response: input.response,
         respondedAt: now,
         updatedAt: now,
-      },
-    })
-    .returning()
-    .all();
+      })
+      .onConflictDoUpdate({
+        target: [availability.leagueDayId, availability.playerId],
+        set: {
+          response: input.response,
+          respondedAt: now,
+          updatedAt: now,
+        },
+      })
+      .returning()
+      .all();
 
-  if (!saved) {
-    throw new AppError("INTERNAL", "Failed to save Availability response.");
+    if (!upserted) {
+      throw new AppError("INTERNAL", "Failed to save Availability response.");
+    }
+
+    const flippedSlots =
+      input.response === "no"
+        ? processPublishedDropoutTx(tx, {
+            leagueRow,
+            dayRow,
+            playerId: foundPlayer.id,
+            now,
+          })
+        : [];
+
+    return { saved: upserted, droppedSlots: flippedSlots };
+  });
+
+  if (droppedSlots.length > 0 && options?.notifications) {
+    await dispatchDropoutAlerts(db, clock, options.notifications, {
+      leagueRow,
+      dayRow,
+      droppedPlayer: foundPlayer,
+      droppedSlots,
+      baseURL: options.baseURL ?? "http://localhost:3000",
+    });
   }
 
   return {
@@ -404,6 +636,8 @@ export async function submitPlayerAvailability(
     playerId: saved.playerId,
     response: saved.response,
     respondedAt: saved.respondedAt,
+    needsSubTriggered: droppedSlots.length > 0,
+    droppedOutSlotCount: droppedSlots.length,
   };
 }
 
@@ -705,6 +939,9 @@ export async function getLeagueDayAvailability(
 
   const latestDeliveryByPlayerChannel = new Map<string, typeof notificationDelivery.$inferSelect>();
   for (const row of deliveryRows) {
+    if (!row.playerId) {
+      continue;
+    }
     const key = `${row.playerId}:${row.channel}`;
     if (!latestDeliveryByPlayerChannel.has(key)) {
       latestDeliveryByPlayerChannel.set(key, row);

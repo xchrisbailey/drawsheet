@@ -44,6 +44,7 @@ import {
 } from "./number-input.tsx";
 import { PasswordInput } from "./password-input.tsx";
 import { AppPreferences } from "./preferences.tsx";
+import { Radio, RadioGroup, RadioIndicator } from "./radio.tsx";
 import {
   SegmentedControl,
   SegmentedControlIndicator,
@@ -589,5 +590,55 @@ describe("UI wrappers (@ui-sdk/react + @ui-sdk/core/testing)", () => {
     expect(yesBtn.getAttribute("aria-pressed")).toBe("true");
     expect(maybeBtn.getAttribute("aria-pressed")).toBe("false");
     expect(noBtn.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("RadioGroup and Radio support single-tab-stop arrow navigation, ARIA checked state, and controlled updates", async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+
+    render(
+      <RadioGroup
+        aria-label="Notification scope"
+        defaultValue="affected_matches"
+        onValueChange={onValueChange}
+      >
+        <label>
+          <Radio value="affected_matches">
+            <RadioIndicator />
+          </Radio>
+          Affected Match(es) only
+        </label>
+        <label>
+          <Radio value="team">
+            <RadioIndicator />
+          </Radio>
+          Whole Team
+        </label>
+        <label>
+          <Radio value="league">
+            <RadioIndicator />
+          </Radio>
+          Whole League
+        </label>
+      </RadioGroup>,
+    );
+
+    const affected = screen.getByRole("radio", { name: "Affected Match(es) only" });
+    const teamRadio = screen.getByRole("radio", { name: "Whole Team" });
+    const leagueRadio = screen.getByRole("radio", { name: "Whole League" });
+
+    expect(affected.getAttribute("aria-checked")).toBe("true");
+    expect(teamRadio.getAttribute("aria-checked")).toBe("false");
+
+    affected.focus();
+    await user.keyboard("{ArrowDown}");
+    expect(document.activeElement).toBe(teamRadio);
+    expect(teamRadio.getAttribute("aria-checked")).toBe("true");
+    expect(onValueChange).toHaveBeenLastCalledWith("team", expect.anything());
+
+    await user.keyboard("{ArrowDown}");
+    expect(document.activeElement).toBe(leagueRadio);
+    expect(leagueRadio.getAttribute("aria-checked")).toBe("true");
+    expect(onValueChange).toHaveBeenLastCalledWith("league", expect.anything());
   });
 });

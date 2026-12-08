@@ -421,6 +421,17 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
                                 Custom override
                               </span>
                             ) : null}
+                            <span
+                              className={
+                                day.lineupStatus === "published"
+                                  ? "rounded-full bg-success-subtle px-2.5 py-0.5 text-caption font-medium text-success-text"
+                                  : "rounded-full bg-bg-subtle px-2.5 py-0.5 text-caption font-medium text-text-muted"
+                              }
+                            >
+                              {day.lineupStatus === "published"
+                                ? "Lineup Published"
+                                : "Lineup Draft"}
+                            </span>
                           </div>
                           <div className="flex flex-wrap items-center gap-2 text-callout text-text-muted">
                             <span className="inline-flex items-center gap-1.5">
@@ -449,7 +460,7 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
                             size="sm"
                           >
                             <UsersIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                            Availability &amp; Sends
+                            Lineup &amp; Availability
                           </Button>
                           <Button
                             variant="secondary"

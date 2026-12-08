@@ -25,7 +25,10 @@ function resolveRequestOrigin(): string {
 export const submitPlayerAvailabilityFn = createServerFn({ method: "POST" })
   .validator(zodValidator(submitAvailabilitySchema))
   .handler(async ({ data }) => {
-    return submitPlayerAvailability(getDatabase().db, systemClock, data);
+    return submitPlayerAvailability(getDatabase().db, systemClock, data, {
+      notifications: getNotificationTransport(),
+      baseURL: resolveRequestOrigin(),
+    });
   });
 
 export const getLeagueDayAvailabilityFn = createServerFn({ method: "GET" })

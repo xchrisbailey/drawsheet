@@ -18,6 +18,10 @@ import { ThemeSwitcher } from "#/components/ui/theme-switcher.tsx";
 import { Toggle, ToggleGroup, ToggleIcon } from "#/components/ui/toggle.tsx";
 import { submitPlayerAvailabilityFn } from "#/features/availability/availability.functions.ts";
 import type { PlayerPortalLeagueDay } from "#/features/availability/availability.server.ts";
+import {
+  PlayerAssignmentCard,
+  PublishedLineupDetails,
+} from "#/features/lineups/components/published-lineup-display.tsx";
 import { getPlayerPortalFn } from "#/features/players/players.functions.ts";
 import type { PlayerPortalView, PublicRosterPlayer } from "#/features/players/players.server.ts";
 import { toAppError } from "#/server/errors.ts";
@@ -106,7 +110,7 @@ function PlayerMagicLinkView({ token, portal }: { token: string; portal: PlayerP
     setSavingDayId(day.id);
 
     try {
-      await submitPlayerAvailabilityFn({
+      const result = await submitPlayerAvailabilityFn({
         data: {
           token,
           leagueDayId: day.id,
@@ -116,7 +120,9 @@ function PlayerMagicLinkView({ token, portal }: { token: string; portal: PlayerP
       const label = chosen === "yes" ? "Yes" : chosen === "maybe" ? "Maybe (Unconfirmed)" : "No";
       setFeedback({
         kind: "success",
-        message: `Saved ${label} for ${day.formattedDate}.`,
+        message: result.needsSubTriggered
+          ? `Saved No for ${day.formattedDate}. Your published Lineup slot has been marked Needs Sub and the League Organizers have been alerted.`
+          : `Saved ${label} for ${day.formattedDate}.`,
       });
       await router.invalidate();
     } catch (error) {
@@ -262,6 +268,14 @@ function PlayerMagicLinkView({ token, portal }: { token: string; portal: PlayerP
                         ))}
                       </div>
                     </div>
+
+                    {nextLeagueDay.lineupStatus === "published" &&
+                    nextLeagueDay.playerAssignment ? (
+                      <PlayerAssignmentCard
+                        assignment={nextLeagueDay.playerAssignment}
+                        venue={nextLeagueDay.venue}
+                      />
+                    ) : null}
 
                     <div className="flex flex-col gap-2">
                       <span className="text-caption font-medium text-text-muted">
@@ -496,6 +510,13 @@ function PlayerMagicLinkView({ token, portal }: { token: string; portal: PlayerP
                                       </span>
                                     ))}
                                   </div>
+                                ) : null}
+
+                                {day.lineupStatus === "published" && day.publishedLineup ? (
+                                  <PublishedLineupDetails
+                                    format={league.format}
+                                    publishedLineup={day.publishedLineup}
+                                  />
                                 ) : null}
                               </li>
                             );

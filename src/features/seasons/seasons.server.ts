@@ -10,13 +10,19 @@ import type {
   LeagueDayStatus,
   LeagueDiscipline,
   LeagueFormat,
+  LineupStatus,
+  MatchSide,
+  MatchSlotStatus,
   PlayerNotificationChannel,
 } from "#/server/schema.ts";
 import {
   availability,
   league,
   leagueDay,
+  match,
+  matchSlot,
   player,
+  poolBye,
   season,
   seasonPoolMember,
   seasonSubMember,
@@ -74,6 +80,7 @@ export type SeasonLeagueDay = {
   venue: string;
   courtSlots: Array<CourtSlot>;
   status: LeagueDayStatus;
+  lineupStatus: LineupStatus;
   notes: string | null;
   isVenueOverridden: boolean;
   isCourtSlotsOverridden: boolean;
@@ -181,6 +188,47 @@ export type PublicSeasonPlayer = {
   skillLabel: string | null;
 };
 
+export type PublicLineupSlot = {
+  side: MatchSide;
+  position: number;
+  status: MatchSlotStatus;
+  isSub: boolean;
+  player: PublicSeasonPlayer | null;
+};
+
+export type PublicTeamMatchLine = {
+  matchId: string;
+  lineNumber: number;
+  label: string;
+  court: string | null;
+  startTime: string | null;
+  formattedTime: string | null;
+  sideASlots: Array<PublicLineupSlot>;
+  sideBSlots: Array<PublicLineupSlot>;
+};
+
+export type PublicPoolMatch = {
+  matchId: string;
+  sortOrder: number;
+  court: string;
+  startTime: string;
+  formattedTime: string;
+  sideASlots: Array<PublicLineupSlot>;
+  sideBSlots: Array<PublicLineupSlot>;
+};
+
+export type PublicPublishedLineup = {
+  publishedAt: Date | null;
+  teamMatchLines: Array<{
+    teamMatchId: string;
+    teamA: TeamRef;
+    teamB: TeamRef;
+    lines: Array<PublicTeamMatchLine>;
+  }>;
+  poolMatches: Array<PublicPoolMatch>;
+  poolByes: Array<PublicSeasonPlayer>;
+};
+
 export type PublicTeamMatch = {
   id: string;
   teamA: TeamRef;
@@ -205,9 +253,11 @@ export type PublicSeasonLeagueDay = {
     formattedTime: string;
   }>;
   status: LeagueDayStatus;
+  lineupStatus: LineupStatus;
   notes: string | null;
   teamMatches: Array<PublicTeamMatch>;
   teamByes: Array<PublicTeamBye>;
+  publishedLineup: PublicPublishedLineup | null;
 };
 
 export type PublicSeasonView =
@@ -298,6 +348,7 @@ function toSeasonLeagueDay(
     venue: row.venue,
     courtSlots: row.courtSlots,
     status: row.status,
+    lineupStatus: row.lineupStatus,
     notes: row.notes,
     isVenueOverridden: row.venue !== leagueDefaults.defaultVenue,
     isCourtSlotsOverridden: !areCourtSlotsEqual(row.courtSlots, leagueDefaults.defaultCourtSlots),
@@ -2330,12 +2381,34 @@ export async function setLeagueDayBye(
   return getSeasonDetail(db, organizerId, leagueId, seasonId, baseURL);
 }
 
+function buildPublicSideSlots(
+  matchId: string,
+  side: MatchSide,
+  slotsPerSide: number,
+  slotByKey: ReadonlyMap<string, typeof matchSlot.$inferSelect>,
+  playerMap: ReadonlyMap<string, PublicSeasonPlayer>,
+): Array<PublicLineupSlot> {
+  const result: Array<PublicLineupSlot> = [];
+  for (let pos = 1; pos <= slotsPerSide; pos += 1) {
+    const existing = slotByKey.get(`${matchId}:${side}:${pos}`);
+    result.push({
+      side,
+      position: pos,
+      status: existing?.status ?? "empty",
+      isSub: existing?.isSub ?? false,
+      player: existing?.playerId ? (playerMap.get(existing.playerId) ?? null) : null,
+    });
+  }
+  return result;
+}
+
 export function loadPublicSeasonLeagueDays(
   db: Db,
   seasonId: string,
   timezone: string,
   format: LeagueFormat,
   teamNameMap?: ReadonlyMap<string, string>,
+  discipline: LeagueDiscipline = "doubles",
 ): Array<PublicSeasonLeagueDay> {
   const dayRows = db
     .select()
@@ -2403,22 +2476,168 @@ export function loadPublicSeasonLeagueDays(
     }
   }
 
-  return dayRows.map((d) => ({
-    id: d.id,
-    date: d.date,
-    formattedDate: formatLeagueDayDate(d.date, timezone),
-    timezoneAbbr: getTimezoneShortName(d.date, timezone),
-    venue: d.venue,
-    courtSlots: d.courtSlots.map((slot) => ({
-      court: slot.court,
-      startTime: slot.startTime,
-      formattedTime: formatCourtTimeShort(d.date, slot.startTime, timezone),
-    })),
-    status: d.status,
-    notes: d.notes,
-    teamMatches: matchesByDay.get(d.id) ?? [],
-    teamByes: byesByDay.get(d.id) ?? [],
-  }));
+  const publishedDayIds = dayRows.filter((d) => d.lineupStatus === "published").map((d) => d.id);
+
+  const publishedMatchRows =
+    publishedDayIds.length > 0
+      ? db
+          .select()
+          .from(match)
+          .where(inArray(match.leagueDayId, publishedDayIds))
+          .orderBy(asc(match.sortOrder), asc(match.lineNumber), asc(match.createdAt))
+          .all()
+      : [];
+  const publishedSlotRows =
+    publishedDayIds.length > 0
+      ? db
+          .select()
+          .from(matchSlot)
+          .where(inArray(matchSlot.leagueDayId, publishedDayIds))
+          .orderBy(asc(matchSlot.side), asc(matchSlot.position))
+          .all()
+      : [];
+  const publishedPoolByeRows =
+    publishedDayIds.length > 0 && format === "pool"
+      ? db.select().from(poolBye).where(inArray(poolBye.leagueDayId, publishedDayIds)).all()
+      : [];
+
+  const referencedPlayerIds = new Set<string>();
+  for (const s of publishedSlotRows) {
+    if (s.playerId) {
+      referencedPlayerIds.add(s.playerId);
+    }
+  }
+  for (const b of publishedPoolByeRows) {
+    referencedPlayerIds.add(b.playerId);
+  }
+
+  const publicPlayerMap = new Map<string, PublicSeasonPlayer>();
+  if (referencedPlayerIds.size > 0) {
+    const pRows = db
+      .select({
+        id: player.id,
+        name: player.name,
+        skillLabel: player.skillLabel,
+      })
+      .from(player)
+      .where(inArray(player.id, Array.from(referencedPlayerIds)))
+      .all();
+    for (const p of pRows) {
+      publicPlayerMap.set(p.id, p);
+    }
+  }
+
+  const slotByKey = new Map(
+    publishedSlotRows.map((s) => [`${s.matchId}:${s.side}:${s.position}`, s]),
+  );
+  const matchesByPublishedDay = new Map<string, Array<typeof match.$inferSelect>>();
+  for (const m of publishedMatchRows) {
+    const list = matchesByPublishedDay.get(m.leagueDayId) ?? [];
+    list.push(m);
+    matchesByPublishedDay.set(m.leagueDayId, list);
+  }
+  const poolByesByPublishedDay = new Map<string, Array<PublicSeasonPlayer>>();
+  for (const b of publishedPoolByeRows) {
+    const p = publicPlayerMap.get(b.playerId);
+    if (!p) {
+      continue;
+    }
+    const list = poolByesByPublishedDay.get(b.leagueDayId) ?? [];
+    list.push(p);
+    poolByesByPublishedDay.set(b.leagueDayId, list);
+  }
+  for (const list of poolByesByPublishedDay.values()) {
+    list.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  const slotsPerSide = discipline === "singles" ? 1 : 2;
+  const linePrefix = discipline === "singles" ? "Singles" : "Doubles";
+
+  return dayRows.map((d) => {
+    const tzAbbr = getTimezoneShortName(d.date, timezone);
+    const dayTeamMatches = matchesByDay.get(d.id) ?? [];
+
+    let publishedLineup: PublicPublishedLineup | null = null;
+    if (d.lineupStatus === "published") {
+      const dayLineMatches = matchesByPublishedDay.get(d.id) ?? [];
+      if (format === "team") {
+        const byTeamMatch = new Map<string, Array<PublicTeamMatchLine>>();
+        for (const m of dayLineMatches) {
+          if (!m.teamMatchId || m.lineNumber === null) {
+            continue;
+          }
+          const formattedTime = m.startTime
+            ? `${formatCourtTimeShort(d.date, m.startTime, timezone)} ${tzAbbr}`
+            : null;
+          const list = byTeamMatch.get(m.teamMatchId) ?? [];
+          list.push({
+            matchId: m.id,
+            lineNumber: m.lineNumber,
+            label: `${linePrefix} ${m.lineNumber}`,
+            court: m.court,
+            startTime: m.startTime,
+            formattedTime,
+            sideASlots: buildPublicSideSlots(m.id, "a", slotsPerSide, slotByKey, publicPlayerMap),
+            sideBSlots: buildPublicSideSlots(m.id, "b", slotsPerSide, slotByKey, publicPlayerMap),
+          });
+          byTeamMatch.set(m.teamMatchId, list);
+        }
+
+        publishedLineup = {
+          publishedAt: d.lineupPublishedAt,
+          teamMatchLines: dayTeamMatches.map((tm) => ({
+            teamMatchId: tm.id,
+            teamA: tm.teamA,
+            teamB: tm.teamB,
+            lines: (byTeamMatch.get(tm.id) ?? []).sort((a, b) => a.lineNumber - b.lineNumber),
+          })),
+          poolMatches: [],
+          poolByes: [],
+        };
+      } else {
+        const poolMatches: Array<PublicPoolMatch> = dayLineMatches
+          .filter((m) => m.teamMatchId === null)
+          .map((m) => {
+            const startTime = m.startTime ?? d.courtSlots[0]?.startTime ?? "18:00";
+            return {
+              matchId: m.id,
+              sortOrder: m.sortOrder,
+              court: m.court ?? "Court",
+              startTime,
+              formattedTime: `${formatCourtTimeShort(d.date, startTime, timezone)} ${tzAbbr}`,
+              sideASlots: buildPublicSideSlots(m.id, "a", slotsPerSide, slotByKey, publicPlayerMap),
+              sideBSlots: buildPublicSideSlots(m.id, "b", slotsPerSide, slotByKey, publicPlayerMap),
+            };
+          });
+
+        publishedLineup = {
+          publishedAt: d.lineupPublishedAt,
+          teamMatchLines: [],
+          poolMatches,
+          poolByes: poolByesByPublishedDay.get(d.id) ?? [],
+        };
+      }
+    }
+
+    return {
+      id: d.id,
+      date: d.date,
+      formattedDate: formatLeagueDayDate(d.date, timezone),
+      timezoneAbbr: tzAbbr,
+      venue: d.venue,
+      courtSlots: d.courtSlots.map((slot) => ({
+        court: slot.court,
+        startTime: slot.startTime,
+        formattedTime: formatCourtTimeShort(d.date, slot.startTime, timezone),
+      })),
+      status: d.status,
+      lineupStatus: d.lineupStatus,
+      notes: d.notes,
+      teamMatches: dayTeamMatches,
+      teamByes: byesByDay.get(d.id) ?? [],
+      publishedLineup,
+    };
+  });
 }
 
 export async function getPublicSeasonByToken(db: Db, token: string): Promise<PublicSeasonView> {
@@ -2535,6 +2754,7 @@ export async function getPublicSeasonByToken(db: Db, token: string): Promise<Pub
     leagueRow.timezone,
     leagueRow.format,
     teamNameMap,
+    leagueRow.discipline,
   );
 
   return {

@@ -1,0 +1,31 @@
+@import "@ui-sdk/core/layer.css";
+@import "tailwindcss";
+@import "bedrock/design.css";
+@import "bedrock/design.tailwind.css";
+
+@layer base {
+  :root {
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  }
+
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html,
+  body {
+    background-color: var(--bedrock-bg);
+    color: var(--bedrock-text);
+    font-family: var(--bedrock-font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  @media (pointer: coarse) {
+    input,
+    textarea,
+    select {
+      font-size: 16px;
+    }
+  }
+}

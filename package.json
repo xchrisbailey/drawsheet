@@ -1,0 +1,59 @@
+{
+  "name": "drawsheet",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Mobile-first web application for recurring singles and doubles tennis leagues.",
+  "type": "module",
+  "imports": {
+    "#/*": "./src/*"
+  },
+  "scripts": {
+    "dev": "vp dev --port 3000",
+    "build": "vp build",
+    "start": "node .output/server/index.mjs",
+    "test": "vp test",
+    "check": "vp check",
+    "db:generate": "drizzle-kit generate",
+    "ready": "vp check && vp test && vp build"
+  },
+  "dependencies": {
+    "@better-auth/drizzle-adapter": "^1.7.29",
+    "@tanstack/react-form": "^1.33.6",
+    "@tanstack/react-query": "^5.108.6",
+    "@tanstack/react-router": "^1.171.0",
+    "@tanstack/react-router-ssr-query": "^1.167.3",
+    "@tanstack/react-start": "^1.170.1",
+    "@ui-sdk/core": "0.1.0-beta.24",
+    "@ui-sdk/react": "0.1.0-beta.24",
+    "bedrock": "github:xchrisbailey/bedrock",
+    "better-auth": "^1.7.29",
+    "better-sqlite3": "^13.2.0",
+    "drizzle-orm": "1.0.0-rc.5",
+    "lucide-react": "^1.88.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/oxlint-config": "^0.2.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.14",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "drizzle-kit": "1.0.0-rc.5",
+    "jsdom": "^31.0.1",
+    "nitro": "3.0.261103-rc",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "npm:@voidzero-dev/vite-plus-core@1.5.0",
+    "vite-plus": "1.5.0"
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  }
+}

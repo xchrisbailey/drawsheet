@@ -1,0 +1,137 @@
+import { randomUUID } from "node:crypto";
+import type { Clock } from "./clock.ts";
+import { systemClock } from "./clock.ts";
+
+export type NotificationChannel = "email" | "sms";
+
+export type NotificationType =
+  | "password_reset"
+  | "availability_ask"
+  | "availability_reminder"
+  | "lineup_published"
+  | "lineup_changed"
+  | "dropout_alert"
+  | "sub_invite"
+  | "league_day_cancelled"
+  | "league_day_rescheduled";
+
+export type NotificationLink = {
+  label: string;
+  url: string;
+};
+
+export type NotificationMessage = {
+  to: string;
+  channel: NotificationChannel;
+  type: NotificationType;
+  subject?: string;
+  body: string;
+  links?: Array<NotificationLink>;
+  metadata?: Record<string, string>;
+};
+
+export type NotificationDeliveryStatus = "sent" | "failed" | "opted_out";
+
+export type NotificationDeliveryResult = {
+  status: NotificationDeliveryStatus;
+  providerMessageId?: string;
+  error?: string;
+};
+
+export interface NotificationTransport {
+  send(message: NotificationMessage): Promise<NotificationDeliveryResult>;
+}
+
+export type RecordedNotification = NotificationMessage & {
+  id: string;
+  status: NotificationDeliveryStatus;
+  sentAt: Date;
+  error?: string;
+};
+
+export interface MemoryNotificationTransport extends NotificationTransport {
+  readonly messages: Array<RecordedNotification>;
+  failFor(recipientOrPredicate: string | ((message: NotificationMessage) => boolean)): void;
+  optOut(recipient: string): void;
+  clear(): void;
+}
+
+export function createMemoryNotificationTransport(
+  clock: Clock = systemClock,
+): MemoryNotificationTransport {
+  const messages: Array<RecordedNotification> = [];
+  const optedOutRecipients = new Set<string>();
+  const failurePredicates: Array<(message: NotificationMessage) => boolean> = [];
+
+  return {
+    get messages() {
+      return messages;
+    },
+    failFor(recipientOrPredicate) {
+      if (typeof recipientOrPredicate === "string") {
+        const target = recipientOrPredicate.toLowerCase();
+        failurePredicates.push((m) => m.to.toLowerCase() === target);
+      } else {
+        failurePredicates.push(recipientOrPredicate);
+      }
+    },
+    optOut(recipient) {
+      optedOutRecipients.add(recipient.toLowerCase());
+    },
+    clear() {
+      messages.length = 0;
+      optedOutRecipients.clear();
+      failurePredicates.length = 0;
+    },
+    async send(message) {
+      const id = randomUUID();
+      const sentAt = clock.now();
+
+      if (optedOutRecipients.has(message.to.toLowerCase())) {
+        const record: RecordedNotification = {
+          ...message,
+          id,
+          status: "opted_out",
+          sentAt,
+          error: "Recipient opted out (STOP)",
+        };
+        messages.push(record);
+        return { status: "opted_out", error: record.error };
+      }
+
+      if (failurePredicates.some((predicate) => predicate(message))) {
+        const record: RecordedNotification = {
+          ...message,
+          id,
+          status: "failed",
+          sentAt,
+          error: "Simulated delivery failure",
+        };
+        messages.push(record);
+        return { status: "failed", error: record.error };
+      }
+
+      const record: RecordedNotification = {
+        ...message,
+        id,
+        status: "sent",
+        sentAt,
+      };
+      messages.push(record);
+      return { status: "sent", providerMessageId: id };
+    },
+  };
+}
+
+const KEY = Symbol.for("drawsheet.notifications");
+const store = globalThis as Record<symbol, MemoryNotificationTransport | undefined>;
+
+/** Shared app notification transport (dev/local in-memory sink until vendor adapters are wired). */
+export function getNotificationTransport(): MemoryNotificationTransport {
+  let transport = store[KEY];
+  if (!transport) {
+    transport = createMemoryNotificationTransport();
+    store[KEY] = transport;
+  }
+  return transport;
+}

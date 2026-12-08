@@ -15,7 +15,12 @@ import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as SignUpRouteImport } from './routes/sign-up'
 import { Route as OrganizerIndexRouteImport } from './routes/_organizer/index'
+import { Route as OrganizerLeaguesLeagueIdRouteImport } from './routes/_organizer/leagues/$leagueId'
+import { Route as OrganizerLeaguesNewRouteImport } from './routes/_organizer/leagues/new'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as InvitesOrganizerTokenRouteImport } from './routes/invites/organizer.$token'
+import { Route as OrganizerLeaguesLeagueIdIndexRouteImport } from './routes/_organizer/leagues/$leagueId/index'
+import { Route as OrganizerLeaguesLeagueIdSettingsRouteImport } from './routes/_organizer/leagues/$leagueId/settings'
 
 const OrganizerRoute = OrganizerRouteImport.update({
   id: '/_organizer',
@@ -46,11 +51,39 @@ const OrganizerIndexRoute = OrganizerIndexRouteImport.update({
   path: '/',
   getParentRoute: () => OrganizerRoute,
 } as any)
+const OrganizerLeaguesLeagueIdRoute =
+  OrganizerLeaguesLeagueIdRouteImport.update({
+    id: '/leagues/$leagueId',
+    path: '/leagues/$leagueId',
+    getParentRoute: () => OrganizerRoute,
+  } as any)
+const OrganizerLeaguesNewRoute = OrganizerLeaguesNewRouteImport.update({
+  id: '/leagues/new',
+  path: '/leagues/new',
+  getParentRoute: () => OrganizerRoute,
+} as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const InvitesOrganizerTokenRoute = InvitesOrganizerTokenRouteImport.update({
+  id: '/invites/organizer/$token',
+  path: '/invites/organizer/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OrganizerLeaguesLeagueIdIndexRoute =
+  OrganizerLeaguesLeagueIdIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => OrganizerLeaguesLeagueIdRoute,
+  } as any)
+const OrganizerLeaguesLeagueIdSettingsRoute =
+  OrganizerLeaguesLeagueIdSettingsRouteImport.update({
+    id: '/settings',
+    path: '/settings',
+    getParentRoute: () => OrganizerLeaguesLeagueIdRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof OrganizerIndexRoute
@@ -58,7 +91,12 @@ export interface FileRoutesByFullPath {
   '/reset-password': typeof ResetPasswordRoute
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
+  '/leagues/$leagueId': typeof OrganizerLeaguesLeagueIdRouteWithChildren
+  '/leagues/new': typeof OrganizerLeaguesNewRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/invites/organizer/$token': typeof InvitesOrganizerTokenRoute
+  '/leagues/$leagueId/settings': typeof OrganizerLeaguesLeagueIdSettingsRoute
+  '/leagues/$leagueId/': typeof OrganizerLeaguesLeagueIdIndexRoute
 }
 export interface FileRoutesByTo {
   '/forgot-password': typeof ForgotPasswordRoute
@@ -66,7 +104,11 @@ export interface FileRoutesByTo {
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
   '/': typeof OrganizerIndexRoute
+  '/leagues/new': typeof OrganizerLeaguesNewRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/invites/organizer/$token': typeof InvitesOrganizerTokenRoute
+  '/leagues/$leagueId/settings': typeof OrganizerLeaguesLeagueIdSettingsRoute
+  '/leagues/$leagueId': typeof OrganizerLeaguesLeagueIdIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -76,7 +118,12 @@ export interface FileRoutesById {
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
   '/_organizer/': typeof OrganizerIndexRoute
+  '/_organizer/leagues/$leagueId': typeof OrganizerLeaguesLeagueIdRouteWithChildren
+  '/_organizer/leagues/new': typeof OrganizerLeaguesNewRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/invites/organizer/$token': typeof InvitesOrganizerTokenRoute
+  '/_organizer/leagues/$leagueId/settings': typeof OrganizerLeaguesLeagueIdSettingsRoute
+  '/_organizer/leagues/$leagueId/': typeof OrganizerLeaguesLeagueIdIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -86,7 +133,12 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/sign-in'
     | '/sign-up'
+    | '/leagues/$leagueId'
+    | '/leagues/new'
     | '/api/auth/$'
+    | '/invites/organizer/$token'
+    | '/leagues/$leagueId/settings'
+    | '/leagues/$leagueId/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/forgot-password'
@@ -94,7 +146,11 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/sign-up'
     | '/'
+    | '/leagues/new'
     | '/api/auth/$'
+    | '/invites/organizer/$token'
+    | '/leagues/$leagueId/settings'
+    | '/leagues/$leagueId'
   id:
     | '__root__'
     | '/_organizer'
@@ -103,7 +159,12 @@ export interface FileRouteTypes {
     | '/sign-in'
     | '/sign-up'
     | '/_organizer/'
+    | '/_organizer/leagues/$leagueId'
+    | '/_organizer/leagues/new'
     | '/api/auth/$'
+    | '/invites/organizer/$token'
+    | '/_organizer/leagues/$leagueId/settings'
+    | '/_organizer/leagues/$leagueId/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -113,6 +174,7 @@ export interface RootRouteChildren {
   SignInRoute: typeof SignInRoute
   SignUpRoute: typeof SignUpRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  InvitesOrganizerTokenRoute: typeof InvitesOrganizerTokenRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -159,6 +221,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof OrganizerIndexRouteImport
       parentRoute: typeof OrganizerRoute
     }
+    '/_organizer/leagues/$leagueId': {
+      id: '/_organizer/leagues/$leagueId'
+      path: '/leagues/$leagueId'
+      fullPath: '/leagues/$leagueId'
+      preLoaderRoute: typeof OrganizerLeaguesLeagueIdRouteImport
+      parentRoute: typeof OrganizerRoute
+    }
+    '/_organizer/leagues/new': {
+      id: '/_organizer/leagues/new'
+      path: '/leagues/new'
+      fullPath: '/leagues/new'
+      preLoaderRoute: typeof OrganizerLeaguesNewRouteImport
+      parentRoute: typeof OrganizerRoute
+    }
     '/api/auth/$': {
       id: '/api/auth/$'
       path: '/api/auth/$'
@@ -166,15 +242,57 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/invites/organizer/$token': {
+      id: '/invites/organizer/$token'
+      path: '/invites/organizer/$token'
+      fullPath: '/invites/organizer/$token'
+      preLoaderRoute: typeof InvitesOrganizerTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_organizer/leagues/$leagueId/': {
+      id: '/_organizer/leagues/$leagueId/'
+      path: '/'
+      fullPath: '/leagues/$leagueId/'
+      preLoaderRoute: typeof OrganizerLeaguesLeagueIdIndexRouteImport
+      parentRoute: typeof OrganizerLeaguesLeagueIdRoute
+    }
+    '/_organizer/leagues/$leagueId/settings': {
+      id: '/_organizer/leagues/$leagueId/settings'
+      path: '/settings'
+      fullPath: '/leagues/$leagueId/settings'
+      preLoaderRoute: typeof OrganizerLeaguesLeagueIdSettingsRouteImport
+      parentRoute: typeof OrganizerLeaguesLeagueIdRoute
+    }
   }
 }
 
+interface OrganizerLeaguesLeagueIdRouteChildren {
+  OrganizerLeaguesLeagueIdSettingsRoute: typeof OrganizerLeaguesLeagueIdSettingsRoute
+  OrganizerLeaguesLeagueIdIndexRoute: typeof OrganizerLeaguesLeagueIdIndexRoute
+}
+
+const OrganizerLeaguesLeagueIdRouteChildren: OrganizerLeaguesLeagueIdRouteChildren =
+  {
+    OrganizerLeaguesLeagueIdSettingsRoute:
+      OrganizerLeaguesLeagueIdSettingsRoute,
+    OrganizerLeaguesLeagueIdIndexRoute: OrganizerLeaguesLeagueIdIndexRoute,
+  }
+
+const OrganizerLeaguesLeagueIdRouteWithChildren =
+  OrganizerLeaguesLeagueIdRoute._addFileChildren(
+    OrganizerLeaguesLeagueIdRouteChildren,
+  )
+
 interface OrganizerRouteChildren {
   OrganizerIndexRoute: typeof OrganizerIndexRoute
+  OrganizerLeaguesLeagueIdRoute: typeof OrganizerLeaguesLeagueIdRouteWithChildren
+  OrganizerLeaguesNewRoute: typeof OrganizerLeaguesNewRoute
 }
 
 const OrganizerRouteChildren: OrganizerRouteChildren = {
   OrganizerIndexRoute: OrganizerIndexRoute,
+  OrganizerLeaguesLeagueIdRoute: OrganizerLeaguesLeagueIdRouteWithChildren,
+  OrganizerLeaguesNewRoute: OrganizerLeaguesNewRoute,
 }
 
 const OrganizerRouteWithChildren = OrganizerRoute._addFileChildren(
@@ -188,6 +306,7 @@ const rootRouteChildren: RootRouteChildren = {
   SignInRoute: SignInRoute,
   SignUpRoute: SignUpRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
+  InvitesOrganizerTokenRoute: InvitesOrganizerTokenRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

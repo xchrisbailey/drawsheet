@@ -15,6 +15,27 @@ import {
   leagueDayAvailabilitySchema,
   submitAvailabilitySchema,
 } from "#/features/availability/availability.schema.ts";
+import {
+  leagueDayLineupKeySchema,
+  publishLineupSchema,
+  saveDraftLineupSchema,
+  updatePublishedLineupSchema,
+} from "#/features/lineups/lineups.schema.ts";
+import type {
+  LeagueDayLineupDetail,
+  LineupPublishResult,
+  LineupUpdateResult,
+} from "#/features/lineups/lineups.server.ts";
+import {
+  getLeagueDayLineup,
+  publishLeagueDayLineup,
+  saveDraftLineup,
+  updatePublishedLineup,
+} from "#/features/lineups/lineups.server.ts";
+import type {
+  SaveDraftLineupInput,
+  UpdatePublishedLineupInput,
+} from "#/features/lineups/lineups.schema.ts";
 import type { AvailabilityResponse } from "./schema.ts";
 import { resolve } from "node:path";
 import type {
@@ -380,6 +401,29 @@ export type TestVisitor = {
     seasonId: string,
     leagueDayId: string,
   ): Promise<AvailabilityDispatchSummary>;
+  getLeagueDayLineup(
+    leagueId: string,
+    seasonId: string,
+    leagueDayId: string,
+  ): Promise<LeagueDayLineupDetail>;
+  saveDraftLineup(
+    leagueId: string,
+    seasonId: string,
+    leagueDayId: string,
+    input: Omit<SaveDraftLineupInput, "leagueId" | "seasonId" | "leagueDayId">,
+  ): Promise<LeagueDayLineupDetail>;
+  publishLeagueDayLineup(
+    leagueId: string,
+    seasonId: string,
+    leagueDayId: string,
+    options?: { notifyByePlayers?: boolean },
+  ): Promise<LineupPublishResult>;
+  updatePublishedLineup(
+    leagueId: string,
+    seasonId: string,
+    leagueDayId: string,
+    input: Omit<UpdatePublishedLineupInput, "leagueId" | "seasonId" | "leagueDayId">,
+  ): Promise<LineupUpdateResult>;
 };
 
 export type TestHarness = TestVisitor & {
@@ -432,6 +476,10 @@ const validateSwapTeamMatchesBetweenDays = zodValidator(swapTeamMatchesBetweenDa
 const validateSetLeagueDayBye = zodValidator(setLeagueDayByeSchema);
 const validateSubmitAvailability = zodValidator(submitAvailabilitySchema);
 const validateLeagueDayAvailability = zodValidator(leagueDayAvailabilitySchema);
+const validateLeagueDayLineupKey = zodValidator(leagueDayLineupKeySchema);
+const validateSaveDraftLineup = zodValidator(saveDraftLineupSchema);
+const validatePublishLineup = zodValidator(publishLineupSchema);
+const validateUpdatePublishedLineup = zodValidator(updatePublishedLineupSchema);
 
 function createVisitor(
   auth: Auth,
@@ -954,7 +1002,7 @@ function createVisitor(
       response: AvailabilityResponse,
     ) {
       const parsed = validateSubmitAvailability({ token, leagueDayId, response });
-      return submitPlayerAvailability(db, clock, parsed);
+      return submitPlayerAvailability(db, clock, parsed, { notifications, baseURL });
     },
     async getLeagueDayAvailability(leagueId: string, seasonId: string, leagueDayId: string) {
       const organizer = await requireOrganizer(auth, jar.toHeaders());
@@ -992,6 +1040,82 @@ function createVisitor(
         parsed.leagueId,
         parsed.seasonId,
         parsed.leagueDayId,
+        baseURL,
+      );
+    },
+    async getLeagueDayLineup(leagueId: string, seasonId: string, leagueDayId: string) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateLeagueDayLineupKey({ leagueId, seasonId, leagueDayId });
+      return getLeagueDayLineup(
+        db,
+        organizer.id,
+        parsed.leagueId,
+        parsed.seasonId,
+        parsed.leagueDayId,
+      );
+    },
+    async saveDraftLineup(
+      leagueId: string,
+      seasonId: string,
+      leagueDayId: string,
+      input: Omit<SaveDraftLineupInput, "leagueId" | "seasonId" | "leagueDayId">,
+    ) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateSaveDraftLineup({ ...input, leagueId, seasonId, leagueDayId });
+      return saveDraftLineup(
+        db,
+        clock,
+        organizer.id,
+        parsed.leagueId,
+        parsed.seasonId,
+        parsed.leagueDayId,
+        parsed,
+      );
+    },
+    async publishLeagueDayLineup(
+      leagueId: string,
+      seasonId: string,
+      leagueDayId: string,
+      options?: { notifyByePlayers?: boolean },
+    ) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validatePublishLineup({
+        leagueId,
+        seasonId,
+        leagueDayId,
+        notifyByePlayers: options?.notifyByePlayers ?? false,
+      });
+      return publishLeagueDayLineup(
+        db,
+        clock,
+        notifications,
+        organizer.id,
+        parsed.leagueId,
+        parsed.seasonId,
+        parsed.leagueDayId,
+        {
+          notifyByePlayers: parsed.notifyByePlayers,
+          baseURL,
+        },
+      );
+    },
+    async updatePublishedLineup(
+      leagueId: string,
+      seasonId: string,
+      leagueDayId: string,
+      input: Omit<UpdatePublishedLineupInput, "leagueId" | "seasonId" | "leagueDayId">,
+    ) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateUpdatePublishedLineup({ ...input, leagueId, seasonId, leagueDayId });
+      return updatePublishedLineup(
+        db,
+        clock,
+        notifications,
+        organizer.id,
+        parsed.leagueId,
+        parsed.seasonId,
+        parsed.leagueDayId,
+        parsed,
         baseURL,
       );
     },

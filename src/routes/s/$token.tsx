@@ -10,6 +10,7 @@ import {
 import { BrandMark } from "#/components/brand-mark.tsx";
 import { Card } from "#/components/ui/card.tsx";
 import { ThemeSwitcher } from "#/components/ui/theme-switcher.tsx";
+import { PublishedLineupDetails } from "#/features/lineups/components/published-lineup-display.tsx";
 import { getPublicSeasonFn } from "#/features/seasons/seasons.functions.ts";
 import type { PublicSeasonPlayer } from "#/features/seasons/seasons.server.ts";
 
@@ -169,6 +170,13 @@ function PublicSeasonPage() {
                           ))}
                         </div>
                       </div>
+                    ) : null}
+
+                    {day.lineupStatus === "published" && day.publishedLineup ? (
+                      <PublishedLineupDetails
+                        format={league.format}
+                        publishedLineup={day.publishedLineup}
+                      />
                     ) : null}
                   </Card>
                 ))}

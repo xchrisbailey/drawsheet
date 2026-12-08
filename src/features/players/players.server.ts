@@ -961,13 +961,21 @@ export async function getPlayerPortalByToken(
     startDate: s.startDate,
     endDate: s.endDate,
     playerTeam: playerTeamBySeason.get(s.id) ?? null,
-    leagueDays: loadPublicSeasonLeagueDays(db, s.id, foundLeague.timezone, foundLeague.format),
+    leagueDays: loadPublicSeasonLeagueDays(
+      db,
+      s.id,
+      foundLeague.timezone,
+      foundLeague.format,
+      undefined,
+      foundLeague.discipline,
+    ),
   }));
 
   const { nextLeagueDay, futureLeagueDays } = await getPlayerPortalUpcomingLeagueDays(db, clock, {
     playerId: foundPlayer.id,
     leagueId: foundLeague.id,
     format: foundLeague.format,
+    discipline: foundLeague.discipline,
     timezone: foundLeague.timezone,
     isSubList: foundPlayer.isSubList,
   });

@@ -1,0 +1,474 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vite-plus/test";
+import type { LeagueDayPlayerAvailability } from "#/features/availability/availability.server.ts";
+import type { LeagueDayLineupDetail } from "#/features/lineups/lineups.server.ts";
+import { LeagueDayLineupWorkspace } from "./components/league-day-lineup-workspace.tsx";
+import {
+  PlayerAssignmentCard,
+  PublishedLineupDetails,
+} from "./components/published-lineup-display.tsx";
+
+function makePlayer(
+  id: string,
+  name: string,
+  response: "yes" | "maybe" | "no" | null,
+  teamId: string | null = null,
+  teamName: string | null = null,
+): LeagueDayPlayerAvailability {
+  return {
+    playerId: id,
+    name,
+    skillLabel: "4.0",
+    teamId,
+    teamName,
+    preferredChannel: "email",
+    email: `${id}@example.com`,
+    phone: null,
+    smsOptedOut: false,
+    emailOptedOut: false,
+    response,
+    respondedAt: response ? new Date("2026-05-01T14:00:00.000Z") : null,
+    deliveryStatus: "sent",
+    channelDeliveries: [],
+  };
+}
+
+function buildTeamLineupDetail(overrides?: Partial<LeagueDayLineupDetail>): LeagueDayLineupDetail {
+  const players = [
+    makePlayer("p-a1", "Alice Alpha", "yes", "team-a", "Alpha"),
+    makePlayer("p-a2", "Amy Alpha", "maybe", "team-a", "Alpha"),
+    makePlayer("p-b1", "Bob Beta", "yes", "team-b", "Beta"),
+    makePlayer("p-b2", "Ben Beta", null, "team-b", "Beta"),
+    makePlayer("p-a3", "Aria Alpha", "no", "team-a", "Alpha"),
+  ];
+
+  return {
+    league: {
+      id: "league-1",
+      name: "Wednesday Team Doubles",
+      discipline: "doubles",
+      format: "team",
+      timezone: "America/New_York",
+      defaultAskDaysBefore: 5,
+      defaultReminderDaysBefore: 2,
+      defaultVenue: "Oakridge Tennis Center",
+      defaultCourtSlots: [
+        { court: "Court 1", startTime: "18:30" },
+        { court: "Court 2", startTime: "19:45" },
+      ],
+      teamLinesPerMatch: 1,
+    },
+    season: {
+      id: "season-1",
+      name: "Spring 2026",
+      startDate: "2026-05-06",
+      endDate: "2026-05-27",
+    },
+    leagueDay: {
+      id: "day-1",
+      date: "2026-05-06",
+      formattedDate: "Wed, May 6",
+      timezoneAbbr: "EDT",
+      venue: "Oakridge Tennis Center",
+      courtSlots: [
+        { court: "Court 1", startTime: "18:30", formattedTime: "6:30 PM EDT" },
+        { court: "Court 2", startTime: "19:45", formattedTime: "7:45 PM EDT" },
+      ],
+      status: "scheduled",
+      notes: null,
+      askSentAt: null,
+      reminderSentAt: null,
+      autoAskDispatchedAt: null,
+      autoReminderDispatchedAt: null,
+      lineupStatus: "draft",
+      lineupPublishedAt: null,
+      lineupUpdatedAt: null,
+    },
+    availability: {
+      counts: {
+        totalRoster: 5,
+        yes: 2,
+        maybe: 1,
+        no: 1,
+        nonResponder: 1,
+        sent: 5,
+        failed: 0,
+        optedOut: 0,
+      },
+      groups: {
+        yes: [players[0], players[2]],
+        maybe: [players[1]],
+        no: [players[4]],
+        nonResponder: [players[3]],
+      },
+      players,
+    },
+    teamMatches: [
+      {
+        id: "tm-1",
+        teamA: { id: "team-a", name: "Alpha" },
+        teamB: { id: "team-b", name: "Beta" },
+        sortOrder: 0,
+        lines: [
+          {
+            matchId: "m-1",
+            lineNumber: 1,
+            label: "Doubles 1",
+            court: "Court 1",
+            startTime: "18:30",
+            formattedTime: "6:30 PM EDT",
+            sideASlots: [
+              {
+                slotId: "s-1",
+                side: "a",
+                position: 1,
+                status: "assigned",
+                isSub: false,
+                player: { id: "p-a1", name: "Alice Alpha", skillLabel: "4.0" },
+                availability: "yes",
+                droppedOutPlayer: null,
+                droppedOutAt: null,
+              },
+              {
+                slotId: "s-2",
+                side: "a",
+                position: 2,
+                status: "empty",
+                isSub: false,
+                player: null,
+                availability: null,
+                droppedOutPlayer: null,
+                droppedOutAt: null,
+              },
+            ],
+            sideBSlots: [
+              {
+                slotId: "s-3",
+                side: "b",
+                position: 1,
+                status: "assigned",
+                isSub: false,
+                player: { id: "p-b1", name: "Bob Beta", skillLabel: "4.0" },
+                availability: "yes",
+                droppedOutPlayer: null,
+                droppedOutAt: null,
+              },
+              {
+                slotId: "s-4",
+                side: "b",
+                position: 2,
+                status: "empty",
+                isSub: false,
+                player: null,
+                availability: null,
+                droppedOutPlayer: null,
+                droppedOutAt: null,
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    teamByes: [],
+    poolMatches: [],
+    poolByes: [],
+    needsSubSlots: [],
+    ...overrides,
+  };
+}
+
+function buildPoolLineupDetail(overrides?: Partial<LeagueDayLineupDetail>): LeagueDayLineupDetail {
+  const players = [
+    makePlayer("p-1", "Pool One", "yes"),
+    makePlayer("p-2", "Pool Two", "yes"),
+    makePlayer("p-3", "Pool Three", "yes"),
+    makePlayer("p-4", "Pool Four", "yes"),
+    makePlayer("p-5", "Pool Five", "yes"),
+  ];
+
+  return {
+    league: {
+      id: "league-pool",
+      name: "Thursday Pool Singles",
+      discipline: "singles",
+      format: "pool",
+      timezone: "America/New_York",
+      defaultAskDaysBefore: 5,
+      defaultReminderDaysBefore: 2,
+      defaultVenue: "Oakridge Tennis Center",
+      defaultCourtSlots: [{ court: "Court 1", startTime: "18:30" }],
+      teamLinesPerMatch: null,
+    },
+    season: {
+      id: "season-pool",
+      name: "Spring 2026",
+      startDate: "2026-05-07",
+      endDate: "2026-05-28",
+    },
+    leagueDay: {
+      id: "day-pool-1",
+      date: "2026-05-07",
+      formattedDate: "Thu, May 7",
+      timezoneAbbr: "EDT",
+      venue: "Oakridge Tennis Center",
+      courtSlots: [{ court: "Court 1", startTime: "18:30", formattedTime: "6:30 PM EDT" }],
+      status: "scheduled",
+      notes: null,
+      askSentAt: null,
+      reminderSentAt: null,
+      autoAskDispatchedAt: null,
+      autoReminderDispatchedAt: null,
+      lineupStatus: "published",
+      lineupPublishedAt: new Date("2026-05-05T12:00:00.000Z"),
+      lineupUpdatedAt: new Date("2026-05-05T12:00:00.000Z"),
+    },
+    availability: {
+      counts: {
+        totalRoster: 5,
+        yes: 5,
+        maybe: 0,
+        no: 0,
+        nonResponder: 0,
+        sent: 5,
+        failed: 0,
+        optedOut: 0,
+      },
+      groups: {
+        yes: players,
+        maybe: [],
+        no: [],
+        nonResponder: [],
+      },
+      players,
+    },
+    teamMatches: [],
+    teamByes: [],
+    poolMatches: [
+      {
+        matchId: "pm-1",
+        sortOrder: 0,
+        court: "Court 1",
+        startTime: "18:30",
+        formattedTime: "6:30 PM EDT",
+        sideASlots: [
+          {
+            slotId: "ps-1",
+            side: "a",
+            position: 1,
+            status: "assigned",
+            isSub: false,
+            player: { id: "p-1", name: "Pool One", skillLabel: "4.0" },
+            availability: "yes",
+            droppedOutPlayer: null,
+            droppedOutAt: null,
+          },
+        ],
+        sideBSlots: [
+          {
+            slotId: "ps-2",
+            side: "b",
+            position: 1,
+            status: "assigned",
+            isSub: false,
+            player: { id: "p-2", name: "Pool Two", skillLabel: "4.0" },
+            availability: "yes",
+            droppedOutPlayer: null,
+            droppedOutAt: null,
+          },
+        ],
+      },
+    ],
+    poolByes: [{ playerId: "p-5", name: "Pool Five", skillLabel: "4.0", availability: "yes" }],
+    needsSubSlots: [],
+    ...overrides,
+  };
+}
+
+describe("LeagueDayLineupWorkspace & PublishedLineupDisplay UI controls (@ui-sdk/react)", () => {
+  it("renders Availability groups alongside Team Match Lines, lets Organizers assign Players and open Publish Dialog with Bye option, and highlights Needs Sub alerts", async () => {
+    const user = userEvent.setup();
+    const detail = buildTeamLineupDetail({
+      needsSubSlots: [
+        {
+          slotId: "s-2",
+          matchId: "m-1",
+          matchLabel: "Alpha vs Beta · Doubles 1",
+          side: "a",
+          position: 2,
+          droppedOutPlayerId: "p-a3",
+          droppedOutPlayerName: "Aria Alpha",
+          droppedOutAt: new Date("2026-05-05T15:00:00.000Z"),
+        },
+      ],
+    });
+    detail.teamMatches[0].lines[0].sideASlots[1] = {
+      slotId: "s-2",
+      side: "a",
+      position: 2,
+      status: "needs_sub",
+      isSub: false,
+      player: null,
+      availability: null,
+      droppedOutPlayer: { id: "p-a3", name: "Aria Alpha" },
+      droppedOutAt: new Date("2026-05-05T15:00:00.000Z"),
+    };
+
+    render(<LeagueDayLineupWorkspace detail={detail} onRefresh={vi.fn(async () => {})} />);
+
+    // Displays Yes, Maybe, No, Non-responder groups alongside Team Lines.
+    expect(screen.getByRole("heading", { name: /Yes \(2\)/i }).isConnected).toBe(true);
+    expect(screen.getByRole("heading", { name: /Maybe \(Unconfirmed\) \(1\)/i }).isConnected).toBe(
+      true,
+    );
+    expect(screen.getByRole("heading", { name: /Non-responders \(1\)/i }).isConnected).toBe(true);
+    expect(screen.getByRole("heading", { name: /No \(1\)/i }).isConnected).toBe(true);
+    expect(screen.getAllByText("Doubles 1").length).toBeGreaterThanOrEqual(1);
+
+    // Needs Sub alert banner and slot state are surfaced.
+    expect(screen.getByText(/1 slot needs a Sub after dropout/i).isConnected).toBe(true);
+    expect(screen.getByText(/Needs Sub \(Aria Alpha dropped out\)/i).isConnected).toBe(true);
+
+    // Manually assign Maybe player Amy Alpha into Alpha Player 2 slot via Select keyboard navigation.
+    const slotTrigger = screen.getByRole("combobox", { name: "Doubles 1 Alpha Player 2" });
+    await user.click(slotTrigger);
+    await waitFor(() => {
+      expect(screen.getByRole("option", { name: /Amy Alpha \[Maybe\]/i }).isConnected).toBe(true);
+    });
+    await user.click(screen.getByRole("option", { name: /Amy Alpha \[Maybe\]/i }));
+    expect(screen.getByText("Maybe (unconfirmed)").isConnected).toBe(true);
+
+    // Open Publish Dialog and toggle "Also notify Players on a Bye" checkbox via Space/click.
+    await user.click(screen.getByRole("button", { name: "Publish Lineup" }));
+    await waitFor(() => {
+      expect(screen.getByRole("dialog").isConnected).toBe(true);
+    });
+    expect(screen.getByText(/Manual Maybe placement: Amy Alpha/i).isConnected).toBe(true);
+
+    const byeCheckbox = screen.getByRole("checkbox", { name: /Also notify Players on a Bye/i });
+    expect(byeCheckbox.getAttribute("aria-checked")).toBe("false");
+    await user.click(byeCheckbox);
+    expect(byeCheckbox.getAttribute("aria-checked")).toBe("true");
+
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+  });
+
+  it("renders Pool court slots + Bye section and opens post-publish Change Notification scope RadioGroup with keyboard navigation", async () => {
+    const user = userEvent.setup();
+    const detail = buildPoolLineupDetail();
+
+    render(<LeagueDayLineupWorkspace detail={detail} onRefresh={vi.fn(async () => {})} />);
+
+    expect(screen.getAllByText("Court 1").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByRole("heading", { name: /Bye Players \(1\)/i }).isConnected).toBe(true);
+
+    // Edit Side B slot to mark a dirty change so Save & Notify Changes becomes enabled.
+    const sideBTrigger = screen.getByRole("combobox", {
+      name: /Court 1 \(6:30 PM EDT\) Side B Player 1/i,
+    });
+    await user.click(sideBTrigger);
+    await waitFor(() => {
+      expect(screen.getByRole("option", { name: /Pool Three \[Yes\]/i }).isConnected).toBe(true);
+    });
+    await user.click(screen.getByRole("option", { name: /Pool Three \[Yes\]/i }));
+
+    await user.click(screen.getByRole("button", { name: /Save & Notify Changes/i }));
+    await waitFor(() => {
+      expect(screen.getByRole("dialog").isConnected).toBe(true);
+    });
+
+    const affectedRadio = screen.getByRole("radio", { name: /Affected Match\(es\) only/i });
+    const leagueRadio = screen.getByRole("radio", { name: /Whole League/i });
+    expect(affectedRadio.getAttribute("aria-checked")).toBe("true");
+    // "Whole Team(s)" is hidden in Pool format.
+    expect(screen.queryByRole("radio", { name: /Whole Team/i })).toBeNull();
+
+    affectedRadio.focus();
+    await user.keyboard("{ArrowDown}");
+    expect(document.activeElement).toBe(leagueRadio);
+    expect(leagueRadio.getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("renders PlayerAssignmentCard and PublishedLineupDetails with court/time/partner/opponents/Needs Sub and zero contact info", () => {
+    render(
+      <div>
+        <PlayerAssignmentCard
+          venue="Oakridge Tennis Center"
+          assignment={{
+            kind: "match",
+            matchId: "m-1",
+            lineLabel: "Doubles 1",
+            teamMatchLabel: "Alpha vs Beta",
+            court: "Court 1",
+            startTime: "18:30",
+            formattedTime: "6:30 PM EDT",
+            partners: [
+              {
+                status: "needs_sub",
+                isSub: false,
+                id: null,
+                name: null,
+                skillLabel: null,
+              },
+            ],
+            opponents: [
+              {
+                status: "assigned",
+                isSub: false,
+                id: "p-b1",
+                name: "Bob Beta",
+                skillLabel: "4.0",
+              },
+            ],
+          }}
+        />
+        <PublishedLineupDetails
+          format="pool"
+          publishedLineup={{
+            publishedAt: new Date("2026-05-05T12:00:00.000Z"),
+            teamMatchLines: [],
+            poolMatches: [
+              {
+                matchId: "pm-1",
+                sortOrder: 0,
+                court: "Court 2",
+                startTime: "19:45",
+                formattedTime: "7:45 PM EDT",
+                sideASlots: [
+                  {
+                    side: "a",
+                    position: 1,
+                    status: "assigned",
+                    isSub: false,
+                    player: { id: "p-1", name: "Pool One", skillLabel: "4.0" },
+                  },
+                ],
+                sideBSlots: [
+                  {
+                    side: "b",
+                    position: 1,
+                    status: "needs_sub",
+                    isSub: false,
+                    player: null,
+                  },
+                ],
+              },
+            ],
+            poolByes: [{ id: "p-5", name: "Pool Five", skillLabel: "3.5" }],
+          }}
+        />
+      </div>,
+    );
+
+    expect(screen.getByText(/Your Published Lineup · Doubles 1/i).isConnected).toBe(true);
+    expect(screen.getByText(/Court 1 · 6:30 PM EDT/i).isConnected).toBe(true);
+    expect(screen.getByText(/Bob Beta \(4\.0\)/i).isConnected).toBe(true);
+    expect(screen.getByText("Court 2").isConnected).toBe(true);
+    expect(screen.getByText("7:45 PM EDT").isConnected).toBe(true);
+    expect(screen.getAllByText("Needs Sub").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("Pool Five").isConnected).toBe(true);
+  });
+});

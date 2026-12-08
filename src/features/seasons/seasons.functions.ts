@@ -6,8 +6,10 @@ import { getDatabase } from "#/server/db.ts";
 import { baseUrl } from "#/server/env.ts";
 import { zodValidator } from "#/server/errors.ts";
 import { authed } from "#/server/middleware.ts";
+import { getNotificationTransport } from "#/server/notifications.ts";
 import {
   addLeagueDaySchema,
+  cancelLeagueDaySchema,
   createSeasonSchema,
   createTeamMatchSchema,
   createTeamSchema,
@@ -19,6 +21,7 @@ import {
   leagueDayActionSchema,
   removePoolPlayerSchema,
   removeSeasonSubPlayerSchema,
+  rescheduleLeagueDaySchema,
   rolloverSeasonSchema,
   seasonActionSchema,
   seasonShareTokenSchema,
@@ -35,6 +38,7 @@ import {
 import {
   addLeagueDay,
   assignPlayerToTeam,
+  cancelLeagueDay,
   createSeason,
   createTeam,
   createTeamMatch,
@@ -53,6 +57,7 @@ import {
   removePlayerFromTeam,
   removePoolPlayer,
   removeSeasonSubPlayer,
+  rescheduleLeagueDay,
   rolloverFromSeason,
   setLeagueDayBye,
   swapTeamMatchesBetweenDays,
@@ -192,6 +197,42 @@ export const updateLeagueDayFn = createServerFn({ method: "POST" })
       seasonId,
       leagueDayId,
       input,
+    );
+  });
+
+export const cancelLeagueDayFn = createServerFn({ method: "POST" })
+  .middleware([authed])
+  .validator(zodValidator(cancelLeagueDaySchema))
+  .handler(async ({ context, data }) => {
+    const { leagueId, seasonId, leagueDayId, ...input } = data;
+    return cancelLeagueDay(
+      getDatabase().db,
+      systemClock,
+      getNotificationTransport(),
+      context.organizer.id,
+      leagueId,
+      seasonId,
+      leagueDayId,
+      input,
+      resolveRequestOrigin(),
+    );
+  });
+
+export const rescheduleLeagueDayFn = createServerFn({ method: "POST" })
+  .middleware([authed])
+  .validator(zodValidator(rescheduleLeagueDaySchema))
+  .handler(async ({ context, data }) => {
+    const { leagueId, seasonId, leagueDayId, ...input } = data;
+    return rescheduleLeagueDay(
+      getDatabase().db,
+      systemClock,
+      getNotificationTransport(),
+      context.organizer.id,
+      leagueId,
+      seasonId,
+      leagueDayId,
+      input,
+      resolveRequestOrigin(),
     );
   });
 

@@ -2,6 +2,7 @@ import {
   BellIcon,
   CheckCircle2Icon,
   ClockIcon,
+  CloudRainIcon,
   HelpCircleIcon,
   MailIcon,
   MapPinIcon,
@@ -61,6 +62,10 @@ import type {
   PoolMatchLineup,
   TeamMatchLineup,
 } from "#/features/lineups/lineups.server.ts";
+import {
+  formatRainoutResultNotice,
+  RainoutLeagueDayDialog,
+} from "#/features/seasons/components/rainout-league-day-dialog.tsx";
 import { formatCourtTimeShort } from "#/features/seasons/seasons.schema.ts";
 import { toAppError } from "#/server/errors.ts";
 import type { AvailabilityResponse, PlayerNotificationChannel } from "#/server/schema.ts";
@@ -250,6 +255,7 @@ export function LeagueDayLineupWorkspace({
 
   const [changeDialogOpen, setChangeDialogOpen] = useState(false);
   const [notificationScope, setNotificationScope] = useState<NotificationScope>("affected_matches");
+  const [rainoutDialogOpen, setRainoutDialogOpen] = useState(false);
 
   const isCancelled = leagueDay.status === "cancelled";
   const isPublished = leagueDay.lineupStatus === "published";
@@ -750,6 +756,13 @@ export function LeagueDayLineupWorkspace({
                   <span className="rounded-full bg-danger-subtle px-2.5 py-0.5 text-caption font-medium text-danger-text">
                     Cancelled
                   </span>
+                ) : leagueDay.status === "rescheduled" ? (
+                  <span className="rounded-full bg-warning-subtle px-2.5 py-0.5 text-caption font-medium text-warning-text">
+                    Rescheduled
+                    {leagueDay.formattedRescheduledFromDate
+                      ? ` (from ${leagueDay.formattedRescheduledFromDate})`
+                      : ""}
+                  </span>
                 ) : null}
               </div>
 
@@ -854,6 +867,18 @@ export function LeagueDayLineupWorkspace({
                   Save &amp; Notify Changes
                 </Button>
               )}
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={busyAction !== null}
+                onClick={() => {
+                  setErrorMessage(null);
+                  setRainoutDialogOpen(true);
+                }}
+              >
+                <CloudRainIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                {isCancelled ? "Reschedule" : "Rainout / Reschedule"}
+              </Button>
             </div>
           </div>
 
@@ -1485,6 +1510,35 @@ export function LeagueDayLineupWorkspace({
           </div>
         </DialogContent>
       </Dialog>
+
+      <RainoutLeagueDayDialog
+        open={rainoutDialogOpen}
+        onOpenChange={setRainoutDialogOpen}
+        leagueId={league.id}
+        seasonId={season.id}
+        timezone={league.timezone}
+        leagueDefaults={{
+          defaultVenue: league.defaultVenue,
+          defaultCourtSlots: league.defaultCourtSlots,
+        }}
+        day={{
+          id: leagueDay.id,
+          date: leagueDay.date,
+          venue: leagueDay.venue,
+          courtSlots: leagueDay.courtSlots.map((slot) => ({
+            court: slot.court,
+            startTime: slot.startTime,
+          })),
+          status: leagueDay.status,
+          lineupStatus: leagueDay.lineupStatus,
+          notes: leagueDay.notes,
+        }}
+        onCompleted={async (action, result) => {
+          setDraftOverride(null);
+          setStatusNotice(formatRainoutResultNotice(action, result, league.timezone));
+          await onRefresh();
+        }}
+      />
     </div>
   );
 }

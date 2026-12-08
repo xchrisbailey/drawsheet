@@ -534,9 +534,16 @@ export function TeamSchedulePanel({
                       <span className="font-mono tabular-nums text-caption text-text-muted">
                         {day.date}
                       </span>
-                      {day.status !== "scheduled" ? (
-                        <span className="rounded-full bg-warning-subtle px-2.5 py-0.5 text-caption font-medium text-warning-text capitalize">
-                          {day.status}
+                      {day.status === "cancelled" ? (
+                        <span className="rounded-full bg-danger-subtle px-2.5 py-0.5 text-caption font-medium text-danger-text">
+                          Cancelled
+                        </span>
+                      ) : day.status === "rescheduled" ? (
+                        <span className="rounded-full bg-warning-subtle px-2.5 py-0.5 text-caption font-medium text-warning-text">
+                          Rescheduled
+                          {day.rescheduledFromDate
+                            ? ` (from ${formatLeagueDayDate(day.rescheduledFromDate, league.timezone)})`
+                            : ""}
                         </span>
                       ) : null}
                     </div>

@@ -5,6 +5,7 @@ import {
   CalendarIcon,
   CheckIcon,
   ClockIcon,
+  CloudRainIcon,
   CopyIcon,
   ExternalLinkIcon,
   MapPinIcon,
@@ -59,6 +60,7 @@ import {
 import type { SeasonDetail, SeasonLeagueDay } from "#/features/seasons/seasons.server.ts";
 import { toAppError } from "#/server/errors.ts";
 import { LeagueDayDialog } from "./league-day-dialog.tsx";
+import { formatRainoutResultNotice, RainoutLeagueDayDialog } from "./rainout-league-day-dialog.tsx";
 import { SeasonRosterPanel } from "./season-roster-panel.tsx";
 import { TeamSchedulePanel } from "./team-schedule-panel.tsx";
 
@@ -85,6 +87,7 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
 
   const [dayDialogOpen, setDayDialogOpen] = useState(false);
   const [editingDay, setEditingDay] = useState<SeasonLeagueDay | null>(null);
+  const [rainoutDay, setRainoutDay] = useState<SeasonLeagueDay | null>(null);
   const [deletingDay, setDeletingDay] = useState<SeasonLeagueDay | null>(null);
 
   const [generateDialogOpen, setGenerateDialogOpen] = useState(false);
@@ -416,6 +419,18 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
                             <span className="font-mono tabular-nums text-caption text-text-muted">
                               {day.date}
                             </span>
+                            {day.status === "cancelled" ? (
+                              <span className="rounded-full bg-danger-subtle px-2.5 py-0.5 text-caption font-medium text-danger-text">
+                                Cancelled
+                              </span>
+                            ) : day.status === "rescheduled" ? (
+                              <span className="rounded-full bg-warning-subtle px-2.5 py-0.5 text-caption font-medium text-warning-text">
+                                Rescheduled
+                                {day.rescheduledFromDate
+                                  ? ` (from ${formatLeagueDayDate(day.rescheduledFromDate, league.timezone)})`
+                                  : ""}
+                              </span>
+                            ) : null}
                             {hasOverride ? (
                               <span className="rounded-full bg-info-subtle px-2.5 py-0.5 text-caption font-medium text-info-text">
                                 Custom override
@@ -472,6 +487,10 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
                           >
                             <PencilIcon className="h-3.5 w-3.5" aria-hidden="true" />
                             Edit / Override
+                          </Button>
+                          <Button variant="secondary" size="sm" onClick={() => setRainoutDay(day)}>
+                            <CloudRainIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                            {day.status === "cancelled" ? "Reschedule" : "Rainout / Reschedule"}
                           </Button>
                           <Button
                             variant="ghost"
@@ -585,6 +604,27 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
         }}
         editingDay={editingDay}
         onSaved={refreshSeason}
+      />
+
+      <RainoutLeagueDayDialog
+        open={rainoutDay !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setRainoutDay(null);
+          }
+        }}
+        leagueId={league.id}
+        seasonId={season.id}
+        timezone={league.timezone}
+        leagueDefaults={{
+          defaultVenue: league.defaultVenue,
+          defaultCourtSlots: league.defaultCourtSlots,
+        }}
+        day={rainoutDay}
+        onCompleted={async (action, result) => {
+          setStatusNotice(formatRainoutResultNotice(action, result, league.timezone));
+          await refreshSeason();
+        }}
       />
 
       <Dialog open={generateDialogOpen} onOpenChange={setGenerateDialogOpen}>

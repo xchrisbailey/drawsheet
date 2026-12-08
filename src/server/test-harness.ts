@@ -21,12 +21,40 @@ import {
   signOutOrganizer,
   signUpOrganizer,
 } from "#/features/auth/auth.server.ts";
+import type { LeagueInput } from "#/features/leagues/leagues.schema.ts";
+import {
+  inviteTokenSchema,
+  leagueIdSchema,
+  leagueInputSchema,
+  removeOrganizerSchema,
+  revokeInviteSchema,
+  updateLeagueSchema,
+} from "#/features/leagues/leagues.schema.ts";
+import type {
+  InvitePreview,
+  LeagueDetail,
+  LeaguePendingInvite,
+  LeagueSummary,
+} from "#/features/leagues/leagues.server.ts";
+import {
+  acceptCoOrganizerInvite,
+  createCoOrganizerInvite,
+  createLeague,
+  deleteLeague,
+  getLeagueDetail,
+  listOrganizerLeagues,
+  previewCoOrganizerInvite,
+  removeLeagueOrganizer,
+  revokeCoOrganizerInvite,
+  updateLeague,
+} from "#/features/leagues/leagues.server.ts";
 import type { FakeClock } from "./clock.ts";
 import { createFakeClock } from "./clock.ts";
 import type { Auth } from "./create-auth.ts";
 import { createAuth } from "./create-auth.ts";
 import type { Db, Sqlite } from "./db.ts";
 import { createDb, openSqlite } from "./db.ts";
+import { zodValidator } from "./errors.ts";
 import { runMigrations } from "./migrate.ts";
 import type { MemoryNotificationTransport } from "./notifications.ts";
 import { createMemoryNotificationTransport } from "./notifications.ts";
@@ -85,6 +113,23 @@ export type TestVisitor = {
   signOut(): Promise<void>;
   requestPasswordReset(input: ForgotPasswordInput): Promise<void>;
   resetPassword(input: ResetPasswordInput): Promise<void>;
+  listLeagues(): Promise<Array<LeagueSummary>>;
+  getLeague(leagueId: string): Promise<LeagueDetail>;
+  createLeague(input: LeagueInput): Promise<LeagueDetail>;
+  updateLeague(leagueId: string, input: LeagueInput): Promise<LeagueDetail>;
+  deleteLeague(leagueId: string): Promise<void>;
+  createCoOrganizerInvite(leagueId: string): Promise<{
+    invite: LeaguePendingInvite;
+    token: string;
+    invitePath: string;
+    inviteUrl: string;
+  }>;
+  revokeCoOrganizerInvite(leagueId: string, inviteId: string): Promise<void>;
+  previewCoOrganizerInvite(token: string): Promise<InvitePreview>;
+  acceptCoOrganizerInvite(
+    token: string,
+  ): Promise<{ leagueId: string; leagueName: string; alreadyOrganizer: boolean }>;
+  removeLeagueOrganizer(leagueId: string, targetUserId: string): Promise<void>;
 };
 
 export type TestHarness = TestVisitor & {
@@ -97,7 +142,14 @@ export type TestHarness = TestVisitor & {
   close(): void;
 };
 
-function createVisitor(auth: Auth): TestVisitor {
+const validateLeagueInput = zodValidator(leagueInputSchema);
+const validateLeagueId = zodValidator(leagueIdSchema);
+const validateUpdateLeague = zodValidator(updateLeagueSchema);
+const validateInviteToken = zodValidator(inviteTokenSchema);
+const validateRevokeInvite = zodValidator(revokeInviteSchema);
+const validateRemoveOrganizer = zodValidator(removeOrganizerSchema);
+
+function createVisitor(auth: Auth, db: Db, clock: FakeClock, baseURL: string): TestVisitor {
   const jar = new CookieJar();
 
   return {
@@ -127,6 +179,54 @@ function createVisitor(auth: Auth): TestVisitor {
       const parsed = resetPasswordSchema.parse(input);
       await resetOrganizerPassword(auth, parsed);
     },
+    async listLeagues() {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      return listOrganizerLeagues(db, organizer.id);
+    },
+    async getLeague(leagueId: string) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateLeagueId({ leagueId });
+      return getLeagueDetail(db, clock, organizer.id, parsed.leagueId);
+    },
+    async createLeague(input: LeagueInput) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateLeagueInput(input);
+      return createLeague(db, clock, organizer.id, parsed);
+    },
+    async updateLeague(leagueId: string, input: LeagueInput) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateUpdateLeague({ ...input, leagueId });
+      return updateLeague(db, clock, organizer.id, parsed.leagueId, parsed);
+    },
+    async deleteLeague(leagueId: string) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateLeagueId({ leagueId });
+      return deleteLeague(db, organizer.id, parsed.leagueId);
+    },
+    async createCoOrganizerInvite(leagueId: string) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateLeagueId({ leagueId });
+      return createCoOrganizerInvite(db, clock, organizer.id, parsed.leagueId, baseURL);
+    },
+    async revokeCoOrganizerInvite(leagueId: string, inviteId: string) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateRevokeInvite({ leagueId, inviteId });
+      return revokeCoOrganizerInvite(db, clock, organizer.id, parsed.leagueId, parsed.inviteId);
+    },
+    async previewCoOrganizerInvite(token: string) {
+      const parsed = validateInviteToken({ token });
+      return previewCoOrganizerInvite(db, clock, parsed.token);
+    },
+    async acceptCoOrganizerInvite(token: string) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateInviteToken({ token });
+      return acceptCoOrganizerInvite(db, clock, organizer.id, parsed.token);
+    },
+    async removeLeagueOrganizer(leagueId: string, targetUserId: string) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateRemoveOrganizer({ leagueId, targetUserId });
+      return removeLeagueOrganizer(db, organizer.id, parsed.leagueId, parsed.targetUserId);
+    },
   };
 }
 
@@ -138,17 +238,18 @@ export function createTestHarness(options?: {
   const db = createDb(sqlite);
   runMigrations(sqlite, db, { migrationsFolder: MIGRATIONS_FOLDER });
 
+  const baseURL = options?.baseURL ?? "http://localhost:3000";
   const clock = createFakeClock(options?.now ?? "2026-04-01T12:00:00.000Z");
   const notifications = createMemoryNotificationTransport(clock);
   const auth = createAuth({
     db,
-    baseURL: options?.baseURL ?? "http://localhost:3000",
+    baseURL,
     secret: TEST_AUTH_SECRET,
     notifications,
     clock,
   });
 
-  const primary = createVisitor(auth);
+  const primary = createVisitor(auth, db, clock, baseURL);
 
   return {
     db,
@@ -157,7 +258,7 @@ export function createTestHarness(options?: {
     clock,
     notifications,
     ...primary,
-    createVisitor: () => createVisitor(auth),
+    createVisitor: () => createVisitor(auth, db, clock, baseURL),
     close: () => sqlite.close(),
   };
 }

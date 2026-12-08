@@ -9,7 +9,7 @@ import { signUpOrganizerFn } from "#/features/auth/auth.functions.ts";
 import { signUpSchema } from "#/features/auth/auth.schema.ts";
 import { toAppError } from "#/server/errors.ts";
 
-export function SignUpForm() {
+export function SignUpForm({ redirectTo }: { redirectTo?: string }) {
   const router = useRouter();
   const [serverError, setServerError] = useState<{ field?: string; message: string } | null>(null);
 
@@ -34,7 +34,7 @@ export function SignUpForm() {
       try {
         await signUpOrganizerFn({ data: parsed.data });
         await router.invalidate();
-        await router.navigate({ to: "/" });
+        await router.navigate({ href: redirectTo ?? "/" });
       } catch (error) {
         const appError = toAppError(error);
         setServerError({ field: appError.field, message: appError.message });

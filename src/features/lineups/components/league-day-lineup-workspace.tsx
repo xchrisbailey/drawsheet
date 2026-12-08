@@ -11,6 +11,7 @@ import {
   SaveIcon,
   SendIcon,
   ShieldOffIcon,
+  SparklesIcon,
   Trash2Icon,
   TriangleAlertIcon,
   UserPlusIcon,
@@ -49,6 +50,7 @@ import type {
   LeagueDayPlayerAvailability,
 } from "#/features/availability/availability.server.ts";
 import {
+  autoSuggestLineupFn,
   publishLeagueDayLineupFn,
   saveDraftLineupFn,
   updatePublishedLineupFn,
@@ -243,7 +245,7 @@ export function LeagueDayLineupWorkspace({
   }
 
   const [busyAction, setBusyAction] = useState<
-    "ask" | "remind" | "save_draft" | "publish" | "update_published" | null
+    "ask" | "remind" | "auto_suggest" | "save_draft" | "publish" | "update_published" | null
   >(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
@@ -566,6 +568,61 @@ export function LeagueDayLineupWorkspace({
     }
   }
 
+  async function handleAutoSuggest() {
+    setErrorMessage(null);
+    setStatusNotice(null);
+    setBusyAction("auto_suggest");
+    try {
+      const updated = await autoSuggestLineupFn({
+        data: {
+          leagueId: league.id,
+          seasonId: season.id,
+          leagueDayId: leagueDay.id,
+          poolCourtSlots:
+            league.format === "pool"
+              ? poolMatches.map((m) => ({
+                  court: m.court,
+                  startTime: m.startTime,
+                }))
+              : undefined,
+        },
+      });
+      setDraftOverride(null);
+      const scheduledCount =
+        updated.league.format === "team"
+          ? updated.teamMatches.reduce(
+              (acc, tm) =>
+                acc +
+                tm.lines.reduce(
+                  (lineAcc, line) =>
+                    lineAcc +
+                    line.sideASlots.filter((s) => s.player !== null).length +
+                    line.sideBSlots.filter((s) => s.player !== null).length,
+                  0,
+                ),
+              0,
+            )
+          : updated.poolMatches.reduce(
+              (acc, pm) =>
+                acc +
+                pm.sideASlots.filter((s) => s.player !== null).length +
+                pm.sideBSlots.filter((s) => s.player !== null).length,
+              0,
+            );
+      const byeCount = updated.poolByes.length;
+      setStatusNotice(
+        scheduledCount === 0 && byeCount === 0
+          ? "No confirmed Yes Players available yet. Maybe, No, and non-responders are excluded from Auto-suggest."
+          : `Auto-suggest populated a draft Lineup (${scheduledCount} scheduled${byeCount > 0 ? `, ${byeCount} Bye` : ""}). Review or tweak before publishing; no Players were notified.`,
+      );
+      await onRefresh();
+    } catch (error) {
+      setErrorMessage(toAppError(error).message);
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
   async function handleSaveDraft() {
     setErrorMessage(null);
     setStatusNotice(null);
@@ -759,6 +816,20 @@ export function LeagueDayLineupWorkspace({
 
               {!isPublished ? (
                 <>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={
+                      isCancelled ||
+                      busyAction !== null ||
+                      availability.counts.yes === 0 ||
+                      (league.format === "team" && teamMatches.length === 0)
+                    }
+                    onClick={handleAutoSuggest}
+                  >
+                    <SparklesIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                    {busyAction === "auto_suggest" ? "Suggesting..." : "Auto-suggest"}
+                  </Button>
                   <Button
                     variant="secondary"
                     size="sm"

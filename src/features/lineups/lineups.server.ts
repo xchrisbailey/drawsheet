@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lt, ne } from "drizzle-orm";
 import type {
   LeagueDayAvailabilityDetail,
   LeagueDayPlayerAvailability,
@@ -53,6 +53,12 @@ import type {
   SaveDraftLineupInput,
   UpdatePublishedLineupInput,
 } from "./lineups.schema.ts";
+import {
+  generateAutoSuggestPoolLineup,
+  generateAutoSuggestTeamLineup,
+  makePlayerPairKey,
+} from "./auto-suggest.ts";
+import type { AutoSuggestCandidatePlayer } from "./auto-suggest.ts";
 
 export type LineupSlotPlayer = {
   id: string;
@@ -1080,6 +1086,234 @@ export async function saveDraftLineup(
       now,
     });
   });
+
+  return getLeagueDayLineup(db, organizerId, leagueId, seasonId, leagueDayId);
+}
+
+export async function autoSuggestDraftLineup(
+  db: Db,
+  clock: Clock,
+  organizerId: string,
+  leagueId: string,
+  seasonId: string,
+  leagueDayId: string,
+  options?: { poolCourtSlots?: ReadonlyArray<CourtSlot> },
+): Promise<LeagueDayLineupDetail> {
+  const leagueRow = await requireLeagueAccess(db, organizerId, leagueId);
+  const { seasonRow, dayRow } = requireLeagueSeasonDay(db, leagueId, seasonId, leagueDayId);
+
+  if (dayRow.status === "cancelled") {
+    throw new AppError("CONFLICT", "Cannot auto-suggest a Lineup for a cancelled League Day.");
+  }
+  if (dayRow.lineupStatus === "published") {
+    throw new AppError(
+      "CONFLICT",
+      "This Lineup is already published. Auto-suggest is only available for draft Lineups.",
+    );
+  }
+
+  const avDetail = await getLeagueDayAvailability(db, organizerId, leagueId, seasonId, leagueDayId);
+
+  const priorPublishedDays = db
+    .select({ id: leagueDay.id, date: leagueDay.date })
+    .from(leagueDay)
+    .where(
+      and(
+        eq(leagueDay.seasonId, seasonRow.id),
+        ne(leagueDay.id, dayRow.id),
+        ne(leagueDay.status, "cancelled"),
+        eq(leagueDay.lineupStatus, "published"),
+        lt(leagueDay.date, dayRow.date),
+      ),
+    )
+    .orderBy(desc(leagueDay.date))
+    .all();
+
+  const priorDayIds = priorPublishedDays.map((d) => d.id);
+  const priorDayDateById = new Map(priorPublishedDays.map((d) => [d.id, d.date]));
+  const mostRecentPriorDayId = priorPublishedDays[0]?.id ?? null;
+
+  const matchesPlayedByPlayer = new Map<string, number>();
+  const totalByesByPlayer = new Map<string, number>();
+  const lastByeDateByPlayer = new Map<string, string>();
+  const hadByeOnPrevDaySet = new Set<string>();
+  const partnerCounts = new Map<string, number>();
+  const opponentCounts = new Map<string, number>();
+
+  if (priorDayIds.length > 0) {
+    const priorSlotRows = db
+      .select({
+        leagueDayId: matchSlot.leagueDayId,
+        matchId: matchSlot.matchId,
+        side: matchSlot.side,
+        playerId: matchSlot.playerId,
+        status: matchSlot.status,
+      })
+      .from(matchSlot)
+      .where(inArray(matchSlot.leagueDayId, priorDayIds))
+      .all();
+
+    const slotsByPriorMatch = new Map<string, { sideA: Array<string>; sideB: Array<string> }>();
+    for (const s of priorSlotRows) {
+      if (s.playerId && s.status === "assigned") {
+        matchesPlayedByPlayer.set(s.playerId, (matchesPlayedByPlayer.get(s.playerId) ?? 0) + 1);
+        const entry = slotsByPriorMatch.get(s.matchId) ?? { sideA: [], sideB: [] };
+        if (s.side === "a") {
+          entry.sideA.push(s.playerId);
+        } else {
+          entry.sideB.push(s.playerId);
+        }
+        slotsByPriorMatch.set(s.matchId, entry);
+      }
+    }
+
+    for (const entry of slotsByPriorMatch.values()) {
+      for (let i = 0; i < entry.sideA.length; i += 1) {
+        for (let j = i + 1; j < entry.sideA.length; j += 1) {
+          const pk = makePlayerPairKey(entry.sideA[i], entry.sideA[j]);
+          partnerCounts.set(pk, (partnerCounts.get(pk) ?? 0) + 1);
+        }
+      }
+      for (let i = 0; i < entry.sideB.length; i += 1) {
+        for (let j = i + 1; j < entry.sideB.length; j += 1) {
+          const pk = makePlayerPairKey(entry.sideB[i], entry.sideB[j]);
+          partnerCounts.set(pk, (partnerCounts.get(pk) ?? 0) + 1);
+        }
+      }
+      for (const a of entry.sideA) {
+        for (const b of entry.sideB) {
+          const ok = makePlayerPairKey(a, b);
+          opponentCounts.set(ok, (opponentCounts.get(ok) ?? 0) + 1);
+        }
+      }
+    }
+
+    const priorByeRows = db
+      .select({
+        leagueDayId: poolBye.leagueDayId,
+        playerId: poolBye.playerId,
+      })
+      .from(poolBye)
+      .where(inArray(poolBye.leagueDayId, priorDayIds))
+      .all();
+
+    for (const b of priorByeRows) {
+      totalByesByPlayer.set(b.playerId, (totalByesByPlayer.get(b.playerId) ?? 0) + 1);
+      const byeDate = priorDayDateById.get(b.leagueDayId) ?? null;
+      const currentLast = lastByeDateByPlayer.get(b.playerId) ?? null;
+      if (byeDate && (!currentLast || byeDate > currentLast)) {
+        lastByeDateByPlayer.set(b.playerId, byeDate);
+      }
+      if (mostRecentPriorDayId && b.leagueDayId === mostRecentPriorDayId) {
+        hadByeOnPrevDaySet.add(b.playerId);
+      }
+    }
+  }
+
+  const yesCandidates: Array<AutoSuggestCandidatePlayer> = avDetail.groups.yes.map((p) => ({
+    playerId: p.playerId,
+    name: p.name,
+    skillLabel: p.skillLabel,
+    teamId: p.teamId,
+    matchesPlayed: matchesPlayedByPlayer.get(p.playerId) ?? 0,
+    hadByeOnPreviousDay: hadByeOnPrevDaySet.has(p.playerId),
+    totalByes: totalByesByPlayer.get(p.playerId) ?? 0,
+    lastByeDate: lastByeDateByPlayer.get(p.playerId) ?? null,
+  }));
+
+  const now = clock.now();
+
+  if (leagueRow.format === "pool") {
+    const existingPoolMatches = db
+      .select()
+      .from(match)
+      .where(eq(match.leagueDayId, dayRow.id))
+      .orderBy(asc(match.sortOrder), asc(match.createdAt))
+      .all()
+      .filter((m) => m.teamMatchId === null);
+
+    const effectiveCourtSlots: Array<CourtSlot> =
+      options?.poolCourtSlots && options.poolCourtSlots.length > 0
+        ? options.poolCourtSlots.map((slot) => ({ court: slot.court, startTime: slot.startTime }))
+        : existingPoolMatches.length > 0
+          ? existingPoolMatches.map((m, idx) => ({
+              court: m.court ?? `Court ${idx + 1}`,
+              startTime: m.startTime ?? dayRow.courtSlots[0]?.startTime ?? "18:30",
+            }))
+          : dayRow.courtSlots;
+
+    const suggestion = generateAutoSuggestPoolLineup({
+      discipline: leagueRow.discipline,
+      courtSlots: effectiveCourtSlots,
+      yesPlayers: yesCandidates,
+      partnerCounts,
+      opponentCounts,
+    });
+
+    db.transaction((tx) => {
+      applyLineupSaveTx(tx, {
+        leagueRow,
+        seasonRow,
+        dayRow,
+        input: {
+          leagueId,
+          seasonId,
+          leagueDayId,
+          poolMatches: suggestion.poolMatches,
+          poolByePlayerIds: suggestion.poolByePlayerIds,
+        },
+        now,
+      });
+    });
+  } else {
+    const tmRows = db
+      .select()
+      .from(teamMatch)
+      .where(eq(teamMatch.leagueDayId, dayRow.id))
+      .orderBy(asc(teamMatch.sortOrder), asc(teamMatch.createdAt))
+      .all();
+
+    const existingMatches = db.select().from(match).where(eq(match.leagueDayId, dayRow.id)).all();
+
+    const linesByTeamMatch = new Map<
+      string,
+      Array<{ lineNumber: number; court: string | null; startTime: string | null }>
+    >();
+    for (const m of existingMatches) {
+      if (m.teamMatchId && m.lineNumber !== null) {
+        const list = linesByTeamMatch.get(m.teamMatchId) ?? [];
+        list.push({ lineNumber: m.lineNumber, court: m.court, startTime: m.startTime });
+        linesByTeamMatch.set(m.teamMatchId, list);
+      }
+    }
+
+    const teamLines = generateAutoSuggestTeamLineup({
+      discipline: leagueRow.discipline,
+      linesPerMatch: leagueRow.teamLinesPerMatch ?? 1,
+      teamMatches: tmRows.map((tm) => ({
+        teamMatchId: tm.id,
+        teamAId: tm.teamAId,
+        teamBId: tm.teamBId,
+        existingLines: linesByTeamMatch.get(tm.id) ?? [],
+      })),
+      yesPlayers: yesCandidates,
+    });
+
+    db.transaction((tx) => {
+      applyLineupSaveTx(tx, {
+        leagueRow,
+        seasonRow,
+        dayRow,
+        input: {
+          leagueId,
+          seasonId,
+          leagueDayId,
+          teamLines,
+        },
+        now,
+      });
+    });
+  }
 
   return getLeagueDayLineup(db, organizerId, leagueId, seasonId, leagueDayId);
 }

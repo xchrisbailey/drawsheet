@@ -63,3 +63,16 @@ export const updatePublishedLineupSchema = saveDraftLineupSchema.extend({
 });
 
 export type UpdatePublishedLineupInput = z.input<typeof updatePublishedLineupSchema>;
+
+export const autoSuggestLineupSchema = leagueDayLineupKeySchema.extend({
+  poolCourtSlots: z
+    .array(
+      z.object({
+        court: z.string().trim().min(1, "Court is required."),
+        startTime: z.string().regex(TIME_24H_REGEX, "Start time must be in 24-hour HH:MM format."),
+      }),
+    )
+    .optional(),
+});
+
+export type AutoSuggestLineupInput = z.input<typeof autoSuggestLineupSchema>;

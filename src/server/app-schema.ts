@@ -1,9 +1,17 @@
-import { index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import {
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from "drizzle-orm/sqlite-core";
 import { user } from "./auth-schema.ts";
 
 export type LeagueDiscipline = "singles" | "doubles";
 export type LeagueFormat = "team" | "pool";
 export type TeamStandingsMode = "team_match_wins" | "total_line_wins";
+export type PlayerNotificationChannel = "sms" | "email" | "both";
 
 export type CourtSlot = {
   court: string;
@@ -68,4 +76,40 @@ export const leagueInvite = sqliteTable(
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   },
   (table) => [index("league_invite_leagueId_idx").on(table.leagueId)],
+);
+
+export const player = sqliteTable(
+  "player",
+  {
+    id: text("id").primaryKey(),
+    leagueId: text("league_id")
+      .notNull()
+      .references(() => league.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    email: text("email"),
+    emailNormalized: text("email_normalized"),
+    phone: text("phone"),
+    phoneNormalized: text("phone_normalized"),
+    preferredChannel: text("preferred_channel", { enum: ["sms", "email", "both"] })
+      .notNull()
+      .default("email"),
+    skillLabel: text("skill_label"),
+    isSubList: integer("is_sub_list", { mode: "boolean" }).notNull().default(false),
+    active: integer("active", { mode: "boolean" }).notNull().default(true),
+    smsOptedOut: integer("sms_opted_out", { mode: "boolean" }).notNull().default(false),
+    emailOptedOut: integer("email_opted_out", { mode: "boolean" }).notNull().default(false),
+    magicToken: text("magic_token"),
+    magicTokenHash: text("magic_token_hash"),
+    magicTokenIssuedAt: integer("magic_token_issued_at", { mode: "timestamp_ms" }),
+    magicTokenRevokedAt: integer("magic_token_revoked_at", { mode: "timestamp_ms" }),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [
+    index("player_leagueId_idx").on(table.leagueId),
+    uniqueIndex("player_league_email_idx").on(table.leagueId, table.emailNormalized),
+    uniqueIndex("player_league_phone_idx").on(table.leagueId, table.phoneNormalized),
+    uniqueIndex("player_magic_token_hash_idx").on(table.magicTokenHash),
+    uniqueIndex("player_magic_token_idx").on(table.magicToken),
+  ],
 );

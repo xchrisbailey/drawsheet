@@ -48,6 +48,35 @@ import {
   revokeCoOrganizerInvite,
   updateLeague,
 } from "#/features/leagues/leagues.server.ts";
+import type { BulkImportInput, PlayerInput } from "#/features/players/players.schema.ts";
+import {
+  bulkImportPlayersSchema,
+  createPlayerSchema,
+  playerActionSchema,
+  playerMagicTokenSchema,
+  setPlayerActiveSchema,
+  setPlayerSubListSchema,
+  updatePlayerSchema,
+} from "#/features/players/players.schema.ts";
+import type {
+  BulkImportCommitResult,
+  BulkImportPreview,
+  LeaguePlayersResult,
+  OrganizerPlayer,
+  PlayerPortalView,
+} from "#/features/players/players.server.ts";
+import {
+  commitBulkImportPlayers,
+  createPlayer,
+  getPlayerPortalByToken,
+  listLeaguePlayers,
+  previewBulkImportPlayers,
+  regeneratePlayerMagicLink,
+  revokePlayerMagicLink,
+  setPlayerActive,
+  setPlayerSubList,
+  updatePlayer,
+} from "#/features/players/players.server.ts";
 import type { FakeClock } from "./clock.ts";
 import { createFakeClock } from "./clock.ts";
 import type { Auth } from "./create-auth.ts";
@@ -130,6 +159,26 @@ export type TestVisitor = {
     token: string,
   ): Promise<{ leagueId: string; leagueName: string; alreadyOrganizer: boolean }>;
   removeLeagueOrganizer(leagueId: string, targetUserId: string): Promise<void>;
+  listPlayers(leagueId: string): Promise<LeaguePlayersResult>;
+  createPlayer(leagueId: string, input: PlayerInput): Promise<OrganizerPlayer>;
+  updatePlayer(leagueId: string, playerId: string, input: PlayerInput): Promise<OrganizerPlayer>;
+  setPlayerActive(leagueId: string, playerId: string, active: boolean): Promise<OrganizerPlayer>;
+  setPlayerSubList(
+    leagueId: string,
+    playerId: string,
+    isSubList: boolean,
+  ): Promise<OrganizerPlayer>;
+  regeneratePlayerMagicLink(leagueId: string, playerId: string): Promise<OrganizerPlayer>;
+  revokePlayerMagicLink(leagueId: string, playerId: string): Promise<OrganizerPlayer>;
+  previewBulkImportPlayers(
+    leagueId: string,
+    input: Omit<BulkImportInput, "leagueId">,
+  ): Promise<BulkImportPreview>;
+  commitBulkImportPlayers(
+    leagueId: string,
+    input: Omit<BulkImportInput, "leagueId">,
+  ): Promise<BulkImportCommitResult>;
+  getPlayerPortalByToken(token: string): Promise<PlayerPortalView>;
 };
 
 export type TestHarness = TestVisitor & {
@@ -148,6 +197,13 @@ const validateUpdateLeague = zodValidator(updateLeagueSchema);
 const validateInviteToken = zodValidator(inviteTokenSchema);
 const validateRevokeInvite = zodValidator(revokeInviteSchema);
 const validateRemoveOrganizer = zodValidator(removeOrganizerSchema);
+const validateCreatePlayer = zodValidator(createPlayerSchema);
+const validateUpdatePlayer = zodValidator(updatePlayerSchema);
+const validatePlayerAction = zodValidator(playerActionSchema);
+const validateSetPlayerActive = zodValidator(setPlayerActiveSchema);
+const validateSetPlayerSubList = zodValidator(setPlayerSubListSchema);
+const validateBulkImportPlayers = zodValidator(bulkImportPlayersSchema);
+const validatePlayerMagicToken = zodValidator(playerMagicTokenSchema);
 
 function createVisitor(auth: Auth, db: Db, clock: FakeClock, baseURL: string): TestVisitor {
   const jar = new CookieJar();
@@ -226,6 +282,93 @@ function createVisitor(auth: Auth, db: Db, clock: FakeClock, baseURL: string): T
       const organizer = await requireOrganizer(auth, jar.toHeaders());
       const parsed = validateRemoveOrganizer({ leagueId, targetUserId });
       return removeLeagueOrganizer(db, organizer.id, parsed.leagueId, parsed.targetUserId);
+    },
+    async listPlayers(leagueId: string) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateLeagueId({ leagueId });
+      return listLeaguePlayers(db, organizer.id, parsed.leagueId, baseURL);
+    },
+    async createPlayer(leagueId: string, input: PlayerInput) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateCreatePlayer({ ...input, leagueId });
+      return createPlayer(db, clock, organizer.id, parsed.leagueId, parsed, baseURL);
+    },
+    async updatePlayer(leagueId: string, playerId: string, input: PlayerInput) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateUpdatePlayer({ ...input, leagueId, playerId });
+      return updatePlayer(
+        db,
+        clock,
+        organizer.id,
+        parsed.leagueId,
+        parsed.playerId,
+        parsed,
+        baseURL,
+      );
+    },
+    async setPlayerActive(leagueId: string, playerId: string, active: boolean) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateSetPlayerActive({ leagueId, playerId, active });
+      return setPlayerActive(
+        db,
+        clock,
+        organizer.id,
+        parsed.leagueId,
+        parsed.playerId,
+        parsed.active,
+        baseURL,
+      );
+    },
+    async setPlayerSubList(leagueId: string, playerId: string, isSubList: boolean) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateSetPlayerSubList({ leagueId, playerId, isSubList });
+      return setPlayerSubList(
+        db,
+        clock,
+        organizer.id,
+        parsed.leagueId,
+        parsed.playerId,
+        parsed.isSubList,
+        baseURL,
+      );
+    },
+    async regeneratePlayerMagicLink(leagueId: string, playerId: string) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validatePlayerAction({ leagueId, playerId });
+      return regeneratePlayerMagicLink(
+        db,
+        clock,
+        organizer.id,
+        parsed.leagueId,
+        parsed.playerId,
+        baseURL,
+      );
+    },
+    async revokePlayerMagicLink(leagueId: string, playerId: string) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validatePlayerAction({ leagueId, playerId });
+      return revokePlayerMagicLink(
+        db,
+        clock,
+        organizer.id,
+        parsed.leagueId,
+        parsed.playerId,
+        baseURL,
+      );
+    },
+    async previewBulkImportPlayers(leagueId: string, input: Omit<BulkImportInput, "leagueId">) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateBulkImportPlayers({ ...input, leagueId });
+      return previewBulkImportPlayers(db, organizer.id, parsed.leagueId, parsed);
+    },
+    async commitBulkImportPlayers(leagueId: string, input: Omit<BulkImportInput, "leagueId">) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateBulkImportPlayers({ ...input, leagueId });
+      return commitBulkImportPlayers(db, clock, organizer.id, parsed.leagueId, parsed, baseURL);
+    },
+    async getPlayerPortalByToken(token: string) {
+      const parsed = validatePlayerMagicToken({ token });
+      return getPlayerPortalByToken(db, parsed.token);
     },
   };
 }

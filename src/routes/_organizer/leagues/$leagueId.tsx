@@ -1,6 +1,6 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link, Outlet } from "@tanstack/react-router";
-import { ArrowLeftIcon, LayoutGridIcon, SettingsIcon } from "lucide-react";
+import { ArrowLeftIcon, LayoutGridIcon, SettingsIcon, UsersIcon } from "lucide-react";
 import { Button } from "#/components/ui/button.tsx";
 import { Card } from "#/components/ui/card.tsx";
 import { leagueDetailQueryOptions } from "#/features/leagues/leagues.queries.ts";
@@ -64,6 +64,20 @@ function LeagueLayout() {
           >
             <LayoutGridIcon className="h-4 w-4" aria-hidden="true" />
             Overview
+          </Link>
+          <Link
+            to="/leagues/$leagueId/players"
+            params={{ leagueId }}
+            activeProps={{
+              className: "border-primary text-text font-medium",
+            }}
+            inactiveProps={{
+              className: "border-transparent text-text-muted hover:text-text",
+            }}
+            className="inline-flex items-center gap-2 border-b-2 px-3 py-2.5 text-callout no-underline transition-colors duration-150 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-t-xs"
+          >
+            <UsersIcon className="h-4 w-4" aria-hidden="true" />
+            Players &amp; Sub List
           </Link>
           <Link
             to="/leagues/$leagueId/settings"

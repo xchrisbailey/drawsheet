@@ -4,14 +4,18 @@ import { BellIcon, ClockIcon, MapPinIcon, SettingsIcon, TrophyIcon, UsersIcon } 
 import { Button } from "#/components/ui/button.tsx";
 import { Card } from "#/components/ui/card.tsx";
 import { leagueDetailQueryOptions } from "#/features/leagues/leagues.queries.ts";
+import { leaguePlayersQueryOptions } from "#/features/players/players.queries.ts";
 
 export const Route = createFileRoute("/_organizer/leagues/$leagueId/")({
+  loader: ({ context, params }) =>
+    context.queryClient.ensureQueryData(leaguePlayersQueryOptions(params.leagueId)),
   component: LeagueOverviewPage,
 });
 
 function LeagueOverviewPage() {
   const { leagueId } = Route.useParams();
   const { data: league } = useSuspenseQuery(leagueDetailQueryOptions(leagueId));
+  const { data: playersData } = useSuspenseQuery(leaguePlayersQueryOptions(leagueId));
 
   const distinctTimes = new Set(league.defaultCourtSlots.map((slot) => slot.startTime));
   const hasStaggeredFlights = distinctTimes.size > 1;
@@ -105,6 +109,51 @@ function LeagueOverviewPage() {
             <dd className="mt-0.5 font-mono tabular-nums font-medium text-text">
               {league.defaultReminderDaysBefore}{" "}
               {league.defaultReminderDaysBefore === 1 ? "day before" : "days before"}
+            </dd>
+          </div>
+        </dl>
+      </Card>
+
+      <Card className="flex flex-col gap-4 md:col-span-2">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <UsersIcon className="h-4 w-4 text-text-muted" aria-hidden="true" />
+            <h2 className="text-title3 text-text">Players &amp; Sub List</h2>
+          </div>
+
+          <Button
+            render={<Link to="/leagues/$leagueId/players" params={{ leagueId: league.id }} />}
+            variant="secondary"
+            size="sm"
+          >
+            <UsersIcon className="h-4 w-4" aria-hidden="true" />
+            Manage Players &amp; Sub List
+          </Button>
+        </div>
+
+        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4 text-callout">
+          <div className="rounded-md border border-border bg-bg p-3">
+            <dt className="text-caption text-text-muted">Active roster</dt>
+            <dd className="mt-0.5 font-mono tabular-nums font-medium text-text">
+              {playersData.counts.activeRoster}
+            </dd>
+          </div>
+          <div className="rounded-md border border-border bg-bg p-3">
+            <dt className="text-caption text-text-muted">Active Sub List</dt>
+            <dd className="mt-0.5 font-mono tabular-nums font-medium text-text">
+              {playersData.counts.activeSubList}
+            </dd>
+          </div>
+          <div className="rounded-md border border-border bg-bg p-3">
+            <dt className="text-caption text-text-muted">Inactive roster</dt>
+            <dd className="mt-0.5 font-mono tabular-nums font-medium text-text-muted">
+              {playersData.counts.inactiveRoster}
+            </dd>
+          </div>
+          <div className="rounded-md border border-border bg-bg p-3">
+            <dt className="text-caption text-text-muted">Inactive Sub List</dt>
+            <dd className="mt-0.5 font-mono tabular-nums font-medium text-text-muted">
+              {playersData.counts.inactiveSubList}
             </dd>
           </div>
         </dl>

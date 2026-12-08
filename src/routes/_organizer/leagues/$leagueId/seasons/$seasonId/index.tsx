@@ -6,7 +6,7 @@ import { SeasonDetailView } from "#/features/seasons/components/season-detail-vi
 import { seasonDetailQueryOptions } from "#/features/seasons/seasons.queries.ts";
 import { toAppError } from "#/server/errors.ts";
 
-export const Route = createFileRoute("/_organizer/leagues/$leagueId/seasons/$seasonId")({
+export const Route = createFileRoute("/_organizer/leagues/$leagueId/seasons/$seasonId/")({
   loader: ({ context, params }) =>
     context.queryClient.ensureQueryData(seasonDetailQueryOptions(params.leagueId, params.seasonId)),
   errorComponent: SeasonRouteError,

@@ -1,7 +1,10 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { and, asc, desc, eq, ne } from "drizzle-orm";
+import type { PlayerPortalLeagueDay } from "#/features/availability/availability.server.ts";
+import { getPlayerPortalUpcomingLeagueDays } from "#/features/availability/availability.server.ts";
 import { requireLeagueAccess } from "#/features/leagues/leagues.server.ts";
 import type { Clock } from "#/server/clock.ts";
+import { systemClock } from "#/server/clock.ts";
 import type { Db } from "#/server/db.ts";
 import { AppError } from "#/server/errors.ts";
 import type {
@@ -112,6 +115,8 @@ export type PlayerPortalView =
       };
       rosterPlayers: Array<PublicRosterPlayer>;
       subListPlayers: Array<PublicRosterPlayer>;
+      nextLeagueDay: PlayerPortalLeagueDay | null;
+      futureLeagueDays: Array<PlayerPortalLeagueDay>;
     };
 
 function hashMagicToken(token: string): string {
@@ -839,7 +844,11 @@ export async function commitBulkImportPlayers(
   });
 }
 
-export async function getPlayerPortalByToken(db: Db, token: string): Promise<PlayerPortalView> {
+export async function getPlayerPortalByToken(
+  db: Db,
+  token: string,
+  clock: Clock = systemClock,
+): Promise<PlayerPortalView> {
   const tokenHash = hashMagicToken(token);
 
   const [foundPlayer] = await db
@@ -903,6 +912,14 @@ export async function getPlayerPortalByToken(db: Db, token: string): Promise<Pla
     }
   }
 
+  const { nextLeagueDay, futureLeagueDays } = await getPlayerPortalUpcomingLeagueDays(db, clock, {
+    playerId: foundPlayer.id,
+    leagueId: foundLeague.id,
+    format: foundLeague.format,
+    timezone: foundLeague.timezone,
+    isSubList: foundPlayer.isSubList,
+  });
+
   return {
     status: "valid",
     league: foundLeague,
@@ -915,5 +932,7 @@ export async function getPlayerPortalByToken(db: Db, token: string): Promise<Pla
     },
     rosterPlayers,
     subListPlayers,
+    nextLeagueDay,
+    futureLeagueDays,
   };
 }

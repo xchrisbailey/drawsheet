@@ -12,6 +12,7 @@ import {
   PlusIcon,
   RefreshCwIcon,
   Trash2Icon,
+  UsersIcon,
 } from "lucide-react";
 import { useState } from "react";
 import {
@@ -428,7 +429,24 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Button
+                            render={
+                              <Link
+                                to="/leagues/$leagueId/seasons/$seasonId/days/$leagueDayId"
+                                params={{
+                                  leagueId: league.id,
+                                  seasonId: season.id,
+                                  leagueDayId: day.id,
+                                }}
+                              />
+                            }
+                            variant="primary"
+                            size="sm"
+                          >
+                            <UsersIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                            Availability &amp; Sends
+                          </Button>
                           <Button
                             variant="secondary"
                             size="sm"
@@ -465,6 +483,27 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
                             </span>
                           </div>
                         ))}
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5 text-caption">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="rounded-full bg-success-subtle px-2.5 py-0.5 font-mono tabular-nums font-medium text-success-text">
+                            Yes: {day.availabilityCounts.yes}
+                          </span>
+                          <span className="rounded-full bg-warning-subtle px-2.5 py-0.5 font-mono tabular-nums font-medium text-warning-text">
+                            Maybe: {day.availabilityCounts.maybe}
+                          </span>
+                          <span className="rounded-full bg-danger-subtle px-2.5 py-0.5 font-mono tabular-nums font-medium text-danger-text">
+                            No: {day.availabilityCounts.no}
+                          </span>
+                          <span className="rounded-full bg-bg-subtle px-2.5 py-0.5 font-mono tabular-nums text-text-muted">
+                            No reply: {day.availabilityCounts.nonResponder}
+                          </span>
+                        </div>
+                        <span className="text-text-muted">
+                          {day.askSentAt ? "Ask sent" : "Ask pending"} ·{" "}
+                          {day.reminderSentAt ? "Reminder sent" : "No reminder yet"}
+                        </span>
                       </div>
                     </Card>
                   );

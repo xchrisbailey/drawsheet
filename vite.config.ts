@@ -17,7 +17,7 @@ export default defineConfig({
         tanstackStart(),
         nitro({
           preset: "node-server",
-          plugins: ["./src/server/migrate-plugin.ts"],
+          plugins: ["./src/server/migrate-plugin.ts", "./src/server/scheduler-plugin.ts"],
           rollupConfig: {
             onwarn(warning: { code?: string }, warn: (warning: { code?: string }) => void) {
               if (warning.code !== "MODULE_LEVEL_DIRECTIVE") {

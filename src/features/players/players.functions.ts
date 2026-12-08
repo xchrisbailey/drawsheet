@@ -167,5 +167,5 @@ export const commitBulkImportPlayersFn = createServerFn({ method: "POST" })
 export const getPlayerPortalFn = createServerFn({ method: "GET" })
   .validator(zodValidator(playerMagicTokenSchema))
   .handler(async ({ data }) => {
-    return getPlayerPortalByToken(getDatabase().db, data.token);
+    return getPlayerPortalByToken(getDatabase().db, data.token, systemClock);
   });

@@ -1,3 +1,21 @@
+import type {
+  AvailabilityDispatchSummary,
+  LeagueDayAvailabilityDetail,
+  PlayerAvailabilityUpdateResult,
+  SchedulerTickResult,
+} from "#/features/availability/availability.server.ts";
+import {
+  getLeagueDayAvailability,
+  remindLeagueDayNonResponders,
+  runAvailabilitySchedulerTick,
+  sendLeagueDayAvailabilityAsk,
+  submitPlayerAvailability,
+} from "#/features/availability/availability.server.ts";
+import {
+  leagueDayAvailabilitySchema,
+  submitAvailabilitySchema,
+} from "#/features/availability/availability.schema.ts";
+import type { AvailabilityResponse } from "./schema.ts";
 import { resolve } from "node:path";
 import type {
   ForgotPasswordInput,
@@ -296,6 +314,26 @@ export type TestVisitor = {
     sourceSeasonId: string,
   ): Promise<RolloverResult>;
   getPublicSeasonByToken(token: string): Promise<PublicSeasonView>;
+  submitPlayerAvailability(
+    token: string,
+    leagueDayId: string,
+    response: AvailabilityResponse,
+  ): Promise<PlayerAvailabilityUpdateResult>;
+  getLeagueDayAvailability(
+    leagueId: string,
+    seasonId: string,
+    leagueDayId: string,
+  ): Promise<LeagueDayAvailabilityDetail>;
+  sendLeagueDayAvailabilityAsk(
+    leagueId: string,
+    seasonId: string,
+    leagueDayId: string,
+  ): Promise<AvailabilityDispatchSummary>;
+  remindLeagueDayNonResponders(
+    leagueId: string,
+    seasonId: string,
+    leagueDayId: string,
+  ): Promise<AvailabilityDispatchSummary>;
 };
 
 export type TestHarness = TestVisitor & {
@@ -305,6 +343,7 @@ export type TestHarness = TestVisitor & {
   readonly clock: FakeClock;
   readonly notifications: MemoryNotificationTransport;
   createVisitor(): TestVisitor;
+  runSchedulerTick(options?: { leagueId?: string }): Promise<SchedulerTickResult>;
   close(): void;
 };
 
@@ -338,8 +377,16 @@ const validateEnrollSeasonSubPlayers = zodValidator(enrollSeasonSubPlayersSchema
 const validateRemoveSeasonSubPlayer = zodValidator(removeSeasonSubPlayerSchema);
 const validateRolloverSeason = zodValidator(rolloverSeasonSchema);
 const validateSeasonShareToken = zodValidator(seasonShareTokenSchema);
+const validateSubmitAvailability = zodValidator(submitAvailabilitySchema);
+const validateLeagueDayAvailability = zodValidator(leagueDayAvailabilitySchema);
 
-function createVisitor(auth: Auth, db: Db, clock: FakeClock, baseURL: string): TestVisitor {
+function createVisitor(
+  auth: Auth,
+  db: Db,
+  clock: FakeClock,
+  notifications: MemoryNotificationTransport,
+  baseURL: string,
+): TestVisitor {
   const jar = new CookieJar();
 
   return {
@@ -502,7 +549,7 @@ function createVisitor(auth: Auth, db: Db, clock: FakeClock, baseURL: string): T
     },
     async getPlayerPortalByToken(token: string) {
       const parsed = validatePlayerMagicToken({ token });
-      return getPlayerPortalByToken(db, parsed.token);
+      return getPlayerPortalByToken(db, parsed.token, clock);
     },
     async listSeasons(leagueId: string) {
       const organizer = await requireOrganizer(auth, jar.toHeaders());
@@ -710,6 +757,53 @@ function createVisitor(auth: Auth, db: Db, clock: FakeClock, baseURL: string): T
       const parsed = validateSeasonShareToken({ token });
       return getPublicSeasonByToken(db, parsed.token);
     },
+    async submitPlayerAvailability(
+      token: string,
+      leagueDayId: string,
+      response: AvailabilityResponse,
+    ) {
+      const parsed = validateSubmitAvailability({ token, leagueDayId, response });
+      return submitPlayerAvailability(db, clock, parsed);
+    },
+    async getLeagueDayAvailability(leagueId: string, seasonId: string, leagueDayId: string) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateLeagueDayAvailability({ leagueId, seasonId, leagueDayId });
+      return getLeagueDayAvailability(
+        db,
+        organizer.id,
+        parsed.leagueId,
+        parsed.seasonId,
+        parsed.leagueDayId,
+      );
+    },
+    async sendLeagueDayAvailabilityAsk(leagueId: string, seasonId: string, leagueDayId: string) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateLeagueDayAvailability({ leagueId, seasonId, leagueDayId });
+      return sendLeagueDayAvailabilityAsk(
+        db,
+        clock,
+        notifications,
+        organizer.id,
+        parsed.leagueId,
+        parsed.seasonId,
+        parsed.leagueDayId,
+        baseURL,
+      );
+    },
+    async remindLeagueDayNonResponders(leagueId: string, seasonId: string, leagueDayId: string) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateLeagueDayAvailability({ leagueId, seasonId, leagueDayId });
+      return remindLeagueDayNonResponders(
+        db,
+        clock,
+        notifications,
+        organizer.id,
+        parsed.leagueId,
+        parsed.seasonId,
+        parsed.leagueDayId,
+        baseURL,
+      );
+    },
   };
 }
 
@@ -732,7 +826,7 @@ export function createTestHarness(options?: {
     clock,
   });
 
-  const primary = createVisitor(auth, db, clock, baseURL);
+  const primary = createVisitor(auth, db, clock, notifications, baseURL);
 
   return {
     db,
@@ -741,7 +835,12 @@ export function createTestHarness(options?: {
     clock,
     notifications,
     ...primary,
-    createVisitor: () => createVisitor(auth, db, clock, baseURL),
+    createVisitor: () => createVisitor(auth, db, clock, notifications, baseURL),
+    runSchedulerTick: (tickOptions?: { leagueId?: string }) =>
+      runAvailabilitySchedulerTick(db, clock, notifications, {
+        baseURL,
+        leagueId: tickOptions?.leagueId,
+      }),
     close: () => sqlite.close(),
   };
 }

@@ -10,4 +10,4 @@ Bedrock defaults full-stack web apps with a database, auth, and durable state to
 ## Consequences
 
 - UI components use Bedrock tokens (`bedrock/design.css`, `bedrock/design.tailwind.css`) with `@ui-sdk/react` wrappers in `src/components/ui/` and the **Katagami** font set.
-- Database schemas and queries stay compatible with SQLite (local file or Cloudflare D1) via Drizzle ORM until the deployment target is finalized.
+- Database schemas and migrations stay SQLite-compatible via Drizzle ORM so moving from local `better-sqlite3` to Cloudflare D1 later only requires swapping the async driver and batch adapter rather than rewriting the schema.

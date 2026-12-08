@@ -1,0 +1,1 @@
+ALTER TABLE `league_day` ADD `rescheduled_from_date` text;

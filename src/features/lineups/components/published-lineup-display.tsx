@@ -1,8 +1,14 @@
-import { ClockIcon, TrophyIcon } from "lucide-react";
+import { ClockIcon, LockIcon, TrophyIcon } from "lucide-react";
+import { Button } from "#/components/ui/button.tsx";
 import type {
   PlayerDayAssignment,
   PlayerDayPartnerOrOpponent,
 } from "#/features/availability/availability.server.ts";
+import type { MatchScoreDialogTarget } from "#/features/results/components/match-score-dialog.tsx";
+import type {
+  MatchResultSummary,
+  PublicMatchResultSummary,
+} from "#/features/results/results.schema.ts";
 import type { PublicLineupSlot, PublicPublishedLineup } from "#/features/seasons/seasons.server.ts";
 import type { LeagueFormat } from "#/server/schema.ts";
 
@@ -61,9 +67,13 @@ function formatPortalSideItems(items: ReadonlyArray<PlayerDayPartnerOrOpponent>)
 export function PlayerAssignmentCard({
   assignment,
   venue,
+  canEditScore = false,
+  onEnterScore,
 }: {
   assignment: PlayerDayAssignment;
   venue: string;
+  canEditScore?: boolean;
+  onEnterScore?: () => void;
 }) {
   if (assignment.kind === "bye") {
     return (
@@ -113,17 +123,65 @@ export function PlayerAssignmentCard({
           <strong>{formatPortalSideItems(assignment.opponents)}</strong>
         </span>
       </div>
+
+      {assignment.result || (canEditScore && onEnterScore) ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
+          <div className="flex flex-wrap items-center gap-2 text-caption">
+            {assignment.result ? (
+              <MatchResultInlineBadge result={assignment.result} />
+            ) : (
+              <span className="text-text-muted">No score submitted yet</span>
+            )}
+          </div>
+          {canEditScore && onEnterScore && !assignment.result?.isLocked ? (
+            <Button type="button" variant="secondary" size="sm" onClick={onEnterScore}>
+              {assignment.result ? "Edit score" : "Enter score"}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
+}
+
+function formatSideLabel(
+  slots: ReadonlyArray<PublicLineupSlot>,
+  fallback: string,
+  teamPrefix?: string,
+): string {
+  const names = slots.flatMap((s) => (s.player?.name ? [s.player.name] : []));
+  if (names.length === 0) {
+    return teamPrefix ?? fallback;
+  }
+  const joined = names.join(" & ");
+  return teamPrefix ? `${teamPrefix} (${joined})` : joined;
 }
 
 export function PublishedLineupDetails({
   format,
   publishedLineup,
+  currentPlayerId = null,
+  canScoreDay = false,
+  dayLabel,
+  onSelectMatchForScore,
 }: {
   format: LeagueFormat;
   publishedLineup: PublicPublishedLineup;
+  currentPlayerId?: string | null;
+  canScoreDay?: boolean;
+  dayLabel?: string;
+  onSelectMatchForScore?: (target: MatchScoreDialogTarget) => void;
 }) {
+  function isPlayerInLine(
+    sideASlots: ReadonlyArray<PublicLineupSlot>,
+    sideBSlots: ReadonlyArray<PublicLineupSlot>,
+  ): boolean {
+    if (!currentPlayerId) {
+      return false;
+    }
+    return [...sideASlots, ...sideBSlots].some((s) => s.player?.id === currentPlayerId);
+  }
+
   if (format === "team") {
     const nonEmptyMatches = publishedLineup.teamMatchLines.filter((tm) => tm.lines.length > 0);
     if (nonEmptyMatches.length === 0) {
@@ -144,26 +202,67 @@ export function PublishedLineupDetails({
                 {tm.teamB.name}
               </span>
               <div className="flex flex-col divide-y divide-border">
-                {tm.lines.map((line) => (
-                  <div
-                    key={line.matchId}
-                    className="flex flex-col gap-1.5 py-2 first:pt-0 last:pb-0 text-caption"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-medium text-text">{line.label}</span>
-                      {line.court || line.formattedTime ? (
-                        <span className="font-mono tabular-nums text-text-muted">
-                          {[line.court, line.formattedTime].filter(Boolean).join(" · ")}
-                        </span>
-                      ) : null}
+                {tm.lines.map((line) => {
+                  const playerAssigned = isPlayerInLine(line.sideASlots, line.sideBSlots);
+                  const canEditLine =
+                    Boolean(onSelectMatchForScore) &&
+                    canScoreDay &&
+                    playerAssigned &&
+                    !line.result?.isLocked;
+
+                  return (
+                    <div
+                      key={line.matchId}
+                      className="flex flex-col gap-1.5 py-2 first:pt-0 last:pb-0 text-caption"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-medium text-text">{line.label}</span>
+                        {line.court || line.formattedTime ? (
+                          <span className="font-mono tabular-nums text-text-muted">
+                            {[line.court, line.formattedTime].filter(Boolean).join(" · ")}
+                          </span>
+                        ) : null}
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2 text-callout">
+                          <SlotNamesInline slots={line.sideASlots} />
+                          <span className="text-caption text-text-muted">vs</span>
+                          <SlotNamesInline slots={line.sideBSlots} />
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {line.result ? <MatchResultInlineBadge result={line.result} /> : null}
+                          {canEditLine && onSelectMatchForScore ? (
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              onClick={() =>
+                                onSelectMatchForScore({
+                                  matchId: line.matchId,
+                                  title: `${tm.teamA.name} vs ${tm.teamB.name} · ${line.label}`,
+                                  subtitle: dayLabel ?? null,
+                                  sideALabel: formatSideLabel(
+                                    line.sideASlots,
+                                    tm.teamA.name,
+                                    tm.teamA.name,
+                                  ),
+                                  sideBLabel: formatSideLabel(
+                                    line.sideBSlots,
+                                    tm.teamB.name,
+                                    tm.teamB.name,
+                                  ),
+                                  result: line.result ?? null,
+                                })
+                              }
+                            >
+                              {line.result ? "Edit score" : "Enter score"}
+                            </Button>
+                          ) : null}
+                        </div>
+                      </div>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2 text-callout">
-                      <SlotNamesInline slots={line.sideASlots} />
-                      <span className="text-caption text-text-muted">vs</span>
-                      <SlotNamesInline slots={line.sideBSlots} />
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           ))}
@@ -180,22 +279,52 @@ export function PublishedLineupDetails({
     <div className="flex flex-col gap-2.5 border-t border-border pt-3">
       <span className="text-caption font-medium text-text-muted">Published Lineup</span>
       <div className="flex flex-col gap-2">
-        {publishedLineup.poolMatches.map((pm) => (
-          <div
-            key={pm.matchId}
-            className="flex flex-col gap-1.5 rounded-md border border-border bg-bg p-3"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2 text-caption">
-              <span className="font-medium text-text">{pm.court}</span>
-              <span className="font-mono tabular-nums text-text-muted">{pm.formattedTime}</span>
+        {publishedLineup.poolMatches.map((pm) => {
+          const playerAssigned = isPlayerInLine(pm.sideASlots, pm.sideBSlots);
+          const canEditMatch =
+            Boolean(onSelectMatchForScore) && canScoreDay && playerAssigned && !pm.result?.isLocked;
+
+          return (
+            <div
+              key={pm.matchId}
+              className="flex flex-col gap-1.5 rounded-md border border-border bg-bg p-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 text-caption">
+                <span className="font-medium text-text">{pm.court}</span>
+                <span className="font-mono tabular-nums text-text-muted">{pm.formattedTime}</span>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2 text-callout">
+                  <SlotNamesInline slots={pm.sideASlots} />
+                  <span className="text-caption text-text-muted">vs</span>
+                  <SlotNamesInline slots={pm.sideBSlots} />
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {pm.result ? <MatchResultInlineBadge result={pm.result} /> : null}
+                  {canEditMatch && onSelectMatchForScore ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() =>
+                        onSelectMatchForScore({
+                          matchId: pm.matchId,
+                          title: `${pm.court} (${pm.formattedTime})`,
+                          subtitle: dayLabel ?? null,
+                          sideALabel: formatSideLabel(pm.sideASlots, "Side A"),
+                          sideBLabel: formatSideLabel(pm.sideBSlots, "Side B"),
+                          result: pm.result ?? null,
+                        })
+                      }
+                    >
+                      {pm.result ? "Edit score" : "Enter score"}
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2 text-callout">
-              <SlotNamesInline slots={pm.sideASlots} />
-              <span className="text-caption text-text-muted">vs</span>
-              <SlotNamesInline slots={pm.sideBSlots} />
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       {publishedLineup.poolByes.length > 0 ? (
@@ -212,6 +341,35 @@ export function PublishedLineupDetails({
         </div>
       ) : null}
     </div>
+  );
+}
+
+function MatchResultInlineBadge({
+  result,
+}: {
+  result: MatchResultSummary | PublicMatchResultSummary;
+}) {
+  const pillClass =
+    result.outcome === "incomplete"
+      ? "bg-warning-subtle text-warning-text"
+      : result.outcome === "walkover"
+        ? "bg-info-subtle text-info-text"
+        : "bg-success-subtle text-success-text";
+
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      <span
+        className={`rounded-full px-2.5 py-0.5 font-mono tabular-nums text-caption font-medium ${pillClass}`}
+      >
+        {result.formattedScore}
+      </span>
+      {result.isLocked ? (
+        <span className="inline-flex items-center gap-1 rounded-full bg-bg-subtle px-2 py-0.5 text-caption font-medium text-text-muted">
+          <LockIcon className="h-3 w-3" aria-hidden="true" />
+          Locked
+        </span>
+      ) : null}
+    </span>
   );
 }
 

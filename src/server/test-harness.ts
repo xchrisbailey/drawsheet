@@ -66,6 +66,27 @@ import {
   respondToSubInvite,
   sendSubInvite,
 } from "#/features/subs/subs.server.ts";
+import type {
+  MatchResultAuditEntry,
+  MatchResultPayloadInput,
+  MatchResultSummary,
+  SeasonStandings,
+} from "#/features/results/results.schema.ts";
+import {
+  organizerMatchResultKeySchema,
+  organizerMatchResultLockSchema,
+  organizerSubmitMatchResultSchema,
+  playerSubmitMatchResultSchema,
+  seasonStandingsKeySchema,
+} from "#/features/results/results.schema.ts";
+import {
+  clearMatchResultAsOrganizer,
+  getMatchResultAudit,
+  getSeasonStandingsForOrganizer,
+  setMatchResultLockAsOrganizer,
+  submitMatchResultAsOrganizer,
+  submitMatchResultAsPlayer,
+} from "#/features/results/results.server.ts";
 import type { AvailabilityResponse } from "./schema.ts";
 import { resolve } from "node:path";
 import type {
@@ -503,6 +524,30 @@ export type TestVisitor = {
   ): Promise<LeagueDayLineupDetail>;
   getSubInviteByToken(token: string): Promise<SubInviteView>;
   respondToSubInvite(token: string, decision: SubInviteDecision): Promise<RespondToSubInviteResult>;
+  getSeasonStandings(leagueId: string, seasonId: string): Promise<SeasonStandings>;
+  submitOrganizerMatchResult(
+    leagueId: string,
+    seasonId: string,
+    matchId: string,
+    input: MatchResultPayloadInput & { lock?: boolean },
+  ): Promise<MatchResultSummary>;
+  setMatchResultLock(
+    leagueId: string,
+    seasonId: string,
+    matchId: string,
+    isLocked: boolean,
+  ): Promise<MatchResultSummary>;
+  clearMatchResult(leagueId: string, seasonId: string, matchId: string): Promise<void>;
+  getMatchResultAudit(
+    leagueId: string,
+    seasonId: string,
+    matchId: string,
+  ): Promise<{ result: MatchResultSummary | null; audit: Array<MatchResultAuditEntry> }>;
+  submitPlayerMatchResult(
+    token: string,
+    matchId: string,
+    input: MatchResultPayloadInput,
+  ): Promise<MatchResultSummary>;
 };
 
 export type TestHarness = TestVisitor & {
@@ -568,6 +613,11 @@ const validateSendSubInvite = zodValidator(sendSubInviteSchema);
 const validateCancelSubInvite = zodValidator(cancelSubInviteSchema);
 const validateSubInviteToken = zodValidator(subInviteTokenSchema);
 const validateRespondToSubInvite = zodValidator(respondToSubInviteSchema);
+const validateOrganizerSubmitMatchResult = zodValidator(organizerSubmitMatchResultSchema);
+const validateOrganizerMatchResultLock = zodValidator(organizerMatchResultLockSchema);
+const validateOrganizerMatchResultKey = zodValidator(organizerMatchResultKeySchema);
+const validateSeasonStandingsKey = zodValidator(seasonStandingsKeySchema);
+const validatePlayerSubmitMatchResult = zodValidator(playerSubmitMatchResultSchema);
 
 function createVisitor(
   auth: Auth,
@@ -1345,6 +1395,56 @@ function createVisitor(
     async respondToSubInvite(token: string, decision: SubInviteDecision) {
       const parsed = validateRespondToSubInvite({ token, decision });
       return respondToSubInvite(db, clock, notifications, parsed, baseURL);
+    },
+    async getSeasonStandings(leagueId: string, seasonId: string) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateSeasonStandingsKey({ leagueId, seasonId });
+      return getSeasonStandingsForOrganizer(db, organizer.id, parsed.leagueId, parsed.seasonId);
+    },
+    async submitOrganizerMatchResult(
+      leagueId: string,
+      seasonId: string,
+      matchId: string,
+      input: MatchResultPayloadInput & { lock?: boolean },
+    ) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateOrganizerSubmitMatchResult({
+        ...input,
+        leagueId,
+        seasonId,
+        matchId,
+      });
+      return submitMatchResultAsOrganizer(db, clock, organizer.id, parsed);
+    },
+    async setMatchResultLock(
+      leagueId: string,
+      seasonId: string,
+      matchId: string,
+      isLocked: boolean,
+    ) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateOrganizerMatchResultLock({ leagueId, seasonId, matchId, isLocked });
+      return setMatchResultLockAsOrganizer(db, clock, organizer.id, parsed);
+    },
+    async clearMatchResult(leagueId: string, seasonId: string, matchId: string) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateOrganizerMatchResultKey({ leagueId, seasonId, matchId });
+      return clearMatchResultAsOrganizer(db, clock, organizer.id, parsed);
+    },
+    async getMatchResultAudit(leagueId: string, seasonId: string, matchId: string) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateOrganizerMatchResultKey({ leagueId, seasonId, matchId });
+      return getMatchResultAudit(
+        db,
+        organizer.id,
+        parsed.leagueId,
+        parsed.seasonId,
+        parsed.matchId,
+      );
+    },
+    async submitPlayerMatchResult(token: string, matchId: string, input: MatchResultPayloadInput) {
+      const parsed = validatePlayerSubmitMatchResult({ ...input, token, matchId });
+      return submitMatchResultAsPlayer(db, clock, parsed);
     },
   };
 }

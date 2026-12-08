@@ -58,6 +58,7 @@ import {
   getTimezoneShortName,
 } from "#/features/seasons/seasons.schema.ts";
 import type { SeasonDetail, SeasonLeagueDay } from "#/features/seasons/seasons.server.ts";
+import { SeasonStandingsCard } from "#/features/results/components/season-standings-card.tsx";
 import { toAppError } from "#/server/errors.ts";
 import { LeagueDayDialog } from "./league-day-dialog.tsx";
 import { formatRainoutResultNotice, RainoutLeagueDayDialog } from "./rainout-league-day-dialog.tsx";
@@ -80,7 +81,7 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
   const navigate = useNavigate();
   const { season, league, leagueDays, teamMatches, teamByes } = detail;
 
-  const [activeTab, setActiveTab] = useState<"days" | "roster" | "schedule">("days");
+  const [activeTab, setActiveTab] = useState<"days" | "roster" | "schedule" | "standings">("days");
   const [copiedShareLink, setCopiedShareLink] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
@@ -341,13 +342,14 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
       <Tabs
         value={activeTab}
         onValueChange={(next) => {
-          if (next === "days" || next === "roster" || next === "schedule") {
+          if (next === "days" || next === "roster" || next === "schedule" || next === "standings") {
             setActiveTab(next);
           }
         }}
       >
         <TabsList aria-label="Season sections">
           <TabsTab value="days">League Days ({leagueDays.length})</TabsTab>
+          <TabsTab value="standings">Standings</TabsTab>
           {league.format === "team" ? (
             <TabsTab value="schedule">Team Matches ({teamMatches.length})</TabsTab>
           ) : null}
@@ -590,6 +592,16 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
 
         <TabsPanel value="roster" className="pt-4">
           <SeasonRosterPanel detail={detail} onRefresh={refreshSeason} />
+        </TabsPanel>
+
+        <TabsPanel value="standings" className="pt-4">
+          {detail.standings ? (
+            <SeasonStandingsCard standings={detail.standings} />
+          ) : (
+            <Card>
+              <p className="text-callout text-text-muted">Standings unavailable.</p>
+            </Card>
+          )}
         </TabsPanel>
       </Tabs>
 

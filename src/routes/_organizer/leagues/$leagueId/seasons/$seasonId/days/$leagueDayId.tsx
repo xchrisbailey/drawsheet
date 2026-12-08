@@ -6,6 +6,7 @@ import { Card } from "#/components/ui/card.tsx";
 import { availabilityKeys } from "#/features/availability/availability.queries.ts";
 import { LeagueDayLineupWorkspace } from "#/features/lineups/components/league-day-lineup-workspace.tsx";
 import { leagueDayLineupQueryOptions, lineupsKeys } from "#/features/lineups/lineups.queries.ts";
+import { resultsKeys } from "#/features/results/results.queries.ts";
 import { seasonsKeys } from "#/features/seasons/seasons.queries.ts";
 import { toAppError } from "#/server/errors.ts";
 
@@ -37,6 +38,9 @@ function LeagueDayLineupPage() {
     });
     await queryClient.invalidateQueries({
       queryKey: seasonsKeys.detail(leagueId, seasonId),
+    });
+    await queryClient.invalidateQueries({
+      queryKey: resultsKeys.standings(leagueId, seasonId),
     });
     await router.invalidate();
   }

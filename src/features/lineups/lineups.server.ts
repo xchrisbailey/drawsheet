@@ -60,6 +60,8 @@ import {
   makePlayerPairKey,
 } from "./auto-suggest.ts";
 import type { AutoSuggestCandidatePlayer } from "./auto-suggest.ts";
+import type { MatchResultSummary } from "#/features/results/results.schema.ts";
+import { loadMatchResultsForMatches } from "#/features/results/results.server.ts";
 
 export type LineupSlotPlayer = {
   id: string;
@@ -114,6 +116,7 @@ export type TeamLineupLine = {
   formattedTime: string | null;
   sideASlots: Array<LineupSlot>;
   sideBSlots: Array<LineupSlot>;
+  result?: MatchResultSummary | null;
 };
 
 export type TeamMatchLineup = {
@@ -144,6 +147,7 @@ export type PoolMatchLineup = {
   formattedTime: string;
   sideASlots: Array<LineupSlot>;
   sideBSlots: Array<LineupSlot>;
+  result?: MatchResultSummary | null;
 };
 
 export type PoolByePlayer = {
@@ -316,6 +320,11 @@ export async function getLeagueDayLineup(
     .where(eq(match.leagueDayId, dayRow.id))
     .orderBy(asc(match.sortOrder), asc(match.lineNumber), asc(match.createdAt))
     .all();
+
+  const resultByMatchId = loadMatchResultsForMatches(
+    db,
+    matchRows.map((m) => m.id),
+  );
 
   const slotRows = db
     .select()
@@ -507,6 +516,7 @@ export async function getLeagueDayLineup(
           formattedTime,
           sideASlots,
           sideBSlots,
+          result: existingMatch ? (resultByMatchId.get(existingMatch.id) ?? null) : null,
         });
       }
 
@@ -612,6 +622,7 @@ export async function getLeagueDayLineup(
           formattedTime,
           sideASlots,
           sideBSlots,
+          result: resultByMatchId.get(m.id) ?? null,
         });
       }
     } else {

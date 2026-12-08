@@ -2,6 +2,15 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { requireLeagueAccess } from "#/features/leagues/leagues.server.ts";
 import { normalizeOptionalText } from "#/features/players/players.schema.ts";
+import type {
+  PublicMatchResultSummary,
+  SeasonStandings,
+} from "#/features/results/results.schema.ts";
+import {
+  computeSeasonStandings,
+  loadMatchResultsForMatches,
+  toPublicMatchResultSummary,
+} from "#/features/results/results.server.ts";
 import type { Clock } from "#/server/clock.ts";
 import type { Db } from "#/server/db.ts";
 import { AppError } from "#/server/errors.ts";
@@ -175,6 +184,7 @@ export type SeasonDetail = {
   eligibleRegularPlayers: Array<SeasonRosterPlayer>;
   eligibleSubListPlayers: Array<SeasonRosterPlayer>;
   priorSeasons: Array<PriorSeasonOption>;
+  standings?: SeasonStandings;
 };
 
 export type RolloverSummary = {
@@ -214,6 +224,7 @@ export type PublicTeamMatchLine = {
   formattedTime: string | null;
   sideASlots: Array<PublicLineupSlot>;
   sideBSlots: Array<PublicLineupSlot>;
+  result?: PublicMatchResultSummary | null;
 };
 
 export type PublicPoolMatch = {
@@ -224,6 +235,7 @@ export type PublicPoolMatch = {
   formattedTime: string;
   sideASlots: Array<PublicLineupSlot>;
   sideBSlots: Array<PublicLineupSlot>;
+  result?: PublicMatchResultSummary | null;
 };
 
 export type PublicPublishedLineup = {
@@ -297,6 +309,7 @@ export type PublicSeasonView =
       }>;
       poolPlayers: Array<PublicSeasonPlayer>;
       subListPlayers: Array<PublicSeasonPlayer>;
+      standings?: SeasonStandings;
     };
 
 function hashShareToken(token: string): string {
@@ -773,6 +786,7 @@ export async function getSeasonDetail(
       rosterCount: s.rosterCount,
       subListCount: s.subListCount,
     })),
+    standings: computeSeasonStandings(db, seasonId),
   };
 }
 
@@ -3077,6 +3091,10 @@ export function loadPublicSeasonLeagueDays(
           .orderBy(asc(match.sortOrder), asc(match.lineNumber), asc(match.createdAt))
           .all()
       : [];
+  const publishedResultsByMatchId = loadMatchResultsForMatches(
+    db,
+    publishedMatchRows.map((m) => m.id),
+  );
   const publishedSlotRows =
     publishedDayIds.length > 0
       ? db
@@ -3160,6 +3178,7 @@ export function loadPublicSeasonLeagueDays(
             ? `${formatCourtTimeShort(d.date, m.startTime, timezone)} ${tzAbbr}`
             : null;
           const list = byTeamMatch.get(m.teamMatchId) ?? [];
+          const matchResultRow = publishedResultsByMatchId.get(m.id);
           list.push({
             matchId: m.id,
             lineNumber: m.lineNumber,
@@ -3169,6 +3188,7 @@ export function loadPublicSeasonLeagueDays(
             formattedTime,
             sideASlots: buildPublicSideSlots(m.id, "a", slotsPerSide, slotByKey, publicPlayerMap),
             sideBSlots: buildPublicSideSlots(m.id, "b", slotsPerSide, slotByKey, publicPlayerMap),
+            result: matchResultRow ? toPublicMatchResultSummary(matchResultRow) : null,
           });
           byTeamMatch.set(m.teamMatchId, list);
         }
@@ -3189,6 +3209,7 @@ export function loadPublicSeasonLeagueDays(
           .filter((m) => m.teamMatchId === null)
           .map((m) => {
             const startTime = m.startTime ?? d.courtSlots[0]?.startTime ?? "18:00";
+            const matchResultRow = publishedResultsByMatchId.get(m.id);
             return {
               matchId: m.id,
               sortOrder: m.sortOrder,
@@ -3197,6 +3218,7 @@ export function loadPublicSeasonLeagueDays(
               formattedTime: `${formatCourtTimeShort(d.date, startTime, timezone)} ${tzAbbr}`,
               sideASlots: buildPublicSideSlots(m.id, "a", slotsPerSide, slotByKey, publicPlayerMap),
               sideBSlots: buildPublicSideSlots(m.id, "b", slotsPerSide, slotByKey, publicPlayerMap),
+              result: matchResultRow ? toPublicMatchResultSummary(matchResultRow) : null,
             };
           });
 
@@ -3371,5 +3393,6 @@ export async function getPublicSeasonByToken(db: Db, token: string): Promise<Pub
     teams,
     poolPlayers,
     subListPlayers,
+    standings: computeSeasonStandings(db, seasonRow.id),
   };
 }

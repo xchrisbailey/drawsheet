@@ -241,3 +241,59 @@ export const seasonSubMember = sqliteTable(
     index("season_sub_member_playerId_idx").on(table.playerId),
   ],
 );
+
+export const teamMatch = sqliteTable(
+  "team_match",
+  {
+    id: text("id").primaryKey(),
+    seasonId: text("season_id")
+      .notNull()
+      .references(() => season.id, { onDelete: "cascade" }),
+    leagueId: text("league_id")
+      .notNull()
+      .references(() => league.id, { onDelete: "cascade" }),
+    leagueDayId: text("league_day_id")
+      .notNull()
+      .references(() => leagueDay.id, { onDelete: "cascade" }),
+    teamAId: text("team_a_id")
+      .notNull()
+      .references(() => team.id, { onDelete: "cascade" }),
+    teamBId: text("team_b_id")
+      .notNull()
+      .references(() => team.id, { onDelete: "cascade" }),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [
+    index("team_match_seasonId_idx").on(table.seasonId),
+    index("team_match_leagueDayId_idx").on(table.leagueDayId),
+    index("team_match_teamAId_idx").on(table.teamAId),
+    index("team_match_teamBId_idx").on(table.teamBId),
+  ],
+);
+
+export const teamBye = sqliteTable(
+  "team_bye",
+  {
+    id: text("id").primaryKey(),
+    seasonId: text("season_id")
+      .notNull()
+      .references(() => season.id, { onDelete: "cascade" }),
+    leagueId: text("league_id")
+      .notNull()
+      .references(() => league.id, { onDelete: "cascade" }),
+    leagueDayId: text("league_day_id")
+      .notNull()
+      .references(() => leagueDay.id, { onDelete: "cascade" }),
+    teamId: text("team_id")
+      .notNull()
+      .references(() => team.id, { onDelete: "cascade" }),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [
+    index("team_bye_seasonId_idx").on(table.seasonId),
+    index("team_bye_leagueDayId_idx").on(table.leagueDayId),
+    uniqueIndex("team_bye_day_team_idx").on(table.leagueDayId, table.teamId),
+  ],
+);

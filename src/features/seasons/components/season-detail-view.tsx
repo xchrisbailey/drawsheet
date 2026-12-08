@@ -59,6 +59,7 @@ import type { SeasonDetail, SeasonLeagueDay } from "#/features/seasons/seasons.s
 import { toAppError } from "#/server/errors.ts";
 import { LeagueDayDialog } from "./league-day-dialog.tsx";
 import { SeasonRosterPanel } from "./season-roster-panel.tsx";
+import { TeamSchedulePanel } from "./team-schedule-panel.tsx";
 
 const WEEKDAY_OPTIONS = [
   { value: "0", label: "Sun", fullLabel: "Sunday" },
@@ -74,9 +75,9 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
   const queryClient = useQueryClient();
   const router = useRouter();
   const navigate = useNavigate();
-  const { season, league, leagueDays } = detail;
+  const { season, league, leagueDays, teamMatches, teamByes } = detail;
 
-  const [activeTab, setActiveTab] = useState<"days" | "roster">("days");
+  const [activeTab, setActiveTab] = useState<"days" | "roster" | "schedule">("days");
   const [copiedShareLink, setCopiedShareLink] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
@@ -336,13 +337,16 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
       <Tabs
         value={activeTab}
         onValueChange={(next) => {
-          if (next === "days" || next === "roster") {
+          if (next === "days" || next === "roster" || next === "schedule") {
             setActiveTab(next);
           }
         }}
       >
         <TabsList aria-label="Season sections">
           <TabsTab value="days">League Days ({leagueDays.length})</TabsTab>
+          {league.format === "team" ? (
+            <TabsTab value="schedule">Team Matches ({teamMatches.length})</TabsTab>
+          ) : null}
           <TabsTab value="roster">{rosterTabLabel}</TabsTab>
           <TabsIndicator />
         </TabsList>
@@ -466,6 +470,37 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
                           </div>
                         ))}
                       </div>
+
+                      {league.format === "team"
+                        ? (() => {
+                            const dayMatches = teamMatches.filter((m) => m.leagueDayId === day.id);
+                            const dayByes = teamByes.filter((b) => b.leagueDayId === day.id);
+                            if (dayMatches.length === 0 && dayByes.length === 0) {
+                              return null;
+                            }
+                            return (
+                              <div className="flex flex-wrap items-center gap-2 border-t border-border pt-2.5 text-callout">
+                                {dayMatches.map((match) => (
+                                  <span
+                                    key={match.id}
+                                    className="rounded-md bg-bg-subtle px-2.5 py-1 text-text"
+                                  >
+                                    {match.teamA.name} <span className="text-text-muted">vs</span>{" "}
+                                    {match.teamB.name}
+                                  </span>
+                                ))}
+                                {dayByes.map((bye) => (
+                                  <span
+                                    key={bye.id}
+                                    className="rounded-full bg-bg-subtle px-2.5 py-1 text-caption font-medium text-text-muted"
+                                  >
+                                    Bye: {bye.teamName}
+                                  </span>
+                                ))}
+                              </div>
+                            );
+                          })()
+                        : null}
                     </Card>
                   );
                 })}
@@ -473,6 +508,16 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
             )}
           </div>
         </TabsPanel>
+
+        {league.format === "team" ? (
+          <TabsPanel value="schedule" className="pt-4">
+            <TeamSchedulePanel
+              detail={detail}
+              onRefresh={refreshSeason}
+              onNavigateTab={setActiveTab}
+            />
+          </TabsPanel>
+        ) : null}
 
         <TabsPanel value="roster" className="pt-4">
           <SeasonRosterPanel detail={detail} onRefresh={refreshSeason} />

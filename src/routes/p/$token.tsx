@@ -54,7 +54,7 @@ function PlayerMagicLinkPage() {
     );
   }
 
-  const { league, player, rosterPlayers, subListPlayers } = portal;
+  const { league, player, rosterPlayers, subListPlayers, seasons } = portal;
 
   return (
     <div className="min-h-dvh bg-bg flex flex-col">
@@ -130,12 +130,120 @@ function PlayerMagicLinkPage() {
             <Card className="flex flex-col gap-3">
               <div className="flex items-center gap-2">
                 <CalendarIcon className="h-4 w-4 text-text-muted" aria-hidden="true" />
-                <h2 className="text-title3 text-text">Upcoming League Days</h2>
+                <h2 className="text-title3 text-text">Season Schedule &amp; League Days</h2>
               </div>
-              <p className="text-callout text-text-muted">
-                No Season schedule is published yet. Once your Organizer adds League Days, you will
-                be able to answer Availability and view Lineups right here.
-              </p>
+              {seasons.length === 0 || seasons.every((s) => s.leagueDays.length === 0) ? (
+                <p className="text-callout text-text-muted">
+                  No Season schedule is published yet. Once your Organizer adds League Days, you
+                  will see your schedule and upcoming Team Matches right here.
+                </p>
+              ) : (
+                <div className="flex flex-col gap-4">
+                  {seasons.map((season) => (
+                    <div key={season.id} className="flex flex-col gap-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-col">
+                          <span className="text-callout font-medium text-text">{season.name}</span>
+                          <span className="font-mono tabular-nums text-caption text-text-muted">
+                            {season.startDate} to {season.endDate}
+                          </span>
+                        </div>
+                        {season.playerTeam ? (
+                          <span className="rounded-full bg-primary-subtle px-2.5 py-0.5 text-caption font-medium text-primary-text">
+                            Team: {season.playerTeam.name}
+                          </span>
+                        ) : null}
+                      </div>
+
+                      {season.leagueDays.length === 0 ? (
+                        <p className="text-callout text-text-muted">
+                          No League Days scheduled in {season.name} yet.
+                        </p>
+                      ) : (
+                        <ul className="flex flex-col divide-y divide-border rounded-md border border-border bg-bg">
+                          {season.leagueDays.map((day) => {
+                            const playerMatch = season.playerTeam
+                              ? day.teamMatches.find(
+                                  (m) =>
+                                    m.teamA.id === season.playerTeam?.id ||
+                                    m.teamB.id === season.playerTeam?.id,
+                                )
+                              : undefined;
+                            const playerOnBye = season.playerTeam
+                              ? day.teamByes.some((b) => b.teamId === season.playerTeam?.id)
+                              : false;
+
+                            return (
+                              <li key={day.id} className="flex flex-col gap-2 px-3 py-2.5">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="text-callout font-medium text-text">
+                                      {day.formattedDate}
+                                    </span>
+                                    <span className="font-mono tabular-nums text-caption text-text-muted">
+                                      {day.date}
+                                    </span>
+                                  </div>
+                                  {day.status !== "scheduled" ? (
+                                    <span className="rounded-full bg-warning-subtle px-2 py-0.5 text-caption font-medium text-warning-text capitalize">
+                                      {day.status}
+                                    </span>
+                                  ) : playerMatch && season.playerTeam ? (
+                                    <span className="rounded-full bg-primary-subtle px-2.5 py-0.5 text-caption font-medium text-primary-text">
+                                      vs{" "}
+                                      {playerMatch.teamA.id === season.playerTeam.id
+                                        ? playerMatch.teamB.name
+                                        : playerMatch.teamA.name}
+                                    </span>
+                                  ) : playerOnBye ? (
+                                    <span className="rounded-full bg-bg-subtle px-2.5 py-0.5 text-caption font-medium text-text-muted">
+                                      Bye
+                                    </span>
+                                  ) : null}
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-2 text-caption text-text-muted">
+                                  <span>{day.venue}</span>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="font-mono tabular-nums">
+                                    {day.courtSlots
+                                      .map((slot) => `${slot.court} ${slot.formattedTime}`)
+                                      .join(", ")}{" "}
+                                    {day.timezoneAbbr}
+                                  </span>
+                                </div>
+
+                                {league.format === "team" &&
+                                (day.teamMatches.length > 0 || day.teamByes.length > 0) ? (
+                                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                    {day.teamMatches.map((m) => (
+                                      <span
+                                        key={m.id}
+                                        className="rounded-sm bg-bg-subtle px-2 py-0.5 text-caption text-text"
+                                      >
+                                        {m.teamA.name} <span className="text-text-muted">vs</span>{" "}
+                                        {m.teamB.name}
+                                      </span>
+                                    ))}
+                                    {day.teamByes.map((b) => (
+                                      <span
+                                        key={b.id}
+                                        className="rounded-full bg-bg-subtle px-2 py-0.5 text-caption text-text-muted"
+                                      >
+                                        Bye: {b.teamName}
+                                      </span>
+                                    ))}
+                                  </div>
+                                ) : null}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
             </Card>
           </div>
 

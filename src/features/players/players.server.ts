@@ -1,6 +1,8 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { and, asc, desc, eq, ne } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
 import { requireLeagueAccess } from "#/features/leagues/leagues.server.ts";
+import type { PublicSeasonLeagueDay, TeamRef } from "#/features/seasons/seasons.server.ts";
+import { loadPublicSeasonLeagueDays } from "#/features/seasons/seasons.server.ts";
 import type { Clock } from "#/server/clock.ts";
 import type { Db } from "#/server/db.ts";
 import { AppError } from "#/server/errors.ts";
@@ -10,7 +12,7 @@ import type {
   LeagueFormat,
   PlayerNotificationChannel,
 } from "#/server/schema.ts";
-import { league, player } from "#/server/schema.ts";
+import { league, player, season, team, teamMember } from "#/server/schema.ts";
 import type { ParsedPlayerInput } from "./players.schema.ts";
 import {
   isValidEmail,
@@ -89,6 +91,15 @@ export type PublicRosterPlayer = {
   isSubList: boolean;
 };
 
+export type PlayerPortalSeason = {
+  id: string;
+  name: string;
+  startDate: string;
+  endDate: string;
+  playerTeam: TeamRef | null;
+  leagueDays: Array<PublicSeasonLeagueDay>;
+};
+
 export type PlayerPortalView =
   | { status: "invalid" }
   | { status: "inactive" }
@@ -112,6 +123,7 @@ export type PlayerPortalView =
       };
       rosterPlayers: Array<PublicRosterPlayer>;
       subListPlayers: Array<PublicRosterPlayer>;
+      seasons: Array<PlayerPortalSeason>;
     };
 
 function hashMagicToken(token: string): string {
@@ -903,6 +915,46 @@ export async function getPlayerPortalByToken(db: Db, token: string): Promise<Pla
     }
   }
 
+  const seasonRows = db
+    .select({
+      id: season.id,
+      name: season.name,
+      startDate: season.startDate,
+      endDate: season.endDate,
+    })
+    .from(season)
+    .where(eq(season.leagueId, foundLeague.id))
+    .orderBy(desc(season.startDate), desc(season.createdAt))
+    .all();
+
+  const playerTeamBySeason = new Map<string, TeamRef>();
+  if (foundLeague.format === "team" && seasonRows.length > 0) {
+    const seasonIds = seasonRows.map((s) => s.id);
+    const memberships = db
+      .select({
+        seasonId: teamMember.seasonId,
+        teamId: team.id,
+        teamName: team.name,
+      })
+      .from(teamMember)
+      .innerJoin(team, eq(teamMember.teamId, team.id))
+      .where(and(inArray(teamMember.seasonId, seasonIds), eq(teamMember.playerId, foundPlayer.id)))
+      .all();
+
+    for (const m of memberships) {
+      playerTeamBySeason.set(m.seasonId, { id: m.teamId, name: m.teamName });
+    }
+  }
+
+  const seasons: Array<PlayerPortalSeason> = seasonRows.map((s) => ({
+    id: s.id,
+    name: s.name,
+    startDate: s.startDate,
+    endDate: s.endDate,
+    playerTeam: playerTeamBySeason.get(s.id) ?? null,
+    leagueDays: loadPublicSeasonLeagueDays(db, s.id, foundLeague.timezone, foundLeague.format),
+  }));
+
   return {
     status: "valid",
     league: foundLeague,
@@ -915,5 +967,6 @@ export async function getPlayerPortalByToken(db: Db, token: string): Promise<Pla
     },
     rosterPlayers,
     subListPlayers,
+    seasons,
   };
 }

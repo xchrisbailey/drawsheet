@@ -141,6 +141,35 @@ function PublicSeasonPage() {
                         </div>
                       ))}
                     </div>
+
+                    {league.format === "team" &&
+                    (day.teamMatches.length > 0 || day.teamByes.length > 0) ? (
+                      <div className="flex flex-col gap-2 border-t border-border pt-3">
+                        <span className="text-caption font-medium text-text-muted">
+                          Team Matches
+                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {day.teamMatches.map((match) => (
+                            <div
+                              key={match.id}
+                              className="inline-flex items-center gap-1.5 rounded-md border border-border bg-bg px-3 py-1.5 text-callout"
+                            >
+                              <span className="font-medium text-text">{match.teamA.name}</span>
+                              <span className="text-text-muted">vs</span>
+                              <span className="font-medium text-text">{match.teamB.name}</span>
+                            </div>
+                          ))}
+                          {day.teamByes.map((bye) => (
+                            <span
+                              key={bye.id}
+                              className="rounded-full bg-bg-subtle px-3 py-1 text-caption font-medium text-text-muted"
+                            >
+                              Bye: {bye.teamName}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
                   </Card>
                 ))}
               </div>

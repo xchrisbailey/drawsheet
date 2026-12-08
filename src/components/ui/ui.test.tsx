@@ -53,6 +53,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from "./tabs.tsx";
 import { Textarea } from "./textarea.tsx";
 import { ThemeSwitcher } from "./theme-switcher.tsx";
+import { Toggle, ToggleGroup } from "./toggle.tsx";
 
 describe("UI wrappers (@ui-sdk/react + @ui-sdk/core/testing)", () => {
   it("Button handles click, keyboard activation, focusableWhenDisabled, and async pending state", async () => {
@@ -501,5 +502,47 @@ describe("UI wrappers (@ui-sdk/react + @ui-sdk/core/testing)", () => {
     await user.keyboard(" ");
     expect(onCheckedChange).toHaveBeenCalledWith(true, expect.anything());
     expect(checkbox.getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("ToggleGroup and Toggle support multi-select weekday toggles, roving arrow focus, and Space/Enter activation", async () => {
+    const user = userEvent.setup();
+    const onValueChange = vi.fn();
+
+    render(
+      <ToggleGroup
+        multiple
+        defaultValue={["tue"]}
+        aria-label="League Day weekdays"
+        onValueChange={onValueChange}
+      >
+        <Toggle value="mon" aria-label="Monday">
+          Mon
+        </Toggle>
+        <Toggle value="tue" aria-label="Tuesday">
+          Tue
+        </Toggle>
+        <Toggle value="thu" aria-label="Thursday">
+          Thu
+        </Toggle>
+      </ToggleGroup>,
+    );
+
+    const group = screen.getByRole("group", { name: "League Day weekdays" });
+    expect(group.isConnected).toBe(true);
+
+    const mon = screen.getByRole("button", { name: "Monday" });
+    const tue = screen.getByRole("button", { name: "Tuesday" });
+    const thu = screen.getByRole("button", { name: "Thursday" });
+
+    expect(tue.getAttribute("aria-pressed")).toBe("true");
+    expect(mon.getAttribute("aria-pressed")).toBe("false");
+
+    tue.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(document.activeElement).toBe(thu);
+
+    await user.keyboard(" ");
+    expect(onValueChange).toHaveBeenLastCalledWith(["tue", "thu"], expect.anything());
+    expect(thu.getAttribute("aria-pressed")).toBe("true");
   });
 });

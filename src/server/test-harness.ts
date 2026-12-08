@@ -77,6 +77,63 @@ import {
   setPlayerSubList,
   updatePlayer,
 } from "#/features/players/players.server.ts";
+import type {
+  AddLeagueDayInput,
+  CreateSeasonInput,
+  GenerateLeagueDaysInput,
+  UpdateLeagueDayInput,
+  UpdateSeasonInput,
+} from "#/features/seasons/seasons.schema.ts";
+import {
+  addLeagueDaySchema,
+  createSeasonSchema,
+  createTeamSchema,
+  enrollPoolPlayersSchema,
+  enrollSeasonSubPlayersSchema,
+  generateLeagueDaysSchema,
+  leagueDayActionSchema,
+  removePoolPlayerSchema,
+  removeSeasonSubPlayerSchema,
+  rolloverSeasonSchema,
+  seasonActionSchema,
+  seasonShareTokenSchema,
+  teamActionSchema,
+  teamMemberSchema,
+  updateLeagueDaySchema,
+  updateSeasonSchema,
+  updateTeamSchema,
+} from "#/features/seasons/seasons.schema.ts";
+import type {
+  PublicSeasonView,
+  RolloverResult,
+  SeasonDetail,
+  SeasonLeagueDay,
+  SeasonSummary,
+  SeasonTeam,
+} from "#/features/seasons/seasons.server.ts";
+import {
+  addLeagueDay,
+  assignPlayerToTeam,
+  createSeason,
+  createTeam,
+  deleteLeagueDay,
+  deleteSeason,
+  deleteTeam,
+  enrollPoolPlayers,
+  enrollSeasonSubPlayers,
+  generateLeagueDays,
+  getPublicSeasonByToken,
+  getSeasonDetail,
+  listLeagueSeasons,
+  regenerateSeasonShareLink,
+  removePlayerFromTeam,
+  removePoolPlayer,
+  removeSeasonSubPlayer,
+  rolloverFromSeason,
+  updateLeagueDay,
+  updateSeason,
+  updateTeam,
+} from "#/features/seasons/seasons.server.ts";
 import type { FakeClock } from "./clock.ts";
 import { createFakeClock } from "./clock.ts";
 import type { Auth } from "./create-auth.ts";
@@ -179,6 +236,66 @@ export type TestVisitor = {
     input: Omit<BulkImportInput, "leagueId">,
   ): Promise<BulkImportCommitResult>;
   getPlayerPortalByToken(token: string): Promise<PlayerPortalView>;
+  listSeasons(leagueId: string): Promise<Array<SeasonSummary>>;
+  getSeasonDetail(leagueId: string, seasonId: string): Promise<SeasonDetail>;
+  createSeason(leagueId: string, input: Omit<CreateSeasonInput, "leagueId">): Promise<SeasonDetail>;
+  updateSeason(
+    leagueId: string,
+    seasonId: string,
+    input: Omit<UpdateSeasonInput, "leagueId" | "seasonId">,
+  ): Promise<SeasonDetail>;
+  deleteSeason(leagueId: string, seasonId: string): Promise<void>;
+  regenerateSeasonShareLink(leagueId: string, seasonId: string): Promise<SeasonSummary>;
+  addLeagueDay(
+    leagueId: string,
+    seasonId: string,
+    input: Omit<AddLeagueDayInput, "leagueId" | "seasonId">,
+  ): Promise<SeasonLeagueDay>;
+  generateLeagueDays(
+    leagueId: string,
+    seasonId: string,
+    input: Omit<GenerateLeagueDaysInput, "leagueId" | "seasonId">,
+  ): Promise<{ addedDays: Array<SeasonLeagueDay>; skippedDates: Array<string> }>;
+  updateLeagueDay(
+    leagueId: string,
+    seasonId: string,
+    leagueDayId: string,
+    input: Omit<UpdateLeagueDayInput, "leagueId" | "seasonId" | "leagueDayId">,
+  ): Promise<SeasonLeagueDay>;
+  deleteLeagueDay(leagueId: string, seasonId: string, leagueDayId: string): Promise<void>;
+  createTeam(leagueId: string, seasonId: string, name: string): Promise<SeasonTeam>;
+  updateTeam(leagueId: string, seasonId: string, teamId: string, name: string): Promise<SeasonTeam>;
+  deleteTeam(leagueId: string, seasonId: string, teamId: string): Promise<void>;
+  assignPlayerToTeam(
+    leagueId: string,
+    seasonId: string,
+    teamId: string,
+    playerId: string,
+  ): Promise<SeasonTeam>;
+  removePlayerFromTeam(
+    leagueId: string,
+    seasonId: string,
+    teamId: string,
+    playerId: string,
+  ): Promise<void>;
+  enrollPoolPlayers(
+    leagueId: string,
+    seasonId: string,
+    playerIds: Array<string>,
+  ): Promise<SeasonDetail>;
+  removePoolPlayer(leagueId: string, seasonId: string, playerId: string): Promise<void>;
+  enrollSeasonSubPlayers(
+    leagueId: string,
+    seasonId: string,
+    playerIds: Array<string>,
+  ): Promise<SeasonDetail>;
+  removeSeasonSubPlayer(leagueId: string, seasonId: string, playerId: string): Promise<void>;
+  rolloverFromSeason(
+    leagueId: string,
+    seasonId: string,
+    sourceSeasonId: string,
+  ): Promise<RolloverResult>;
+  getPublicSeasonByToken(token: string): Promise<PublicSeasonView>;
 };
 
 export type TestHarness = TestVisitor & {
@@ -204,6 +321,23 @@ const validateSetPlayerActive = zodValidator(setPlayerActiveSchema);
 const validateSetPlayerSubList = zodValidator(setPlayerSubListSchema);
 const validateBulkImportPlayers = zodValidator(bulkImportPlayersSchema);
 const validatePlayerMagicToken = zodValidator(playerMagicTokenSchema);
+const validateCreateSeason = zodValidator(createSeasonSchema);
+const validateUpdateSeason = zodValidator(updateSeasonSchema);
+const validateSeasonAction = zodValidator(seasonActionSchema);
+const validateAddLeagueDay = zodValidator(addLeagueDaySchema);
+const validateGenerateLeagueDays = zodValidator(generateLeagueDaysSchema);
+const validateUpdateLeagueDay = zodValidator(updateLeagueDaySchema);
+const validateLeagueDayAction = zodValidator(leagueDayActionSchema);
+const validateCreateTeam = zodValidator(createTeamSchema);
+const validateUpdateTeam = zodValidator(updateTeamSchema);
+const validateTeamAction = zodValidator(teamActionSchema);
+const validateTeamMember = zodValidator(teamMemberSchema);
+const validateEnrollPoolPlayers = zodValidator(enrollPoolPlayersSchema);
+const validateRemovePoolPlayer = zodValidator(removePoolPlayerSchema);
+const validateEnrollSeasonSubPlayers = zodValidator(enrollSeasonSubPlayersSchema);
+const validateRemoveSeasonSubPlayer = zodValidator(removeSeasonSubPlayerSchema);
+const validateRolloverSeason = zodValidator(rolloverSeasonSchema);
+const validateSeasonShareToken = zodValidator(seasonShareTokenSchema);
 
 function createVisitor(auth: Auth, db: Db, clock: FakeClock, baseURL: string): TestVisitor {
   const jar = new CookieJar();
@@ -369,6 +503,212 @@ function createVisitor(auth: Auth, db: Db, clock: FakeClock, baseURL: string): T
     async getPlayerPortalByToken(token: string) {
       const parsed = validatePlayerMagicToken({ token });
       return getPlayerPortalByToken(db, parsed.token);
+    },
+    async listSeasons(leagueId: string) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateLeagueId({ leagueId });
+      return listLeagueSeasons(db, organizer.id, parsed.leagueId, baseURL);
+    },
+    async getSeasonDetail(leagueId: string, seasonId: string) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateSeasonAction({ leagueId, seasonId });
+      return getSeasonDetail(db, organizer.id, parsed.leagueId, parsed.seasonId, baseURL);
+    },
+    async createSeason(leagueId: string, input: Omit<CreateSeasonInput, "leagueId">) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateCreateSeason({ ...input, leagueId });
+      return createSeason(db, clock, organizer.id, parsed.leagueId, parsed, baseURL);
+    },
+    async updateSeason(
+      leagueId: string,
+      seasonId: string,
+      input: Omit<UpdateSeasonInput, "leagueId" | "seasonId">,
+    ) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateUpdateSeason({ ...input, leagueId, seasonId });
+      return updateSeason(
+        db,
+        clock,
+        organizer.id,
+        parsed.leagueId,
+        parsed.seasonId,
+        parsed,
+        baseURL,
+      );
+    },
+    async deleteSeason(leagueId: string, seasonId: string) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateSeasonAction({ leagueId, seasonId });
+      return deleteSeason(db, organizer.id, parsed.leagueId, parsed.seasonId);
+    },
+    async regenerateSeasonShareLink(leagueId: string, seasonId: string) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateSeasonAction({ leagueId, seasonId });
+      return regenerateSeasonShareLink(
+        db,
+        clock,
+        organizer.id,
+        parsed.leagueId,
+        parsed.seasonId,
+        baseURL,
+      );
+    },
+    async addLeagueDay(
+      leagueId: string,
+      seasonId: string,
+      input: Omit<AddLeagueDayInput, "leagueId" | "seasonId">,
+    ) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateAddLeagueDay({ ...input, leagueId, seasonId });
+      return addLeagueDay(db, clock, organizer.id, parsed.leagueId, parsed.seasonId, parsed);
+    },
+    async generateLeagueDays(
+      leagueId: string,
+      seasonId: string,
+      input: Omit<GenerateLeagueDaysInput, "leagueId" | "seasonId">,
+    ) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateGenerateLeagueDays({ ...input, leagueId, seasonId });
+      return generateLeagueDays(db, clock, organizer.id, parsed.leagueId, parsed.seasonId, parsed);
+    },
+    async updateLeagueDay(
+      leagueId: string,
+      seasonId: string,
+      leagueDayId: string,
+      input: Omit<UpdateLeagueDayInput, "leagueId" | "seasonId" | "leagueDayId">,
+    ) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateUpdateLeagueDay({ ...input, leagueId, seasonId, leagueDayId });
+      return updateLeagueDay(
+        db,
+        clock,
+        organizer.id,
+        parsed.leagueId,
+        parsed.seasonId,
+        parsed.leagueDayId,
+        parsed,
+      );
+    },
+    async deleteLeagueDay(leagueId: string, seasonId: string, leagueDayId: string) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateLeagueDayAction({ leagueId, seasonId, leagueDayId });
+      return deleteLeagueDay(
+        db,
+        organizer.id,
+        parsed.leagueId,
+        parsed.seasonId,
+        parsed.leagueDayId,
+      );
+    },
+    async createTeam(leagueId: string, seasonId: string, name: string) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateCreateTeam({ leagueId, seasonId, name });
+      return createTeam(db, clock, organizer.id, parsed.leagueId, parsed.seasonId, parsed.name);
+    },
+    async updateTeam(leagueId: string, seasonId: string, teamId: string, name: string) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateUpdateTeam({ leagueId, seasonId, teamId, name });
+      return updateTeam(
+        db,
+        clock,
+        organizer.id,
+        parsed.leagueId,
+        parsed.seasonId,
+        parsed.teamId,
+        parsed.name,
+      );
+    },
+    async deleteTeam(leagueId: string, seasonId: string, teamId: string) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateTeamAction({ leagueId, seasonId, teamId });
+      return deleteTeam(db, organizer.id, parsed.leagueId, parsed.seasonId, parsed.teamId);
+    },
+    async assignPlayerToTeam(leagueId: string, seasonId: string, teamId: string, playerId: string) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateTeamMember({ leagueId, seasonId, teamId, playerId });
+      return assignPlayerToTeam(
+        db,
+        clock,
+        organizer.id,
+        parsed.leagueId,
+        parsed.seasonId,
+        parsed.teamId,
+        parsed.playerId,
+      );
+    },
+    async removePlayerFromTeam(
+      leagueId: string,
+      seasonId: string,
+      teamId: string,
+      playerId: string,
+    ) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateTeamMember({ leagueId, seasonId, teamId, playerId });
+      return removePlayerFromTeam(
+        db,
+        organizer.id,
+        parsed.leagueId,
+        parsed.seasonId,
+        parsed.teamId,
+        parsed.playerId,
+      );
+    },
+    async enrollPoolPlayers(leagueId: string, seasonId: string, playerIds: Array<string>) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateEnrollPoolPlayers({ leagueId, seasonId, playerIds });
+      return enrollPoolPlayers(
+        db,
+        clock,
+        organizer.id,
+        parsed.leagueId,
+        parsed.seasonId,
+        parsed.playerIds,
+      );
+    },
+    async removePoolPlayer(leagueId: string, seasonId: string, playerId: string) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateRemovePoolPlayer({ leagueId, seasonId, playerId });
+      return removePoolPlayer(db, organizer.id, parsed.leagueId, parsed.seasonId, parsed.playerId);
+    },
+    async enrollSeasonSubPlayers(leagueId: string, seasonId: string, playerIds: Array<string>) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateEnrollSeasonSubPlayers({ leagueId, seasonId, playerIds });
+      return enrollSeasonSubPlayers(
+        db,
+        clock,
+        organizer.id,
+        parsed.leagueId,
+        parsed.seasonId,
+        parsed.playerIds,
+      );
+    },
+    async removeSeasonSubPlayer(leagueId: string, seasonId: string, playerId: string) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateRemoveSeasonSubPlayer({ leagueId, seasonId, playerId });
+      return removeSeasonSubPlayer(
+        db,
+        organizer.id,
+        parsed.leagueId,
+        parsed.seasonId,
+        parsed.playerId,
+      );
+    },
+    async rolloverFromSeason(leagueId: string, seasonId: string, sourceSeasonId: string) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateRolloverSeason({ leagueId, seasonId, sourceSeasonId });
+      return rolloverFromSeason(
+        db,
+        clock,
+        organizer.id,
+        parsed.leagueId,
+        parsed.seasonId,
+        parsed.sourceSeasonId,
+        baseURL,
+      );
+    },
+    async getPublicSeasonByToken(token: string) {
+      const parsed = validateSeasonShareToken({ token });
+      return getPublicSeasonByToken(db, parsed.token);
     },
   };
 }

@@ -1,12 +1,30 @@
-import { league, leagueInvite, leagueOrganizer, player } from "./app-schema.ts";
+import {
+  league,
+  leagueDay,
+  leagueInvite,
+  leagueOrganizer,
+  player,
+  season,
+  seasonPoolMember,
+  seasonSubMember,
+  team,
+  teamMember,
+} from "./app-schema.ts";
 import { account, session, user, verification } from "./auth-schema.ts";
 
 export {
   league,
+  leagueDay,
   leagueInvite,
   leagueOrganizer,
   player,
+  season,
+  seasonPoolMember,
+  seasonSubMember,
+  team,
+  teamMember,
   type CourtSlot,
+  type LeagueDayStatus,
   type LeagueDiscipline,
   type LeagueFormat,
   type PlayerNotificationChannel,
@@ -23,4 +41,10 @@ export const schema = {
   leagueOrganizer,
   leagueInvite,
   player,
+  season,
+  leagueDay,
+  team,
+  teamMember,
+  seasonPoolMember,
+  seasonSubMember,
 };

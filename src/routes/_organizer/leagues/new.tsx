@@ -18,7 +18,7 @@ function NewLeaguePage() {
       <div className="flex flex-col gap-2">
         <Link
           to="/"
-          className="inline-flex w-fit items-center gap-1.5 text-callout text-text-muted hover:text-text no-underline outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-xs"
+          className="inline-flex w-fit items-center gap-1.5 text-callout text-text-muted hover:text-text no-underline outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-xs"
         >
           <ArrowLeftIcon className="h-4 w-4" aria-hidden="true" />
           All Leagues

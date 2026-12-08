@@ -23,7 +23,7 @@ const SIZE_CLASSES: Record<ButtonSize, string> = {
 };
 
 const BASE_CLASSES =
-  "inline-flex items-center justify-center rounded-md font-medium select-none touch-manipulation transition-[background-color,border-color,color,transform,opacity] duration-150 ease-out outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary data-disabled:opacity-50 data-disabled:pointer-events-none data-pending:opacity-80 data-pending:cursor-wait";
+  "inline-flex items-center justify-center rounded-md font-medium select-none touch-manipulation transition-[background-color,border-color,color,transform,opacity] duration-150 ease-out outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary data-disabled:opacity-50 data-disabled:pointer-events-none data-pending:opacity-80 data-pending:cursor-wait";
 
 export type ButtonProps = Omit<ComponentProps<typeof BaseButton>, "className"> & {
   variant?: ButtonVariant;

@@ -38,7 +38,7 @@ export function DialogTrigger({
 }) {
   return (
     <BaseDialogTrigger
-      className={`inline-flex items-center justify-center rounded-md border font-medium select-none touch-manipulation transition-colors duration-150 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary data-disabled:opacity-50 data-disabled:pointer-events-none ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`.trim()}
+      className={`inline-flex items-center justify-center rounded-md border font-medium select-none touch-manipulation transition-colors duration-150 outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary data-disabled:opacity-50 data-disabled:pointer-events-none ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`.trim()}
       {...props}
     />
   );
@@ -50,7 +50,7 @@ export function DialogBackdrop({
 }: Omit<ComponentProps<typeof BaseDialogBackdrop>, "className"> & { className?: string }) {
   return (
     <BaseDialogBackdrop
-      className={`fixed inset-0 bg-scrim transition-opacity duration-150 data-starting-style:opacity-0 data-ending-style:opacity-0 motion-reduce:transition-none ${className}`.trim()}
+      className={`fixed inset-0 bg-scrim transition-opacity duration-150 ease-out data-starting-style:opacity-0 data-ending-style:opacity-0 motion-reduce:transition-opacity ${className}`.trim()}
       {...props}
     />
   );
@@ -62,7 +62,7 @@ export function DialogContent({
 }: Omit<ComponentProps<typeof BaseDialogContent>, "className"> & { className?: string }) {
   return (
     <BaseDialogContent
-      className={`fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100vw-2rem)] max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-lg border border-border bg-bg-surface p-6 shadow-lg flex flex-col gap-4 transition-[opacity,scale] duration-150 ease-out data-starting-style:opacity-0 data-starting-style:scale-95 data-ending-style:opacity-0 data-ending-style:scale-95 motion-reduce:transition-none ${className}`.trim()}
+      className={`fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100vw-2rem)] max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-lg border border-border bg-bg-surface p-6 shadow-lg flex flex-col gap-4 transition-[opacity,scale] duration-150 ease-out data-starting-style:opacity-0 data-starting-style:scale-95 data-ending-style:opacity-0 data-ending-style:scale-95 motion-reduce:transition-opacity motion-reduce:data-starting-style:scale-100 motion-reduce:data-ending-style:scale-100 ${className}`.trim()}
       {...props}
     />
   );
@@ -99,7 +99,7 @@ export function DialogClose({
 }) {
   return (
     <BaseDialogClose
-      className={`inline-flex items-center justify-center rounded-md border font-medium select-none touch-manipulation transition-colors duration-150 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary data-disabled:opacity-50 data-disabled:pointer-events-none ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`.trim()}
+      className={`inline-flex items-center justify-center rounded-md border font-medium select-none touch-manipulation transition-colors duration-150 outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary data-disabled:opacity-50 data-disabled:pointer-events-none ${VARIANT_CLASSES[variant]} ${SIZE_CLASSES[size]} ${className}`.trim()}
       {...props}
     />
   );

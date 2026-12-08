@@ -201,7 +201,11 @@ export function SeasonRosterPanel({
   }
 
   async function handleAssignToTeam(teamId: string) {
-    const playerId = assignPickByTeam[teamId] ?? eligibleRegularPlayers[0]?.id;
+    const picked = assignPickByTeam[teamId];
+    const playerId =
+      picked && eligibleRegularPlayers.some((p) => p.id === picked)
+        ? picked
+        : eligibleRegularPlayers[0]?.id;
     if (!playerId) {
       return;
     }
@@ -211,7 +215,11 @@ export function SeasonRosterPanel({
       await assignPlayerToTeamFn({
         data: { leagueId: league.id, seasonId: season.id, teamId, playerId },
       });
-      setAssignPickByTeam((prev) => ({ ...prev, [teamId]: "" }));
+      setAssignPickByTeam((prev) => {
+        const next = { ...prev };
+        delete next[teamId];
+        return next;
+      });
       await onRefresh();
     } catch (error) {
       setErrorMessage(toAppError(error).message);
@@ -348,7 +356,7 @@ export function SeasonRosterPanel({
           </div>
 
           <div className="flex flex-wrap items-end gap-3">
-            <div className="min-w-64 flex-1">
+            <div className="min-w-0 w-full sm:w-auto sm:min-w-64 flex-1">
               <Select
                 items={priorSeasons.map((p) => ({
                   value: p.id,
@@ -410,7 +418,7 @@ export function SeasonRosterPanel({
             </div>
 
             <form className="flex flex-wrap items-end gap-2" onSubmit={handleCreateTeam}>
-              <Field name="teamName" className="min-w-56 flex-1">
+              <Field name="teamName" className="min-w-0 w-full sm:w-auto sm:min-w-56 flex-1">
                 <FieldLabel>New Team name</FieldLabel>
                 <Input
                   placeholder="Baseline Aces"
@@ -445,8 +453,8 @@ export function SeasonRosterPanel({
                 return (
                   <Card key={t.id} className="flex flex-col gap-4">
                     <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <h3 className="truncate text-title3 text-text">{t.name}</h3>
+                      <div className="min-w-0 flex-1">
+                        <h3 className="wrap-anywhere text-title3 text-text">{t.name}</h3>
                         <p className="text-caption text-text-muted">
                           <span className="font-mono tabular-nums">{t.members.length}</span>{" "}
                           {t.members.length === 1 ? "Player" : "Players"}

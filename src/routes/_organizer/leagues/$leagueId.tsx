@@ -28,16 +28,16 @@ function LeagueLayout() {
       <div className="flex flex-col gap-3">
         <Link
           to="/"
-          className="inline-flex w-fit items-center gap-1.5 text-callout text-text-muted hover:text-text no-underline outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-xs"
+          className="inline-flex w-fit items-center gap-1.5 text-callout text-text-muted hover:text-text no-underline outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-xs"
         >
           <ArrowLeftIcon className="h-4 w-4" aria-hidden="true" />
           All Leagues
         </Link>
 
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 flex flex-col gap-1">
-            <h1 className="truncate text-title1 text-text">{league.name}</h1>
-            <p className="text-callout text-text-muted">
+          <div className="min-w-0 flex-1 flex flex-col gap-1">
+            <h1 className="wrap-anywhere text-title1 text-text">{league.name}</h1>
+            <p className="wrap-anywhere text-callout text-text-muted">
               {league.defaultVenue} · {league.timezone}
             </p>
           </div>
@@ -66,7 +66,7 @@ function LeagueLayout() {
             inactiveProps={{
               className: "border-transparent text-text-muted hover:text-text",
             }}
-            className="inline-flex items-center gap-2 border-b-2 px-3 py-2.5 text-callout no-underline transition-colors duration-150 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-t-xs"
+            className="inline-flex items-center gap-2 border-b-2 px-3 py-2.5 text-callout no-underline transition-colors duration-150 outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-t-xs"
           >
             <LayoutGridIcon className="h-4 w-4" aria-hidden="true" />
             Overview
@@ -80,7 +80,7 @@ function LeagueLayout() {
             inactiveProps={{
               className: "border-transparent text-text-muted hover:text-text",
             }}
-            className="inline-flex items-center gap-2 border-b-2 px-3 py-2.5 text-callout no-underline transition-colors duration-150 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-t-xs"
+            className="inline-flex items-center gap-2 border-b-2 px-3 py-2.5 text-callout no-underline transition-colors duration-150 outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-t-xs"
           >
             <CalendarDaysIcon className="h-4 w-4" aria-hidden="true" />
             Seasons
@@ -94,7 +94,7 @@ function LeagueLayout() {
             inactiveProps={{
               className: "border-transparent text-text-muted hover:text-text",
             }}
-            className="inline-flex items-center gap-2 border-b-2 px-3 py-2.5 text-callout no-underline transition-colors duration-150 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-t-xs"
+            className="inline-flex items-center gap-2 border-b-2 px-3 py-2.5 text-callout no-underline transition-colors duration-150 outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-t-xs"
           >
             <UsersIcon className="h-4 w-4" aria-hidden="true" />
             Players &amp; Sub List
@@ -108,7 +108,7 @@ function LeagueLayout() {
             inactiveProps={{
               className: "border-transparent text-text-muted hover:text-text",
             }}
-            className="inline-flex items-center gap-2 border-b-2 px-3 py-2.5 text-callout no-underline transition-colors duration-150 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-t-xs"
+            className="inline-flex items-center gap-2 border-b-2 px-3 py-2.5 text-callout no-underline transition-colors duration-150 outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-t-xs"
           >
             <SettingsIcon className="h-4 w-4" aria-hidden="true" />
             Settings &amp; Organizers

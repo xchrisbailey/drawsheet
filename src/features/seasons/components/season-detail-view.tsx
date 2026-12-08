@@ -244,7 +244,7 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
         <Link
           to="/leagues/$leagueId/seasons"
           params={{ leagueId: league.id }}
-          className="inline-flex w-fit items-center gap-1.5 text-callout text-text-muted hover:text-text no-underline outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-xs"
+          className="inline-flex w-fit items-center gap-1.5 text-callout text-text-muted hover:text-text no-underline outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-xs"
         >
           <ArrowLeftIcon className="h-4 w-4" aria-hidden="true" />
           All Seasons
@@ -252,8 +252,8 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
 
         <Card className="flex flex-col gap-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="flex flex-col gap-1">
-              <h2 className="text-title2 text-text">{season.name}</h2>
+            <div className="min-w-0 flex-1 flex flex-col gap-1">
+              <h2 className="wrap-anywhere text-title2 text-text">{season.name}</h2>
               <p className="font-mono tabular-nums text-callout text-text-muted">
                 {season.startDate} to {season.endDate} · {league.timezone}
               </p>
@@ -413,7 +413,7 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
                   return (
                     <Card key={day.id} className="flex flex-col gap-3">
                       <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div className="flex flex-col gap-1">
+                        <div className="min-w-0 flex-1 flex flex-col gap-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="text-title3 text-text">
                               {formatLeagueDayDate(day.date, league.timezone)}
@@ -451,12 +451,12 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
                             </span>
                           </div>
                           <div className="flex flex-wrap items-center gap-2 text-callout text-text-muted">
-                            <span className="inline-flex items-center gap-1.5">
-                              <MapPinIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span className="inline-flex min-w-0 items-center gap-1.5 wrap-anywhere">
+                              <MapPinIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                               {day.venue}
                             </span>
                             {day.notes ? (
-                              <span className="text-text-muted">· {day.notes}</span>
+                              <span className="wrap-anywhere text-text-muted">· {day.notes}</span>
                             ) : null}
                           </div>
                         </div>

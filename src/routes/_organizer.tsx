@@ -69,7 +69,7 @@ function OrganizerShell() {
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <Link
               to="/"
-              className="inline-flex shrink-0 items-center gap-2.5 text-title3 text-text no-underline outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-sm"
+              className="inline-flex shrink-0 items-center gap-2.5 text-title3 text-text no-underline outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-sm"
             >
               <BrandMark />
               <span className="hidden sm:inline">Drawsheet</span>
@@ -164,5 +164,17 @@ function OrganizerShell() {
 }
 
 function initialOf(name: string): string {
-  return name.trim().charAt(0).toUpperCase() || "O";
+  const trimmed = name.trim();
+  if (!trimmed) {
+    return "O";
+  }
+  if (typeof Intl !== "undefined" && typeof Intl.Segmenter === "function") {
+    const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+    const first = segmenter.segment(trimmed)[Symbol.iterator]().next().value?.segment;
+    if (first) {
+      return first.toLocaleUpperCase();
+    }
+  }
+  const firstCodePoint = Array.from(trimmed)[0];
+  return firstCodePoint ? firstCodePoint.toLocaleUpperCase() : "O";
 }

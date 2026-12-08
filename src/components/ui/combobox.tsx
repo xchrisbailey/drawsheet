@@ -34,7 +34,7 @@ export function ComboboxInput({
 }: Omit<ComponentProps<typeof BaseComboboxInput>, "className"> & { className?: string }) {
   return (
     <BaseComboboxInput
-      className={`h-10 w-full rounded-md border border-border-strong bg-bg-surface px-3 text-body text-text placeholder:text-text-subtle outline-none transition-[border-color,box-shadow] duration-150 focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary aria-invalid:border-danger data-disabled:opacity-50 data-disabled:pointer-events-none ${className}`.trim()}
+      className={`h-10 w-full rounded-md border border-border-strong bg-bg-surface px-3 text-body text-text placeholder:text-text-subtle outline-none transition-[border-color,box-shadow] duration-150 focus-visible:border-primary focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary aria-invalid:border-danger data-disabled:opacity-50 data-disabled:pointer-events-none ${className}`.trim()}
       {...props}
     />
   );
@@ -47,7 +47,7 @@ export function ComboboxTrigger({
 }: Omit<ComponentProps<typeof BaseComboboxTrigger>, "className"> & { className?: string }) {
   return (
     <BaseComboboxTrigger
-      className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-border-strong bg-bg-surface text-text-muted hover:bg-bg-subtle hover:text-text outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary data-disabled:opacity-50 ${className}`.trim()}
+      className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-border-strong bg-bg-surface text-text-muted hover:bg-bg-subtle hover:text-text outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary data-disabled:opacity-50 ${className}`.trim()}
       {...props}
     >
       {children ?? <ChevronDownIcon className="h-4 w-4" aria-hidden="true" />}
@@ -62,7 +62,7 @@ export function ComboboxClear({
 }: Omit<ComponentProps<typeof BaseComboboxClear>, "className"> & { className?: string }) {
   return (
     <BaseComboboxClear
-      className={`inline-flex h-7 w-7 items-center justify-center rounded-sm text-text-muted hover:bg-bg-subtle hover:text-text outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${className}`.trim()}
+      className={`inline-flex h-7 w-7 items-center justify-center rounded-sm text-text-muted hover:bg-bg-subtle hover:text-text outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${className}`.trim()}
       {...props}
     >
       {children ?? <XIcon className="h-4 w-4" aria-hidden="true" />}
@@ -78,7 +78,7 @@ export function ComboboxContent({
   return (
     <BaseComboboxContent
       sideOffset={sideOffset}
-      className={`w-(--anchor-width) min-w-56 max-h-64 overflow-auto rounded-md border border-border bg-bg-surface p-1 shadow-lg origin-(--transform-origin) transition-[opacity,scale] duration-150 ease-out data-starting-style:opacity-0 data-starting-style:scale-95 data-ending-style:opacity-0 data-ending-style:scale-95 motion-reduce:transition-none ${className}`.trim()}
+      className={`w-(--anchor-width) min-w-56 max-h-64 overflow-auto rounded-md border border-border bg-bg-surface p-1 shadow-lg origin-(--transform-origin) transition-[opacity,scale] duration-150 ease-out data-starting-style:opacity-0 data-starting-style:scale-95 data-ending-style:opacity-0 data-ending-style:scale-95 motion-reduce:transition-opacity motion-reduce:data-starting-style:scale-100 motion-reduce:data-ending-style:scale-100 ${className}`.trim()}
       {...props}
     />
   );

@@ -92,7 +92,9 @@ export function SeasonStandingsCard({
                       </td>
                       <td className="px-3 py-2.5">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-medium text-text">{row.teamName}</span>
+                          <span className="wrap-anywhere font-medium text-text">
+                            {row.teamName}
+                          </span>
                           {isHighlighted ? (
                             <span className="rounded-full bg-bg-surface px-2 py-0.5 text-caption font-medium text-primary-text">
                               Your Team
@@ -214,7 +216,9 @@ export function SeasonStandingsCard({
                     </td>
                     <td className="px-3 py-2.5">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-medium text-text">{row.playerName}</span>
+                        <span className="wrap-anywhere font-medium text-text">
+                          {row.playerName}
+                        </span>
                         {row.skillLabel ? (
                           <span className="rounded-full bg-bg-subtle px-2 py-0.5 text-caption text-text-muted">
                             {row.skillLabel}

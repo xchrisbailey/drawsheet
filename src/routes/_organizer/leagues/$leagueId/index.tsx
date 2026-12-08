@@ -159,7 +159,7 @@ function LeagueOverviewPage() {
                 key={s.id}
                 to="/leagues/$leagueId/seasons/$seasonId"
                 params={{ leagueId: league.id, seasonId: s.id }}
-                className="flex flex-col gap-1 rounded-md border border-border bg-bg p-3 no-underline hover:border-border-strong transition-colors duration-150 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                className="flex flex-col gap-1 rounded-md border border-border bg-bg p-3 no-underline hover:border-border-strong transition-colors duration-150 outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
               >
                 <span className="truncate text-callout font-medium text-text">{s.name}</span>
                 <span className="font-mono tabular-nums text-caption text-text-muted">

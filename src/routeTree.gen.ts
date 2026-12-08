@@ -21,6 +21,7 @@ import { Route as SubTokenRouteImport } from './routes/sub/$token'
 import { Route as OrganizerLeaguesLeagueIdRouteImport } from './routes/_organizer/leagues/$leagueId'
 import { Route as OrganizerLeaguesNewRouteImport } from './routes/_organizer/leagues/new'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as ApiTestNotificationsRouteImport } from './routes/api/test/notifications'
 import { Route as InvitesOrganizerTokenRouteImport } from './routes/invites/organizer.$token'
 import { Route as OrganizerLeaguesLeagueIdIndexRouteImport } from './routes/_organizer/leagues/$leagueId/index'
 import { Route as OrganizerLeaguesLeagueIdPlayersRouteImport } from './routes/_organizer/leagues/$leagueId/players'
@@ -89,6 +90,11 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiTestNotificationsRoute = ApiTestNotificationsRouteImport.update({
+  id: '/api/test/notifications',
+  path: '/api/test/notifications',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const InvitesOrganizerTokenRoute = InvitesOrganizerTokenRouteImport.update({
   id: '/invites/organizer/$token',
   path: '/invites/organizer/$token',
@@ -143,6 +149,7 @@ export interface FileRoutesByFullPath {
   '/leagues/$leagueId': typeof OrganizerLeaguesLeagueIdRouteWithChildren
   '/leagues/new': typeof OrganizerLeaguesNewRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/test/notifications': typeof ApiTestNotificationsRoute
   '/invites/organizer/$token': typeof InvitesOrganizerTokenRoute
   '/leagues/$leagueId/players': typeof OrganizerLeaguesLeagueIdPlayersRoute
   '/leagues/$leagueId/settings': typeof OrganizerLeaguesLeagueIdSettingsRoute
@@ -162,6 +169,7 @@ export interface FileRoutesByTo {
   '/': typeof OrganizerIndexRoute
   '/leagues/new': typeof OrganizerLeaguesNewRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/test/notifications': typeof ApiTestNotificationsRoute
   '/invites/organizer/$token': typeof InvitesOrganizerTokenRoute
   '/leagues/$leagueId/players': typeof OrganizerLeaguesLeagueIdPlayersRoute
   '/leagues/$leagueId/settings': typeof OrganizerLeaguesLeagueIdSettingsRoute
@@ -184,6 +192,7 @@ export interface FileRoutesById {
   '/_organizer/leagues/$leagueId': typeof OrganizerLeaguesLeagueIdRouteWithChildren
   '/_organizer/leagues/new': typeof OrganizerLeaguesNewRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/test/notifications': typeof ApiTestNotificationsRoute
   '/invites/organizer/$token': typeof InvitesOrganizerTokenRoute
   '/_organizer/leagues/$leagueId/players': typeof OrganizerLeaguesLeagueIdPlayersRoute
   '/_organizer/leagues/$leagueId/settings': typeof OrganizerLeaguesLeagueIdSettingsRoute
@@ -206,6 +215,7 @@ export interface FileRouteTypes {
     | '/leagues/$leagueId'
     | '/leagues/new'
     | '/api/auth/$'
+    | '/api/test/notifications'
     | '/invites/organizer/$token'
     | '/leagues/$leagueId/players'
     | '/leagues/$leagueId/settings'
@@ -225,6 +235,7 @@ export interface FileRouteTypes {
     | '/'
     | '/leagues/new'
     | '/api/auth/$'
+    | '/api/test/notifications'
     | '/invites/organizer/$token'
     | '/leagues/$leagueId/players'
     | '/leagues/$leagueId/settings'
@@ -246,6 +257,7 @@ export interface FileRouteTypes {
     | '/_organizer/leagues/$leagueId'
     | '/_organizer/leagues/new'
     | '/api/auth/$'
+    | '/api/test/notifications'
     | '/invites/organizer/$token'
     | '/_organizer/leagues/$leagueId/players'
     | '/_organizer/leagues/$leagueId/settings'
@@ -265,6 +277,7 @@ export interface RootRouteChildren {
   STokenRoute: typeof STokenRoute
   SubTokenRoute: typeof SubTokenRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiTestNotificationsRoute: typeof ApiTestNotificationsRoute
   InvitesOrganizerTokenRoute: typeof InvitesOrganizerTokenRoute
 }
 
@@ -352,6 +365,13 @@ declare module '@tanstack/react-router' {
       path: '/api/auth/$'
       fullPath: '/api/auth/$'
       preLoaderRoute: typeof ApiAuthSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/test/notifications': {
+      id: '/api/test/notifications'
+      path: '/api/test/notifications'
+      fullPath: '/api/test/notifications'
+      preLoaderRoute: typeof ApiTestNotificationsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/invites/organizer/$token': {
@@ -460,6 +480,7 @@ const rootRouteChildren: RootRouteChildren = {
   STokenRoute: STokenRoute,
   SubTokenRoute: SubTokenRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
+  ApiTestNotificationsRoute: ApiTestNotificationsRoute,
   InvitesOrganizerTokenRoute: InvitesOrganizerTokenRoute,
 }
 export const routeTree = rootRouteImport

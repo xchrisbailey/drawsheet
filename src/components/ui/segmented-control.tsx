@@ -11,7 +11,7 @@ export function SegmentedControl({
 }: Omit<ComponentProps<typeof BaseSegmentedControl>, "className"> & { className?: string }) {
   return (
     <BaseSegmentedControl
-      className={`relative isolate inline-flex w-full sm:w-fit rounded-md border border-border-strong bg-bg-subtle p-1 gap-1 data-disabled:opacity-50 ${className}`.trim()}
+      className={`relative isolate inline-flex w-full max-w-full flex-wrap sm:w-fit sm:flex-nowrap rounded-md border border-border-strong bg-bg-subtle p-1 gap-1 data-disabled:opacity-50 ${className}`.trim()}
       {...props}
     />
   );
@@ -37,7 +37,7 @@ export function SegmentedControlItem({
 }: Omit<ComponentProps<typeof BaseSegmentedControlItem>, "className"> & { className?: string }) {
   return (
     <BaseSegmentedControlItem
-      className={`flex-1 sm:flex-initial inline-flex h-8 items-center justify-center rounded-sm px-3 text-callout font-medium text-text-muted select-none touch-manipulation transition-colors duration-150 hover:text-text data-checked:text-text outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary data-disabled:opacity-50 data-disabled:pointer-events-none ${className}`.trim()}
+      className={`flex-1 sm:flex-initial inline-flex min-w-0 h-8 items-center justify-center whitespace-nowrap rounded-sm px-2.5 sm:px-3 text-callout font-medium text-text-muted select-none touch-manipulation transition-colors duration-150 hover:text-text data-checked:text-text outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary data-disabled:opacity-50 data-disabled:pointer-events-none ${className}`.trim()}
       {...props}
     />
   );

@@ -29,6 +29,7 @@ export default defineConfig({
         viteReact(),
       ],
   test: {
+    exclude: ["e2e/**", "node_modules/**", "dist/**", ".output/**"],
     projects: [
       {
         extends: true,
@@ -36,6 +37,7 @@ export default defineConfig({
           name: "server",
           environment: "node",
           include: ["src/**/*.test.ts"],
+          exclude: ["e2e/**", "node_modules/**"],
         },
       },
       {
@@ -44,6 +46,7 @@ export default defineConfig({
           name: "ui",
           environment: "jsdom",
           include: ["src/**/*.test.tsx"],
+          exclude: ["e2e/**", "node_modules/**"],
           setupFiles: ["./src/test/setup-ui.ts"],
           css: false,
         },

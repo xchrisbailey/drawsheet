@@ -1,0 +1,16 @@
+.claude/worktrees/
+node_modules/
+.output/
+.DS_Store
+.nitro/
+.tanstack/
+.vp/
+dist/
+coverage/
+*.log
+.env
+.env.*
+!.env.example
+data/
+test-results/
+playwright-report/

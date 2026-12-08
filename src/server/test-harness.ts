@@ -16,6 +16,7 @@ import {
   submitAvailabilitySchema,
 } from "#/features/availability/availability.schema.ts";
 import {
+  autoSuggestLineupSchema,
   leagueDayLineupKeySchema,
   publishLineupSchema,
   saveDraftLineupSchema,
@@ -27,12 +28,14 @@ import type {
   LineupUpdateResult,
 } from "#/features/lineups/lineups.server.ts";
 import {
+  autoSuggestDraftLineup,
   getLeagueDayLineup,
   publishLeagueDayLineup,
   saveDraftLineup,
   updatePublishedLineup,
 } from "#/features/lineups/lineups.server.ts";
 import type {
+  AutoSuggestLineupInput,
   SaveDraftLineupInput,
   UpdatePublishedLineupInput,
 } from "#/features/lineups/lineups.schema.ts";
@@ -145,13 +148,16 @@ import {
 } from "#/features/players/players.server.ts";
 import type {
   AddLeagueDayInput,
+  CancelLeagueDayInput,
   CreateSeasonInput,
   GenerateLeagueDaysInput,
+  RescheduleLeagueDayInput,
   UpdateLeagueDayInput,
   UpdateSeasonInput,
 } from "#/features/seasons/seasons.schema.ts";
 import {
   addLeagueDaySchema,
+  cancelLeagueDaySchema,
   createSeasonSchema,
   createTeamMatchSchema,
   createTeamSchema,
@@ -163,6 +169,7 @@ import {
   leagueDayActionSchema,
   removePoolPlayerSchema,
   removeSeasonSubPlayerSchema,
+  rescheduleLeagueDaySchema,
   rolloverSeasonSchema,
   seasonActionSchema,
   seasonShareTokenSchema,
@@ -177,6 +184,7 @@ import {
   updateTeamSchema,
 } from "#/features/seasons/seasons.schema.ts";
 import type {
+  LeagueDayRainoutResult,
   PublicSeasonView,
   RolloverResult,
   SeasonDetail,
@@ -187,6 +195,7 @@ import type {
 import {
   addLeagueDay,
   assignPlayerToTeam,
+  cancelLeagueDay,
   createSeason,
   createTeam,
   createTeamMatch,
@@ -205,6 +214,7 @@ import {
   removePlayerFromTeam,
   removePoolPlayer,
   removeSeasonSubPlayer,
+  rescheduleLeagueDay,
   rolloverFromSeason,
   setLeagueDayBye,
   swapTeamMatchesBetweenDays,
@@ -342,6 +352,18 @@ export type TestVisitor = {
     leagueDayId: string,
     input: Omit<UpdateLeagueDayInput, "leagueId" | "seasonId" | "leagueDayId">,
   ): Promise<SeasonLeagueDay>;
+  cancelLeagueDay(
+    leagueId: string,
+    seasonId: string,
+    leagueDayId: string,
+    input?: Omit<CancelLeagueDayInput, "leagueId" | "seasonId" | "leagueDayId">,
+  ): Promise<LeagueDayRainoutResult>;
+  rescheduleLeagueDay(
+    leagueId: string,
+    seasonId: string,
+    leagueDayId: string,
+    input: Omit<RescheduleLeagueDayInput, "leagueId" | "seasonId" | "leagueDayId">,
+  ): Promise<LeagueDayRainoutResult>;
   deleteLeagueDay(leagueId: string, seasonId: string, leagueDayId: string): Promise<void>;
   createTeam(leagueId: string, seasonId: string, name: string): Promise<SeasonTeam>;
   updateTeam(leagueId: string, seasonId: string, teamId: string, name: string): Promise<SeasonTeam>;
@@ -439,6 +461,12 @@ export type TestVisitor = {
     leagueDayId: string,
     input: Omit<SaveDraftLineupInput, "leagueId" | "seasonId" | "leagueDayId">,
   ): Promise<LeagueDayLineupDetail>;
+  autoSuggestDraftLineup(
+    leagueId: string,
+    seasonId: string,
+    leagueDayId: string,
+    options?: Omit<AutoSuggestLineupInput, "leagueId" | "seasonId" | "leagueDayId">,
+  ): Promise<LeagueDayLineupDetail>;
   publishLeagueDayLineup(
     leagueId: string,
     seasonId: string,
@@ -507,6 +535,8 @@ const validateSeasonAction = zodValidator(seasonActionSchema);
 const validateAddLeagueDay = zodValidator(addLeagueDaySchema);
 const validateGenerateLeagueDays = zodValidator(generateLeagueDaysSchema);
 const validateUpdateLeagueDay = zodValidator(updateLeagueDaySchema);
+const validateCancelLeagueDay = zodValidator(cancelLeagueDaySchema);
+const validateRescheduleLeagueDay = zodValidator(rescheduleLeagueDaySchema);
 const validateLeagueDayAction = zodValidator(leagueDayActionSchema);
 const validateCreateTeam = zodValidator(createTeamSchema);
 const validateUpdateTeam = zodValidator(updateTeamSchema);
@@ -529,6 +559,7 @@ const validateSubmitAvailability = zodValidator(submitAvailabilitySchema);
 const validateLeagueDayAvailability = zodValidator(leagueDayAvailabilitySchema);
 const validateLeagueDayLineupKey = zodValidator(leagueDayLineupKeySchema);
 const validateSaveDraftLineup = zodValidator(saveDraftLineupSchema);
+const validateAutoSuggestLineup = zodValidator(autoSuggestLineupSchema);
 const validatePublishLineup = zodValidator(publishLineupSchema);
 const validateUpdatePublishedLineup = zodValidator(updatePublishedLineupSchema);
 const validateQuickAddGuestSub = zodValidator(quickAddGuestSubSchema);
@@ -792,6 +823,56 @@ function createVisitor(
         parsed.seasonId,
         parsed.leagueDayId,
         parsed,
+      );
+    },
+    async cancelLeagueDay(
+      leagueId: string,
+      seasonId: string,
+      leagueDayId: string,
+      input?: Omit<CancelLeagueDayInput, "leagueId" | "seasonId" | "leagueDayId">,
+    ) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateCancelLeagueDay({
+        ...input,
+        leagueId,
+        seasonId,
+        leagueDayId,
+      });
+      return cancelLeagueDay(
+        db,
+        clock,
+        notifications,
+        organizer.id,
+        parsed.leagueId,
+        parsed.seasonId,
+        parsed.leagueDayId,
+        parsed,
+        baseURL,
+      );
+    },
+    async rescheduleLeagueDay(
+      leagueId: string,
+      seasonId: string,
+      leagueDayId: string,
+      input: Omit<RescheduleLeagueDayInput, "leagueId" | "seasonId" | "leagueDayId">,
+    ) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateRescheduleLeagueDay({
+        ...input,
+        leagueId,
+        seasonId,
+        leagueDayId,
+      });
+      return rescheduleLeagueDay(
+        db,
+        clock,
+        notifications,
+        organizer.id,
+        parsed.leagueId,
+        parsed.seasonId,
+        parsed.leagueDayId,
+        parsed,
+        baseURL,
       );
     },
     async deleteLeagueDay(leagueId: string, seasonId: string, leagueDayId: string) {
@@ -1127,6 +1208,24 @@ function createVisitor(
         parsed.seasonId,
         parsed.leagueDayId,
         parsed,
+      );
+    },
+    async autoSuggestDraftLineup(
+      leagueId: string,
+      seasonId: string,
+      leagueDayId: string,
+      options?: Omit<AutoSuggestLineupInput, "leagueId" | "seasonId" | "leagueDayId">,
+    ) {
+      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const parsed = validateAutoSuggestLineup({ ...options, leagueId, seasonId, leagueDayId });
+      return autoSuggestDraftLineup(
+        db,
+        clock,
+        organizer.id,
+        parsed.leagueId,
+        parsed.seasonId,
+        parsed.leagueDayId,
+        parsed.poolCourtSlots ? { poolCourtSlots: parsed.poolCourtSlots } : undefined,
       );
     },
     async publishLeagueDayLineup(

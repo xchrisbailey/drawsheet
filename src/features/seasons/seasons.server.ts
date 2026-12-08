@@ -6,6 +6,11 @@ import type { Clock } from "#/server/clock.ts";
 import type { Db } from "#/server/db.ts";
 import { AppError } from "#/server/errors.ts";
 import type {
+  NotificationChannel,
+  NotificationTransport,
+  NotificationType,
+} from "#/server/notifications.ts";
+import type {
   CourtSlot,
   LeagueDayStatus,
   LeagueDiscipline,
@@ -21,6 +26,7 @@ import {
   leagueDay,
   match,
   matchSlot,
+  notificationDelivery,
   player,
   poolBye,
   season,
@@ -34,8 +40,10 @@ import {
 import { generateRoundRobinSchedule } from "./round-robin.ts";
 import type {
   AddLeagueDayInput,
+  CancelLeagueDayInput,
   CreateSeasonInput,
   GenerateLeagueDaysInput,
+  RescheduleLeagueDayInput,
   UpdateLeagueDayInput,
   UpdateSeasonInput,
 } from "./seasons.schema.ts";
@@ -80,6 +88,7 @@ export type SeasonLeagueDay = {
   venue: string;
   courtSlots: Array<CourtSlot>;
   status: LeagueDayStatus;
+  rescheduledFromDate: string | null;
   lineupStatus: LineupStatus;
   notes: string | null;
   isVenueOverridden: boolean;
@@ -253,6 +262,8 @@ export type PublicSeasonLeagueDay = {
     formattedTime: string;
   }>;
   status: LeagueDayStatus;
+  rescheduledFromDate: string | null;
+  formattedRescheduledFromDate: string | null;
   lineupStatus: LineupStatus;
   notes: string | null;
   teamMatches: Array<PublicTeamMatch>;
@@ -348,6 +359,7 @@ function toSeasonLeagueDay(
     venue: row.venue,
     courtSlots: row.courtSlots,
     status: row.status,
+    rescheduledFromDate: row.rescheduledFromDate,
     lineupStatus: row.lineupStatus,
     notes: row.notes,
     isVenueOverridden: row.venue !== leagueDefaults.defaultVenue,
@@ -1126,6 +1138,584 @@ export async function updateLeagueDay(
   }
 
   return toSeasonLeagueDay(updated, leagueRow);
+}
+
+export type LeagueDayRainoutResult = {
+  leagueDay: SeasonLeagueDay;
+  recipientScope: "scheduled_players" | "enrolled_active_players";
+  targetedPlayers: number;
+  sentCount: number;
+  failedCount: number;
+  optedOutCount: number;
+  skippedOptedOutChannelCount: number;
+};
+
+function getPreferredChannels(
+  preferredChannel: PlayerNotificationChannel,
+): Array<NotificationChannel> {
+  if (preferredChannel === "both") {
+    return ["sms", "email"];
+  }
+  return [preferredChannel];
+}
+
+function buildPlayerMagicUrl(magicToken: string | null, baseURL: string): string | null {
+  if (!magicToken) {
+    return null;
+  }
+  const normalizedBase = baseURL.replace(/\/+$/, "");
+  return `${normalizedBase}/p/${encodeURIComponent(magicToken)}`;
+}
+
+type RainoutTargetPlayers = {
+  recipientScope: "scheduled_players" | "enrolled_active_players";
+  players: Array<typeof player.$inferSelect>;
+};
+
+function loadRainoutTargetPlayers(
+  db: Db,
+  leagueFormat: LeagueFormat,
+  seasonId: string,
+  dayRow: typeof leagueDay.$inferSelect,
+): RainoutTargetPlayers {
+  if (dayRow.lineupStatus === "published") {
+    const slotRows = db
+      .select({ playerId: matchSlot.playerId })
+      .from(matchSlot)
+      .where(eq(matchSlot.leagueDayId, dayRow.id))
+      .all();
+
+    const scheduledIds = Array.from(
+      new Set(slotRows.map((s) => s.playerId).filter((id): id is string => Boolean(id))),
+    );
+    if (scheduledIds.length === 0) {
+      return { recipientScope: "scheduled_players", players: [] };
+    }
+
+    const scheduledPlayers = db
+      .select()
+      .from(player)
+      .where(and(inArray(player.id, scheduledIds), eq(player.active, true)))
+      .orderBy(asc(player.name), asc(player.createdAt))
+      .all();
+
+    return { recipientScope: "scheduled_players", players: scheduledPlayers };
+  }
+
+  if (leagueFormat === "team") {
+    const rows = db
+      .select({ playerRow: player })
+      .from(teamMember)
+      .innerJoin(player, eq(player.id, teamMember.playerId))
+      .where(
+        and(
+          eq(teamMember.seasonId, seasonId),
+          eq(player.active, true),
+          eq(player.isSubList, false),
+        ),
+      )
+      .orderBy(asc(player.name), asc(player.createdAt))
+      .all();
+    return { recipientScope: "enrolled_active_players", players: rows.map((r) => r.playerRow) };
+  }
+
+  const rows = db
+    .select({ playerRow: player })
+    .from(seasonPoolMember)
+    .innerJoin(player, eq(player.id, seasonPoolMember.playerId))
+    .where(
+      and(
+        eq(seasonPoolMember.seasonId, seasonId),
+        eq(player.active, true),
+        eq(player.isSubList, false),
+      ),
+    )
+    .orderBy(asc(player.name), asc(player.createdAt))
+    .all();
+
+  return { recipientScope: "enrolled_active_players", players: rows.map((r) => r.playerRow) };
+}
+
+async function dispatchRainoutNotifications(
+  db: Db,
+  clock: Clock,
+  notifications: NotificationTransport,
+  params: {
+    leagueRow: typeof league.$inferSelect;
+    seasonRow: typeof season.$inferSelect;
+    dayRow: typeof leagueDay.$inferSelect;
+    targetPlayers: ReadonlyArray<typeof player.$inferSelect>;
+    type: NotificationType;
+    subject: string;
+    buildBody: (targetPlayer: typeof player.$inferSelect, magicUrl: string | null) => string;
+    linkLabel: string;
+    baseURL: string;
+    metadata?: Record<string, string>;
+  },
+): Promise<{
+  targetedPlayers: number;
+  sentCount: number;
+  failedCount: number;
+  optedOutCount: number;
+  skippedOptedOutChannelCount: number;
+}> {
+  const {
+    leagueRow,
+    seasonRow,
+    dayRow,
+    targetPlayers,
+    type,
+    subject,
+    buildBody,
+    linkLabel,
+    baseURL,
+    metadata,
+  } = params;
+
+  const now = clock.now();
+  let targetedPlayers = 0;
+  let sentCount = 0;
+  let failedCount = 0;
+  let optedOutCount = 0;
+  let skippedOptedOutChannelCount = 0;
+
+  for (const targetPlayer of targetPlayers) {
+    targetedPlayers += 1;
+    const magicUrl = buildPlayerMagicUrl(targetPlayer.magicToken, baseURL);
+    const body = buildBody(targetPlayer, magicUrl);
+    const channels = getPreferredChannels(targetPlayer.preferredChannel);
+
+    for (const channel of channels) {
+      const recipient = channel === "sms" ? targetPlayer.phone : targetPlayer.email;
+      if (!recipient) {
+        continue;
+      }
+
+      const alreadyOptedOut =
+        channel === "sms" ? targetPlayer.smsOptedOut : targetPlayer.emailOptedOut;
+
+      if (alreadyOptedOut) {
+        skippedOptedOutChannelCount += 1;
+        optedOutCount += 1;
+        db.insert(notificationDelivery)
+          .values({
+            id: randomUUID(),
+            leagueId: leagueRow.id,
+            seasonId: seasonRow.id,
+            leagueDayId: dayRow.id,
+            playerId: targetPlayer.id,
+            organizerUserId: null,
+            notificationType: type,
+            channel,
+            recipient,
+            status: "opted_out",
+            providerMessageId: null,
+            error: "Channel opted out (STOP)",
+            triggerSource: "manual",
+            createdAt: now,
+          })
+          .run();
+        continue;
+      }
+
+      const result = await notifications.send({
+        to: recipient,
+        channel,
+        type,
+        subject: channel === "email" ? subject : undefined,
+        body,
+        links: magicUrl ? [{ label: linkLabel, url: magicUrl }] : undefined,
+        metadata: {
+          leagueId: leagueRow.id,
+          seasonId: seasonRow.id,
+          leagueDayId: dayRow.id,
+          playerId: targetPlayer.id,
+          ...metadata,
+        },
+      });
+
+      db.insert(notificationDelivery)
+        .values({
+          id: randomUUID(),
+          leagueId: leagueRow.id,
+          seasonId: seasonRow.id,
+          leagueDayId: dayRow.id,
+          playerId: targetPlayer.id,
+          organizerUserId: null,
+          notificationType: type,
+          channel,
+          recipient,
+          status: result.status,
+          providerMessageId: result.providerMessageId ?? null,
+          error: result.error ?? null,
+          triggerSource: "manual",
+          createdAt: now,
+        })
+        .run();
+
+      if (result.status === "opted_out") {
+        optedOutCount += 1;
+        db.update(player)
+          .set(
+            channel === "sms"
+              ? { smsOptedOut: true, updatedAt: now }
+              : { emailOptedOut: true, updatedAt: now },
+          )
+          .where(eq(player.id, targetPlayer.id))
+          .run();
+      } else if (result.status === "failed") {
+        failedCount += 1;
+      } else {
+        sentCount += 1;
+      }
+    }
+  }
+
+  return {
+    targetedPlayers,
+    sentCount,
+    failedCount,
+    optedOutCount,
+    skippedOptedOutChannelCount,
+  };
+}
+
+export async function cancelLeagueDay(
+  db: Db,
+  clock: Clock,
+  notifications: NotificationTransport,
+  organizerId: string,
+  leagueId: string,
+  seasonId: string,
+  leagueDayId: string,
+  input?: Omit<CancelLeagueDayInput, "leagueId" | "seasonId" | "leagueDayId">,
+  baseURL = "http://localhost:3000",
+): Promise<LeagueDayRainoutResult> {
+  const leagueRow = await requireLeagueAccess(db, organizerId, leagueId);
+  const seasonRow = requireSeasonInLeague(db, leagueId, seasonId);
+
+  const [existing] = db
+    .select()
+    .from(leagueDay)
+    .where(and(eq(leagueDay.id, leagueDayId), eq(leagueDay.seasonId, seasonId)))
+    .limit(1)
+    .all();
+
+  if (!existing) {
+    throw new AppError("NOT_FOUND", "League Day not found.");
+  }
+  if (existing.status === "cancelled") {
+    throw new AppError("CONFLICT", "This League Day is already cancelled.");
+  }
+
+  const now = clock.now();
+  const nextNotes =
+    input?.notes !== undefined ? normalizeOptionalText(input.notes) : existing.notes;
+
+  const [updated] = await db
+    .update(leagueDay)
+    .set({
+      status: "cancelled",
+      notes: nextNotes,
+      updatedAt: now,
+    })
+    .where(and(eq(leagueDay.id, leagueDayId), eq(leagueDay.seasonId, seasonId)))
+    .returning();
+
+  if (!updated) {
+    throw new AppError("NOT_FOUND", "League Day not found.");
+  }
+
+  const { recipientScope, players: targetPlayers } = loadRainoutTargetPlayers(
+    db,
+    leagueRow.format,
+    seasonId,
+    updated,
+  );
+
+  const formattedDate = formatLeagueDayDate(updated.date, leagueRow.timezone);
+  const dispatchStats = await dispatchRainoutNotifications(db, clock, notifications, {
+    leagueRow,
+    seasonRow,
+    dayRow: updated,
+    targetPlayers,
+    type: "league_day_cancelled",
+    subject: `[${leagueRow.name}] League Day Cancelled: ${formattedDate}`,
+    buildBody: (_targetPlayer, magicUrl) => {
+      const lines = [
+        `${leagueRow.name}: League Day on ${formattedDate} at ${updated.venue} has been cancelled.`,
+      ];
+      if (updated.notes) {
+        lines.push(`Reason: ${updated.notes}`);
+      }
+      if (magicUrl) {
+        lines.push(`View Season schedule: ${magicUrl}`);
+      }
+      return lines.join("\n");
+    },
+    linkLabel: "View Schedule",
+    baseURL,
+    metadata: { status: "cancelled" },
+  });
+
+  return {
+    leagueDay: toSeasonLeagueDay(updated, leagueRow),
+    recipientScope,
+    ...dispatchStats,
+  };
+}
+
+function remapRescheduledMatchesTx(
+  tx: DbTx,
+  params: {
+    leagueDayId: string;
+    format: LeagueFormat;
+    previousSlots: ReadonlyArray<CourtSlot>;
+    nextSlots: ReadonlyArray<CourtSlot>;
+    now: Date;
+  },
+): void {
+  const { leagueDayId, format, previousSlots, nextSlots, now } = params;
+  if (areCourtSlotsEqual(previousSlots, nextSlots)) {
+    return;
+  }
+
+  const dayMatches = tx
+    .select()
+    .from(match)
+    .where(eq(match.leagueDayId, leagueDayId))
+    .orderBy(asc(match.sortOrder), asc(match.createdAt))
+    .all();
+
+  if (dayMatches.length === 0) {
+    return;
+  }
+
+  const previousIndexByKey = new Map<string, number>();
+  previousSlots.forEach((slot, idx) => {
+    previousIndexByKey.set(`${slot.court.toLowerCase()}@@${slot.startTime}`, idx);
+  });
+
+  for (let i = 0; i < dayMatches.length; i += 1) {
+    const m = dayMatches[i];
+    if (!m) {
+      continue;
+    }
+
+    const key = m.court && m.startTime ? `${m.court.toLowerCase()}@@${m.startTime}` : null;
+    const prevIdx = key ? previousIndexByKey.get(key) : undefined;
+
+    if (format === "pool") {
+      const targetSlot =
+        (prevIdx !== undefined ? nextSlots[prevIdx] : undefined) ??
+        nextSlots[m.sortOrder % Math.max(1, nextSlots.length)] ??
+        nextSlots[0];
+      if (!targetSlot) {
+        continue;
+      }
+      tx.update(match)
+        .set({
+          court: targetSlot.court,
+          startTime: targetSlot.startTime,
+          updatedAt: now,
+        })
+        .where(eq(match.id, m.id))
+        .run();
+    } else if (m.court !== null || m.startTime !== null) {
+      const targetSlot = prevIdx !== undefined ? nextSlots[prevIdx] : undefined;
+      tx.update(match)
+        .set({
+          court: targetSlot ? targetSlot.court : null,
+          startTime: targetSlot ? targetSlot.startTime : null,
+          updatedAt: now,
+        })
+        .where(eq(match.id, m.id))
+        .run();
+    }
+  }
+}
+
+function loadPublishedMatchSummaryByPlayer(
+  db: Db,
+  leagueDayId: string,
+  timezone: string,
+  dateStr: string,
+): Map<string, string> {
+  const result = new Map<string, string>();
+  const tzAbbr = getTimezoneShortName(dateStr, timezone);
+  const dayMatches = db.select().from(match).where(eq(match.leagueDayId, leagueDayId)).all();
+  if (dayMatches.length === 0) {
+    return result;
+  }
+  const matchById = new Map(dayMatches.map((m) => [m.id, m]));
+  const slots = db.select().from(matchSlot).where(eq(matchSlot.leagueDayId, leagueDayId)).all();
+
+  for (const slot of slots) {
+    if (!slot.playerId || result.has(slot.playerId)) {
+      continue;
+    }
+    const m = matchById.get(slot.matchId);
+    if (!m) {
+      continue;
+    }
+    if (m.court && m.startTime) {
+      result.set(
+        slot.playerId,
+        `${m.court} at ${formatCourtTimeShort(dateStr, m.startTime, timezone)} ${tzAbbr}`,
+      );
+    } else if (m.court) {
+      result.set(slot.playerId, m.court);
+    }
+  }
+  return result;
+}
+
+export async function rescheduleLeagueDay(
+  db: Db,
+  clock: Clock,
+  notifications: NotificationTransport,
+  organizerId: string,
+  leagueId: string,
+  seasonId: string,
+  leagueDayId: string,
+  input: Omit<RescheduleLeagueDayInput, "leagueId" | "seasonId" | "leagueDayId">,
+  baseURL = "http://localhost:3000",
+): Promise<LeagueDayRainoutResult> {
+  const leagueRow = await requireLeagueAccess(db, organizerId, leagueId);
+  const seasonRow = requireSeasonInLeague(db, leagueId, seasonId);
+
+  const [existing] = db
+    .select()
+    .from(leagueDay)
+    .where(and(eq(leagueDay.id, leagueDayId), eq(leagueDay.seasonId, seasonId)))
+    .limit(1)
+    .all();
+
+  if (!existing) {
+    throw new AppError("NOT_FOUND", "League Day not found.");
+  }
+
+  if (input.date !== existing.date) {
+    const [duplicateDate] = db
+      .select({ id: leagueDay.id })
+      .from(leagueDay)
+      .where(
+        and(
+          eq(leagueDay.seasonId, seasonId),
+          eq(leagueDay.date, input.date),
+          ne(leagueDay.id, leagueDayId),
+        ),
+      )
+      .limit(1)
+      .all();
+
+    if (duplicateDate) {
+      throw new AppError(
+        "CONFLICT",
+        `Another League Day is already scheduled on ${input.date}.`,
+        "date",
+      );
+    }
+  }
+
+  const now = clock.now();
+  const nextVenue = input.venue ?? existing.venue;
+  const nextCourtSlots = cloneCourtSlots(input.courtSlots ?? existing.courtSlots);
+  const nextNotes = input.notes !== undefined ? normalizeOptionalText(input.notes) : existing.notes;
+  const rescheduledFromDate =
+    input.date !== existing.date ? existing.date : existing.rescheduledFromDate;
+
+  const updated = db.transaction((tx) => {
+    const [row] = tx
+      .update(leagueDay)
+      .set({
+        date: input.date,
+        venue: nextVenue,
+        courtSlots: nextCourtSlots,
+        status: "rescheduled",
+        rescheduledFromDate,
+        notes: nextNotes,
+        updatedAt: now,
+      })
+      .where(and(eq(leagueDay.id, leagueDayId), eq(leagueDay.seasonId, seasonId)))
+      .returning()
+      .all();
+
+    if (!row) {
+      throw new AppError("NOT_FOUND", "League Day not found.");
+    }
+
+    remapRescheduledMatchesTx(tx, {
+      leagueDayId: row.id,
+      format: leagueRow.format,
+      previousSlots: existing.courtSlots,
+      nextSlots: nextCourtSlots,
+      now,
+    });
+
+    return row;
+  });
+
+  const { recipientScope, players: targetPlayers } = loadRainoutTargetPlayers(
+    db,
+    leagueRow.format,
+    seasonId,
+    updated,
+  );
+
+  const newFormattedDate = formatLeagueDayDate(updated.date, leagueRow.timezone);
+  const oldFormattedDate = formatLeagueDayDate(existing.date, leagueRow.timezone);
+  const tzAbbr = getTimezoneShortName(updated.date, leagueRow.timezone);
+  const slotsSummary = updated.courtSlots
+    .map(
+      (slot) =>
+        `${slot.court} at ${formatCourtTimeShort(updated.date, slot.startTime, leagueRow.timezone)} ${tzAbbr}`,
+    )
+    .join(" / ");
+  const playerMatchSummary =
+    updated.lineupStatus === "published"
+      ? loadPublishedMatchSummaryByPlayer(db, updated.id, leagueRow.timezone, updated.date)
+      : new Map<string, string>();
+
+  const dispatchStats = await dispatchRainoutNotifications(db, clock, notifications, {
+    leagueRow,
+    seasonRow,
+    dayRow: updated,
+    targetPlayers,
+    type: "league_day_rescheduled",
+    subject: `[${leagueRow.name}] League Day Rescheduled: ${newFormattedDate}`,
+    buildBody: (targetPlayer, magicUrl) => {
+      const headline =
+        updated.date !== existing.date
+          ? `${leagueRow.name}: League Day originally scheduled for ${oldFormattedDate} has been rescheduled to ${newFormattedDate}.`
+          : `${leagueRow.name}: Schedule update for ${newFormattedDate}.`;
+      const lines = [headline, `Venue: ${updated.venue}`, `Courts & Times: ${slotsSummary}`];
+      const assignedCourtTime = playerMatchSummary.get(targetPlayer.id);
+      if (assignedCourtTime) {
+        lines.push(`Your Match: ${assignedCourtTime}`);
+      }
+      if (updated.notes) {
+        lines.push(`Notes: ${updated.notes}`);
+      }
+      if (magicUrl) {
+        lines.push(`View schedule & Availability: ${magicUrl}`);
+      }
+      return lines.join("\n");
+    },
+    linkLabel: "View Schedule",
+    baseURL,
+    metadata: {
+      status: "rescheduled",
+      newDate: updated.date,
+      previousDate: existing.date,
+    },
+  });
+
+  return {
+    leagueDay: toSeasonLeagueDay(updated, leagueRow),
+    recipientScope,
+    ...dispatchStats,
+  };
 }
 
 export async function deleteLeagueDay(
@@ -2631,6 +3221,10 @@ export function loadPublicSeasonLeagueDays(
         formattedTime: formatCourtTimeShort(d.date, slot.startTime, timezone),
       })),
       status: d.status,
+      rescheduledFromDate: d.rescheduledFromDate,
+      formattedRescheduledFromDate: d.rescheduledFromDate
+        ? formatLeagueDayDate(d.rescheduledFromDate, timezone)
+        : null,
       lineupStatus: d.lineupStatus,
       notes: d.notes,
       teamMatches: dayTeamMatches,

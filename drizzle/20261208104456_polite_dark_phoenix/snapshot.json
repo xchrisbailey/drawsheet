@@ -1,9 +1,9 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "5aed9022-c35a-4319-a04d-99cc7e0be4ed",
+  "id": "280f5560-c6ad-47c4-9840-579c01a02f56",
   "prevIds": [
-    "779af409-5365-4ac7-af1e-6b246e37325b"
+    "95f32a23-9c60-4413-8f83-cc1f0ad7eb77"
   ],
   "ddl": [
     {
@@ -501,6 +501,16 @@
       "notNull": true,
       "autoincrement": false,
       "default": "'scheduled'",
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "league_day",
+      "name": "rescheduled_from_date",
+      "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
       "generated": null,
       "entityType": "columns"
     },

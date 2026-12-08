@@ -2,6 +2,7 @@ import {
   BellIcon,
   CheckCircle2Icon,
   ClockIcon,
+  CloudRainIcon,
   HelpCircleIcon,
   MailIcon,
   MapPinIcon,
@@ -10,6 +11,7 @@ import {
   SaveIcon,
   SendIcon,
   ShieldOffIcon,
+  SparklesIcon,
   Trash2Icon,
   TriangleAlertIcon,
   UserPlusIcon,
@@ -48,6 +50,7 @@ import type {
   LeagueDayPlayerAvailability,
 } from "#/features/availability/availability.server.ts";
 import {
+  autoSuggestLineupFn,
   publishLeagueDayLineupFn,
   saveDraftLineupFn,
   updatePublishedLineupFn,
@@ -59,6 +62,10 @@ import type {
   PoolMatchLineup,
   TeamMatchLineup,
 } from "#/features/lineups/lineups.server.ts";
+import {
+  formatRainoutResultNotice,
+  RainoutLeagueDayDialog,
+} from "#/features/seasons/components/rainout-league-day-dialog.tsx";
 import { formatCourtTimeShort } from "#/features/seasons/seasons.schema.ts";
 import type { SubSlotContext } from "#/features/subs/components/sub-workflow-dialog.tsx";
 import { SubWorkflowDialog } from "#/features/subs/components/sub-workflow-dialog.tsx";
@@ -242,7 +249,7 @@ export function LeagueDayLineupWorkspace({
   }
 
   const [busyAction, setBusyAction] = useState<
-    "ask" | "remind" | "save_draft" | "publish" | "update_published" | null
+    "ask" | "remind" | "auto_suggest" | "save_draft" | "publish" | "update_published" | null
   >(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
@@ -253,6 +260,7 @@ export function LeagueDayLineupWorkspace({
   const [changeDialogOpen, setChangeDialogOpen] = useState(false);
   const [notificationScope, setNotificationScope] = useState<NotificationScope>("affected_matches");
   const [subDialogSlot, setSubDialogSlot] = useState<SubSlotContext | null>(null);
+  const [rainoutDialogOpen, setRainoutDialogOpen] = useState(false);
 
   const isCancelled = leagueDay.status === "cancelled";
   const isPublished = leagueDay.lineupStatus === "published";
@@ -565,6 +573,61 @@ export function LeagueDayLineupWorkspace({
     }
   }
 
+  async function handleAutoSuggest() {
+    setErrorMessage(null);
+    setStatusNotice(null);
+    setBusyAction("auto_suggest");
+    try {
+      const updated = await autoSuggestLineupFn({
+        data: {
+          leagueId: league.id,
+          seasonId: season.id,
+          leagueDayId: leagueDay.id,
+          poolCourtSlots:
+            league.format === "pool"
+              ? poolMatches.map((m) => ({
+                  court: m.court,
+                  startTime: m.startTime,
+                }))
+              : undefined,
+        },
+      });
+      setDraftOverride(null);
+      const scheduledCount =
+        updated.league.format === "team"
+          ? updated.teamMatches.reduce(
+              (acc, tm) =>
+                acc +
+                tm.lines.reduce(
+                  (lineAcc, line) =>
+                    lineAcc +
+                    line.sideASlots.filter((s) => s.player !== null).length +
+                    line.sideBSlots.filter((s) => s.player !== null).length,
+                  0,
+                ),
+              0,
+            )
+          : updated.poolMatches.reduce(
+              (acc, pm) =>
+                acc +
+                pm.sideASlots.filter((s) => s.player !== null).length +
+                pm.sideBSlots.filter((s) => s.player !== null).length,
+              0,
+            );
+      const byeCount = updated.poolByes.length;
+      setStatusNotice(
+        scheduledCount === 0 && byeCount === 0
+          ? "No confirmed Yes Players available yet. Maybe, No, and non-responders are excluded from Auto-suggest."
+          : `Auto-suggest populated a draft Lineup (${scheduledCount} scheduled${byeCount > 0 ? `, ${byeCount} Bye` : ""}). Review or tweak before publishing; no Players were notified.`,
+      );
+      await onRefresh();
+    } catch (error) {
+      setErrorMessage(toAppError(error).message);
+    } finally {
+      setBusyAction(null);
+    }
+  }
+
   async function handleSaveDraft() {
     setErrorMessage(null);
     setStatusNotice(null);
@@ -748,6 +811,13 @@ export function LeagueDayLineupWorkspace({
                   <span className="rounded-full bg-danger-subtle px-2.5 py-0.5 text-caption font-medium text-danger-text">
                     Cancelled
                   </span>
+                ) : leagueDay.status === "rescheduled" ? (
+                  <span className="rounded-full bg-warning-subtle px-2.5 py-0.5 text-caption font-medium text-warning-text">
+                    Rescheduled
+                    {leagueDay.formattedRescheduledFromDate
+                      ? ` (from ${leagueDay.formattedRescheduledFromDate})`
+                      : ""}
+                  </span>
                 ) : null}
               </div>
 
@@ -804,6 +874,20 @@ export function LeagueDayLineupWorkspace({
                   <Button
                     variant="secondary"
                     size="sm"
+                    disabled={
+                      isCancelled ||
+                      busyAction !== null ||
+                      availability.counts.yes === 0 ||
+                      (league.format === "team" && teamMatches.length === 0)
+                    }
+                    onClick={handleAutoSuggest}
+                  >
+                    <SparklesIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                    {busyAction === "auto_suggest" ? "Suggesting..." : "Auto-suggest"}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
                     disabled={isCancelled || busyAction !== null || !dirty}
                     onClick={handleSaveDraft}
                   >
@@ -838,6 +922,18 @@ export function LeagueDayLineupWorkspace({
                   Save &amp; Notify Changes
                 </Button>
               )}
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={busyAction !== null}
+                onClick={() => {
+                  setErrorMessage(null);
+                  setRainoutDialogOpen(true);
+                }}
+              >
+                <CloudRainIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                {isCancelled ? "Reschedule" : "Rainout / Reschedule"}
+              </Button>
             </div>
           </div>
 
@@ -1597,6 +1693,35 @@ export function LeagueDayLineupWorkspace({
         candidates={detail.subCandidates}
         onSuccess={async (msg) => {
           setStatusNotice(msg);
+          await onRefresh();
+        }}
+      />
+
+      <RainoutLeagueDayDialog
+        open={rainoutDialogOpen}
+        onOpenChange={setRainoutDialogOpen}
+        leagueId={league.id}
+        seasonId={season.id}
+        timezone={league.timezone}
+        leagueDefaults={{
+          defaultVenue: league.defaultVenue,
+          defaultCourtSlots: league.defaultCourtSlots,
+        }}
+        day={{
+          id: leagueDay.id,
+          date: leagueDay.date,
+          venue: leagueDay.venue,
+          courtSlots: leagueDay.courtSlots.map((slot) => ({
+            court: slot.court,
+            startTime: slot.startTime,
+          })),
+          status: leagueDay.status,
+          lineupStatus: leagueDay.lineupStatus,
+          notes: leagueDay.notes,
+        }}
+        onCompleted={async (action, result) => {
+          setDraftOverride(null);
+          setStatusNotice(formatRainoutResultNotice(action, result, league.timezone));
           await onRefresh();
         }}
       />

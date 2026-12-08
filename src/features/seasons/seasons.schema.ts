@@ -318,6 +318,32 @@ export const leagueDayActionSchema = z.object({
   leagueDayId: z.string().min(1),
 });
 
+export const cancelLeagueDaySchema = z.object({
+  leagueId: z.string().min(1),
+  seasonId: z.string().min(1),
+  leagueDayId: z.string().min(1),
+  notes: z.string().trim().max(300, "Notes must be 300 characters or fewer.").nullable().optional(),
+});
+
+export type CancelLeagueDayInput = z.input<typeof cancelLeagueDaySchema>;
+
+export const rescheduleLeagueDaySchema = z.object({
+  leagueId: z.string().min(1),
+  seasonId: z.string().min(1),
+  leagueDayId: z.string().min(1),
+  date: isoDateSchema,
+  venue: z
+    .string()
+    .trim()
+    .min(1, "Enter a venue name.")
+    .max(120, "Venue name is too long.")
+    .optional(),
+  courtSlots: courtSlotsFieldSchema.optional(),
+  notes: z.string().trim().max(300, "Notes must be 300 characters or fewer.").nullable().optional(),
+});
+
+export type RescheduleLeagueDayInput = z.input<typeof rescheduleLeagueDaySchema>;
+
 export const createTeamSchema = z.object({
   leagueId: z.string().min(1),
   seasonId: z.string().min(1),

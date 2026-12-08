@@ -1,0 +1,1687 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { requireLeagueAccess } from "#/features/leagues/leagues.server.ts";
+import { normalizeOptionalText } from "#/features/players/players.schema.ts";
+import type { Clock } from "#/server/clock.ts";
+import type { Db } from "#/server/db.ts";
+import { AppError } from "#/server/errors.ts";
+import type {
+  CourtSlot,
+  LeagueDayStatus,
+  LeagueDiscipline,
+  LeagueFormat,
+  PlayerNotificationChannel,
+} from "#/server/schema.ts";
+import {
+  league,
+  leagueDay,
+  player,
+  season,
+  seasonPoolMember,
+  seasonSubMember,
+  team,
+  teamMember,
+} from "#/server/schema.ts";
+import type {
+  AddLeagueDayInput,
+  CreateSeasonInput,
+  GenerateLeagueDaysInput,
+  UpdateLeagueDayInput,
+  UpdateSeasonInput,
+} from "./seasons.schema.ts";
+import {
+  formatCourtTimeShort,
+  formatLeagueDayDate,
+  generateRecurringDates,
+  getTimezoneShortName,
+} from "./seasons.schema.ts";
+
+export type SeasonSummary = {
+  id: string;
+  leagueId: string;
+  name: string;
+  startDate: string;
+  endDate: string;
+  shareToken: string;
+  sharePath: string;
+  shareUrl: string;
+  rolledOverFromSeasonId: string | null;
+  leagueDayCount: number;
+  teamCount: number;
+  rosterCount: number;
+  subListCount: number;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+export type SeasonLeagueDay = {
+  id: string;
+  seasonId: string;
+  leagueId: string;
+  date: string;
+  venue: string;
+  courtSlots: Array<CourtSlot>;
+  status: LeagueDayStatus;
+  notes: string | null;
+  isVenueOverridden: boolean;
+  isCourtSlotsOverridden: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+export type SeasonRosterPlayer = {
+  id: string;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  preferredChannel: PlayerNotificationChannel;
+  skillLabel: string | null;
+  active: boolean;
+  isSubList: boolean;
+};
+
+export type SeasonTeam = {
+  id: string;
+  seasonId: string;
+  name: string;
+  members: Array<SeasonRosterPlayer>;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+export type PriorSeasonOption = {
+  id: string;
+  name: string;
+  startDate: string;
+  endDate: string;
+  teamCount: number;
+  rosterCount: number;
+  subListCount: number;
+};
+
+export type SeasonDetail = {
+  season: SeasonSummary;
+  league: {
+    id: string;
+    name: string;
+    discipline: LeagueDiscipline;
+    format: LeagueFormat;
+    timezone: string;
+    defaultVenue: string;
+    defaultCourtSlots: Array<CourtSlot>;
+  };
+  leagueDays: Array<SeasonLeagueDay>;
+  teams: Array<SeasonTeam>;
+  poolPlayers: Array<SeasonRosterPlayer>;
+  subListPlayers: Array<SeasonRosterPlayer>;
+  eligibleRegularPlayers: Array<SeasonRosterPlayer>;
+  eligibleSubListPlayers: Array<SeasonRosterPlayer>;
+  priorSeasons: Array<PriorSeasonOption>;
+};
+
+export type RolloverSummary = {
+  sourceSeasonId: string;
+  sourceSeasonName: string;
+  teamsCopied: number;
+  playersCopied: number;
+  subListCopied: number;
+  skippedInactiveOrMovedCount: number;
+};
+
+export type RolloverResult = {
+  season: SeasonDetail;
+  summary: RolloverSummary;
+};
+
+export type PublicSeasonPlayer = {
+  id: string;
+  name: string;
+  skillLabel: string | null;
+};
+
+export type PublicSeasonLeagueDay = {
+  id: string;
+  date: string;
+  formattedDate: string;
+  timezoneAbbr: string;
+  venue: string;
+  courtSlots: Array<{
+    court: string;
+    startTime: string;
+    formattedTime: string;
+  }>;
+  status: LeagueDayStatus;
+  notes: string | null;
+};
+
+export type PublicSeasonView =
+  | { status: "invalid" }
+  | {
+      status: "valid";
+      league: {
+        id: string;
+        name: string;
+        discipline: LeagueDiscipline;
+        format: LeagueFormat;
+        timezone: string;
+        defaultVenue: string;
+      };
+      season: {
+        id: string;
+        name: string;
+        startDate: string;
+        endDate: string;
+      };
+      leagueDays: Array<PublicSeasonLeagueDay>;
+      teams: Array<{
+        id: string;
+        name: string;
+        players: Array<PublicSeasonPlayer>;
+      }>;
+      poolPlayers: Array<PublicSeasonPlayer>;
+      subListPlayers: Array<PublicSeasonPlayer>;
+    };
+
+function hashShareToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+function generateShareToken() {
+  const token = randomBytes(24).toString("base64url");
+  return { token, tokenHash: hashShareToken(token) };
+}
+
+export function buildSeasonSharePath(token: string): string {
+  return `/s/${encodeURIComponent(token)}`;
+}
+
+function buildSeasonShareUrl(token: string, baseURL: string): string {
+  const normalizedBase = baseURL.replace(/\/+$/, "");
+  return `${normalizedBase}${buildSeasonSharePath(token)}`;
+}
+
+function areCourtSlotsEqual(a: ReadonlyArray<CourtSlot>, b: ReadonlyArray<CourtSlot>): boolean {
+  if (a.length !== b.length) {
+    return false;
+  }
+  for (let i = 0; i < a.length; i++) {
+    const slotA = a[i];
+    const slotB = b[i];
+    if (!slotA || !slotB) {
+      return false;
+    }
+    if (slotA.court !== slotB.court || slotA.startTime !== slotB.startTime) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function cloneCourtSlots(slots: ReadonlyArray<CourtSlot>): Array<CourtSlot> {
+  return slots.map((slot) => ({ court: slot.court, startTime: slot.startTime }));
+}
+
+function toSeasonLeagueDay(
+  row: typeof leagueDay.$inferSelect,
+  leagueDefaults: { defaultVenue: string; defaultCourtSlots: Array<CourtSlot> },
+): SeasonLeagueDay {
+  return {
+    id: row.id,
+    seasonId: row.seasonId,
+    leagueId: row.leagueId,
+    date: row.date,
+    venue: row.venue,
+    courtSlots: row.courtSlots,
+    status: row.status,
+    notes: row.notes,
+    isVenueOverridden: row.venue !== leagueDefaults.defaultVenue,
+    isCourtSlotsOverridden: !areCourtSlotsEqual(row.courtSlots, leagueDefaults.defaultCourtSlots),
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function toRosterPlayer(row: typeof player.$inferSelect): SeasonRosterPlayer {
+  return {
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    phone: row.phone,
+    preferredChannel: row.preferredChannel,
+    skillLabel: row.skillLabel,
+    active: row.active,
+    isSubList: row.isSubList,
+  };
+}
+
+function requireSeasonInLeague(
+  db: Db,
+  leagueId: string,
+  seasonId: string,
+): typeof season.$inferSelect {
+  const [found] = db
+    .select()
+    .from(season)
+    .where(and(eq(season.id, seasonId), eq(season.leagueId, leagueId)))
+    .limit(1)
+    .all();
+
+  if (!found) {
+    throw new AppError("NOT_FOUND", "Season not found.");
+  }
+  return found;
+}
+
+function countBySeason(
+  rows: ReadonlyArray<{ seasonId: string; count: number }>,
+): Map<string, number> {
+  return new Map(rows.map((r) => [r.seasonId, Number(r.count)]));
+}
+
+function buildSeasonSummaries(
+  db: Db,
+  leagueRow: typeof league.$inferSelect,
+  seasonRows: ReadonlyArray<typeof season.$inferSelect>,
+  baseURL: string,
+): Array<SeasonSummary> {
+  if (seasonRows.length === 0) {
+    return [];
+  }
+  const seasonIds = seasonRows.map((s) => s.id);
+
+  const dayCounts = countBySeason(
+    db
+      .select({ seasonId: leagueDay.seasonId, count: sql<number>`count(*)` })
+      .from(leagueDay)
+      .where(inArray(leagueDay.seasonId, seasonIds))
+      .groupBy(leagueDay.seasonId)
+      .all(),
+  );
+
+  const teamCounts = countBySeason(
+    db
+      .select({ seasonId: team.seasonId, count: sql<number>`count(*)` })
+      .from(team)
+      .where(inArray(team.seasonId, seasonIds))
+      .groupBy(team.seasonId)
+      .all(),
+  );
+
+  const rosterCounts =
+    leagueRow.format === "team"
+      ? countBySeason(
+          db
+            .select({ seasonId: teamMember.seasonId, count: sql<number>`count(*)` })
+            .from(teamMember)
+            .where(inArray(teamMember.seasonId, seasonIds))
+            .groupBy(teamMember.seasonId)
+            .all(),
+        )
+      : countBySeason(
+          db
+            .select({ seasonId: seasonPoolMember.seasonId, count: sql<number>`count(*)` })
+            .from(seasonPoolMember)
+            .where(inArray(seasonPoolMember.seasonId, seasonIds))
+            .groupBy(seasonPoolMember.seasonId)
+            .all(),
+        );
+
+  const subCounts = countBySeason(
+    db
+      .select({ seasonId: seasonSubMember.seasonId, count: sql<number>`count(*)` })
+      .from(seasonSubMember)
+      .where(inArray(seasonSubMember.seasonId, seasonIds))
+      .groupBy(seasonSubMember.seasonId)
+      .all(),
+  );
+
+  return seasonRows.map((row) => ({
+    id: row.id,
+    leagueId: row.leagueId,
+    name: row.name,
+    startDate: row.startDate,
+    endDate: row.endDate,
+    shareToken: row.shareToken,
+    sharePath: buildSeasonSharePath(row.shareToken),
+    shareUrl: buildSeasonShareUrl(row.shareToken, baseURL),
+    rolledOverFromSeasonId: row.rolledOverFromSeasonId,
+    leagueDayCount: dayCounts.get(row.id) ?? 0,
+    teamCount: teamCounts.get(row.id) ?? 0,
+    rosterCount: rosterCounts.get(row.id) ?? 0,
+    subListCount: subCounts.get(row.id) ?? 0,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  }));
+}
+
+export async function listLeagueSeasons(
+  db: Db,
+  organizerId: string,
+  leagueId: string,
+  baseURL = "http://localhost:3000",
+): Promise<Array<SeasonSummary>> {
+  const leagueRow = await requireLeagueAccess(db, organizerId, leagueId);
+
+  const seasonRows = db
+    .select()
+    .from(season)
+    .where(eq(season.leagueId, leagueId))
+    .orderBy(desc(season.startDate), desc(season.createdAt))
+    .all();
+
+  return buildSeasonSummaries(db, leagueRow, seasonRows, baseURL);
+}
+
+export async function getSeasonDetail(
+  db: Db,
+  organizerId: string,
+  leagueId: string,
+  seasonId: string,
+  baseURL = "http://localhost:3000",
+): Promise<SeasonDetail> {
+  const leagueRow = await requireLeagueAccess(db, organizerId, leagueId);
+  const seasonRow = requireSeasonInLeague(db, leagueId, seasonId);
+
+  const [summary] = buildSeasonSummaries(db, leagueRow, [seasonRow], baseURL);
+  if (!summary) {
+    throw new AppError("NOT_FOUND", "Season not found.");
+  }
+
+  const dayRows = db
+    .select()
+    .from(leagueDay)
+    .where(eq(leagueDay.seasonId, seasonId))
+    .orderBy(asc(leagueDay.date))
+    .all();
+
+  const leaguePlayers = db
+    .select()
+    .from(player)
+    .where(eq(player.leagueId, leagueId))
+    .orderBy(asc(player.name), asc(player.createdAt))
+    .all();
+  const playerMap = new Map(leaguePlayers.map((p) => [p.id, toRosterPlayer(p)]));
+
+  const teams: Array<SeasonTeam> = [];
+  const enrolledRegularIds = new Set<string>();
+
+  if (leagueRow.format === "team") {
+    const teamRows = db
+      .select()
+      .from(team)
+      .where(eq(team.seasonId, seasonId))
+      .orderBy(asc(team.name), asc(team.createdAt))
+      .all();
+    const memberRows = db.select().from(teamMember).where(eq(teamMember.seasonId, seasonId)).all();
+
+    const membersByTeam = new Map<string, Array<SeasonRosterPlayer>>();
+    for (const m of memberRows) {
+      enrolledRegularIds.add(m.playerId);
+      const rosterPlayer = playerMap.get(m.playerId);
+      if (!rosterPlayer) {
+        continue;
+      }
+      const list = membersByTeam.get(m.teamId) ?? [];
+      list.push(rosterPlayer);
+      membersByTeam.set(m.teamId, list);
+    }
+
+    for (const t of teamRows) {
+      const members = (membersByTeam.get(t.id) ?? []).toSorted((a, b) =>
+        a.name.localeCompare(b.name),
+      );
+      teams.push({
+        id: t.id,
+        seasonId: t.seasonId,
+        name: t.name,
+        members,
+        createdAt: t.createdAt,
+        updatedAt: t.updatedAt,
+      });
+    }
+  }
+
+  const poolPlayers: Array<SeasonRosterPlayer> = [];
+  if (leagueRow.format === "pool") {
+    const poolRows = db
+      .select()
+      .from(seasonPoolMember)
+      .where(eq(seasonPoolMember.seasonId, seasonId))
+      .all();
+
+    for (const row of poolRows) {
+      enrolledRegularIds.add(row.playerId);
+      const rosterPlayer = playerMap.get(row.playerId);
+      if (rosterPlayer) {
+        poolPlayers.push(rosterPlayer);
+      }
+    }
+    poolPlayers.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  const subMemberRows = db
+    .select()
+    .from(seasonSubMember)
+    .where(eq(seasonSubMember.seasonId, seasonId))
+    .all();
+  const enrolledSubIds = new Set(subMemberRows.map((r) => r.playerId));
+  const subListPlayers: Array<SeasonRosterPlayer> = [];
+  for (const row of subMemberRows) {
+    const subPlayer = playerMap.get(row.playerId);
+    if (subPlayer) {
+      subListPlayers.push(subPlayer);
+    }
+  }
+  subListPlayers.sort((a, b) => a.name.localeCompare(b.name));
+
+  const eligibleRegularPlayers: Array<SeasonRosterPlayer> = [];
+  const eligibleSubListPlayers: Array<SeasonRosterPlayer> = [];
+  for (const p of leaguePlayers) {
+    if (!p.active) {
+      continue;
+    }
+    const mapped = toRosterPlayer(p);
+    if (p.isSubList) {
+      if (!enrolledSubIds.has(p.id)) {
+        eligibleSubListPlayers.push(mapped);
+      }
+    } else if (!enrolledRegularIds.has(p.id)) {
+      eligibleRegularPlayers.push(mapped);
+    }
+  }
+
+  const otherSeasonRows = db
+    .select()
+    .from(season)
+    .where(and(eq(season.leagueId, leagueId), ne(season.id, seasonId)))
+    .orderBy(desc(season.startDate), desc(season.createdAt))
+    .all();
+  const otherSummaries = buildSeasonSummaries(db, leagueRow, otherSeasonRows, baseURL);
+
+  return {
+    season: summary,
+    league: {
+      id: leagueRow.id,
+      name: leagueRow.name,
+      discipline: leagueRow.discipline,
+      format: leagueRow.format,
+      timezone: leagueRow.timezone,
+      defaultVenue: leagueRow.defaultVenue,
+      defaultCourtSlots: leagueRow.defaultCourtSlots,
+    },
+    leagueDays: dayRows.map((row) => toSeasonLeagueDay(row, leagueRow)),
+    teams,
+    poolPlayers,
+    subListPlayers,
+    eligibleRegularPlayers,
+    eligibleSubListPlayers,
+    priorSeasons: otherSummaries.map((s) => ({
+      id: s.id,
+      name: s.name,
+      startDate: s.startDate,
+      endDate: s.endDate,
+      teamCount: s.teamCount,
+      rosterCount: s.rosterCount,
+      subListCount: s.subListCount,
+    })),
+  };
+}
+
+export async function createSeason(
+  db: Db,
+  clock: Clock,
+  organizerId: string,
+  leagueId: string,
+  input: Omit<CreateSeasonInput, "leagueId">,
+  baseURL = "http://localhost:3000",
+): Promise<SeasonDetail> {
+  const leagueRow = await requireLeagueAccess(db, organizerId, leagueId);
+
+  const now = clock.now();
+  const seasonId = randomUUID();
+  const { token, tokenHash } = generateShareToken();
+
+  const existingSeasonCount = db
+    .select({ count: sql<number>`count(*)` })
+    .from(season)
+    .where(eq(season.leagueId, leagueId))
+    .all()[0]?.count;
+
+  const isFirstSeason = Number(existingSeasonCount ?? 0) === 0;
+  const rolloverSourceId = input.rolloverFromSeasonId ?? null;
+  if (rolloverSourceId) {
+    requireSeasonInLeague(db, leagueId, rolloverSourceId);
+  }
+
+  const datesSet = new Set<string>(input.initialDates ?? []);
+  if (input.scheduleGenerator) {
+    const generated = generateRecurringDates(
+      input.startDate,
+      input.endDate,
+      input.scheduleGenerator.weekdays,
+      input.scheduleGenerator.intervalWeeks,
+    );
+    for (const d of generated) {
+      datesSet.add(d);
+    }
+  }
+  const initialDates = Array.from(datesSet).toSorted();
+
+  const shouldIncludeInitialSubList = !rolloverSourceId && (input.includeSubList ?? isFirstSeason);
+
+  const rolloverSource = rolloverSourceId
+    ? requireSeasonInLeague(db, leagueId, rolloverSourceId)
+    : null;
+
+  db.transaction((tx) => {
+    tx.insert(season)
+      .values({
+        id: seasonId,
+        leagueId,
+        name: input.name,
+        startDate: input.startDate,
+        endDate: input.endDate,
+        shareToken: token,
+        shareTokenHash: tokenHash,
+        rolledOverFromSeasonId: rolloverSourceId,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    for (const date of initialDates) {
+      tx.insert(leagueDay)
+        .values({
+          id: randomUUID(),
+          seasonId,
+          leagueId,
+          date,
+          venue: leagueRow.defaultVenue,
+          courtSlots: cloneCourtSlots(leagueRow.defaultCourtSlots),
+          status: "scheduled",
+          notes: null,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+    }
+
+    if (rolloverSource) {
+      performSeasonRolloverTx(tx, leagueRow, seasonId, rolloverSource, now);
+    } else if (shouldIncludeInitialSubList) {
+      const activeSubs = tx
+        .select({ id: player.id })
+        .from(player)
+        .where(
+          and(eq(player.leagueId, leagueId), eq(player.isSubList, true), eq(player.active, true)),
+        )
+        .all();
+
+      for (const sub of activeSubs) {
+        tx.insert(seasonSubMember)
+          .values({
+            seasonId,
+            playerId: sub.id,
+            createdAt: now,
+          })
+          .onConflictDoNothing()
+          .run();
+      }
+    }
+  });
+
+  return getSeasonDetail(db, organizerId, leagueId, seasonId, baseURL);
+}
+
+export async function updateSeason(
+  db: Db,
+  clock: Clock,
+  organizerId: string,
+  leagueId: string,
+  seasonId: string,
+  input: Omit<UpdateSeasonInput, "leagueId" | "seasonId">,
+  baseURL = "http://localhost:3000",
+): Promise<SeasonDetail> {
+  await requireLeagueAccess(db, organizerId, leagueId);
+  requireSeasonInLeague(db, leagueId, seasonId);
+
+  await db
+    .update(season)
+    .set({
+      name: input.name,
+      startDate: input.startDate,
+      endDate: input.endDate,
+      updatedAt: clock.now(),
+    })
+    .where(and(eq(season.id, seasonId), eq(season.leagueId, leagueId)));
+
+  return getSeasonDetail(db, organizerId, leagueId, seasonId, baseURL);
+}
+
+export async function deleteSeason(
+  db: Db,
+  organizerId: string,
+  leagueId: string,
+  seasonId: string,
+): Promise<void> {
+  await requireLeagueAccess(db, organizerId, leagueId);
+  requireSeasonInLeague(db, leagueId, seasonId);
+
+  await db.delete(season).where(and(eq(season.id, seasonId), eq(season.leagueId, leagueId)));
+}
+
+export async function regenerateSeasonShareLink(
+  db: Db,
+  clock: Clock,
+  organizerId: string,
+  leagueId: string,
+  seasonId: string,
+  baseURL = "http://localhost:3000",
+): Promise<SeasonSummary> {
+  const leagueRow = await requireLeagueAccess(db, organizerId, leagueId);
+  requireSeasonInLeague(db, leagueId, seasonId);
+
+  const { token, tokenHash } = generateShareToken();
+  const [updated] = await db
+    .update(season)
+    .set({
+      shareToken: token,
+      shareTokenHash: tokenHash,
+      updatedAt: clock.now(),
+    })
+    .where(and(eq(season.id, seasonId), eq(season.leagueId, leagueId)))
+    .returning();
+
+  if (!updated) {
+    throw new AppError("NOT_FOUND", "Season not found.");
+  }
+
+  const [summary] = buildSeasonSummaries(db, leagueRow, [updated], baseURL);
+  if (!summary) {
+    throw new AppError("NOT_FOUND", "Season not found.");
+  }
+  return summary;
+}
+
+export async function addLeagueDay(
+  db: Db,
+  clock: Clock,
+  organizerId: string,
+  leagueId: string,
+  seasonId: string,
+  input: Omit<AddLeagueDayInput, "leagueId" | "seasonId">,
+): Promise<SeasonLeagueDay> {
+  const leagueRow = await requireLeagueAccess(db, organizerId, leagueId);
+  requireSeasonInLeague(db, leagueId, seasonId);
+
+  const [existing] = db
+    .select({ id: leagueDay.id })
+    .from(leagueDay)
+    .where(and(eq(leagueDay.seasonId, seasonId), eq(leagueDay.date, input.date)))
+    .limit(1)
+    .all();
+
+  if (existing) {
+    throw new AppError(
+      "CONFLICT",
+      `A League Day on ${input.date} is already scheduled in this Season.`,
+      "date",
+    );
+  }
+
+  const now = clock.now();
+  const id = randomUUID();
+  const venue = input.venue ?? leagueRow.defaultVenue;
+  const courtSlots = cloneCourtSlots(input.courtSlots ?? leagueRow.defaultCourtSlots);
+  const notes = normalizeOptionalText(input.notes);
+
+  const [inserted] = await db
+    .insert(leagueDay)
+    .values({
+      id,
+      seasonId,
+      leagueId,
+      date: input.date,
+      venue,
+      courtSlots,
+      status: "scheduled",
+      notes,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .returning();
+
+  if (!inserted) {
+    throw new AppError("INTERNAL", "Failed to create League Day.");
+  }
+
+  return toSeasonLeagueDay(inserted, leagueRow);
+}
+
+export async function generateLeagueDays(
+  db: Db,
+  clock: Clock,
+  organizerId: string,
+  leagueId: string,
+  seasonId: string,
+  input: Omit<GenerateLeagueDaysInput, "leagueId" | "seasonId">,
+): Promise<{ addedDays: Array<SeasonLeagueDay>; skippedDates: Array<string> }> {
+  const leagueRow = await requireLeagueAccess(db, organizerId, leagueId);
+  const seasonRow = requireSeasonInLeague(db, leagueId, seasonId);
+
+  const candidateDates = generateRecurringDates(
+    seasonRow.startDate,
+    seasonRow.endDate,
+    input.weekdays,
+    input.intervalWeeks,
+  );
+
+  if (candidateDates.length === 0) {
+    return { addedDays: [], skippedDates: [] };
+  }
+
+  const existingRows = db
+    .select({ date: leagueDay.date })
+    .from(leagueDay)
+    .where(eq(leagueDay.seasonId, seasonId))
+    .all();
+  const existingDateSet = new Set(existingRows.map((r) => r.date));
+
+  const addedRows: Array<typeof leagueDay.$inferSelect> = [];
+  const skippedDates: Array<string> = [];
+  const now = clock.now();
+
+  db.transaction((tx) => {
+    for (const date of candidateDates) {
+      if (existingDateSet.has(date)) {
+        skippedDates.push(date);
+        continue;
+      }
+      const [inserted] = tx
+        .insert(leagueDay)
+        .values({
+          id: randomUUID(),
+          seasonId,
+          leagueId,
+          date,
+          venue: leagueRow.defaultVenue,
+          courtSlots: cloneCourtSlots(leagueRow.defaultCourtSlots),
+          status: "scheduled",
+          notes: null,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .returning()
+        .all();
+      if (inserted) {
+        addedRows.push(inserted);
+      }
+    }
+  });
+
+  return {
+    addedDays: addedRows.map((row) => toSeasonLeagueDay(row, leagueRow)),
+    skippedDates,
+  };
+}
+
+export async function updateLeagueDay(
+  db: Db,
+  clock: Clock,
+  organizerId: string,
+  leagueId: string,
+  seasonId: string,
+  leagueDayId: string,
+  input: Omit<UpdateLeagueDayInput, "leagueId" | "seasonId" | "leagueDayId">,
+): Promise<SeasonLeagueDay> {
+  const leagueRow = await requireLeagueAccess(db, organizerId, leagueId);
+  requireSeasonInLeague(db, leagueId, seasonId);
+
+  const [existing] = db
+    .select()
+    .from(leagueDay)
+    .where(and(eq(leagueDay.id, leagueDayId), eq(leagueDay.seasonId, seasonId)))
+    .limit(1)
+    .all();
+
+  if (!existing) {
+    throw new AppError("NOT_FOUND", "League Day not found.");
+  }
+
+  if (input.date !== existing.date) {
+    const [duplicateDate] = db
+      .select({ id: leagueDay.id })
+      .from(leagueDay)
+      .where(
+        and(
+          eq(leagueDay.seasonId, seasonId),
+          eq(leagueDay.date, input.date),
+          ne(leagueDay.id, leagueDayId),
+        ),
+      )
+      .limit(1)
+      .all();
+
+    if (duplicateDate) {
+      throw new AppError(
+        "CONFLICT",
+        `Another League Day is already scheduled on ${input.date}.`,
+        "date",
+      );
+    }
+  }
+
+  const now = clock.now();
+  const [updated] = await db
+    .update(leagueDay)
+    .set({
+      date: input.date,
+      venue: input.venue,
+      courtSlots: cloneCourtSlots(input.courtSlots),
+      notes: normalizeOptionalText(input.notes),
+      updatedAt: now,
+    })
+    .where(and(eq(leagueDay.id, leagueDayId), eq(leagueDay.seasonId, seasonId)))
+    .returning();
+
+  if (!updated) {
+    throw new AppError("NOT_FOUND", "League Day not found.");
+  }
+
+  return toSeasonLeagueDay(updated, leagueRow);
+}
+
+export async function deleteLeagueDay(
+  db: Db,
+  organizerId: string,
+  leagueId: string,
+  seasonId: string,
+  leagueDayId: string,
+): Promise<void> {
+  await requireLeagueAccess(db, organizerId, leagueId);
+  requireSeasonInLeague(db, leagueId, seasonId);
+
+  const deleted = await db
+    .delete(leagueDay)
+    .where(and(eq(leagueDay.id, leagueDayId), eq(leagueDay.seasonId, seasonId)))
+    .returning({ id: leagueDay.id });
+
+  if (deleted.length === 0) {
+    throw new AppError("NOT_FOUND", "League Day not found.");
+  }
+}
+
+function normalizeTeamName(name: string): string {
+  return name.trim().toLowerCase();
+}
+
+function getTeamWithMembers(db: Db, seasonId: string, teamId: string): SeasonTeam {
+  const [teamRow] = db
+    .select()
+    .from(team)
+    .where(and(eq(team.id, teamId), eq(team.seasonId, seasonId)))
+    .limit(1)
+    .all();
+
+  if (!teamRow) {
+    throw new AppError("NOT_FOUND", "Team not found.");
+  }
+
+  const memberRows = db
+    .select({ playerRow: player })
+    .from(teamMember)
+    .innerJoin(player, eq(teamMember.playerId, player.id))
+    .where(and(eq(teamMember.seasonId, seasonId), eq(teamMember.teamId, teamId)))
+    .orderBy(asc(player.name), asc(player.createdAt))
+    .all();
+
+  return {
+    id: teamRow.id,
+    seasonId: teamRow.seasonId,
+    name: teamRow.name,
+    members: memberRows.map((m) => toRosterPlayer(m.playerRow)),
+    createdAt: teamRow.createdAt,
+    updatedAt: teamRow.updatedAt,
+  };
+}
+
+export async function createTeam(
+  db: Db,
+  clock: Clock,
+  organizerId: string,
+  leagueId: string,
+  seasonId: string,
+  name: string,
+): Promise<SeasonTeam> {
+  const leagueRow = await requireLeagueAccess(db, organizerId, leagueId);
+  if (leagueRow.format !== "team") {
+    throw new AppError("CONFLICT", "Teams are only available in Team-format Leagues.");
+  }
+  requireSeasonInLeague(db, leagueId, seasonId);
+
+  const normalized = normalizeTeamName(name);
+  const [duplicate] = db
+    .select({ id: team.id })
+    .from(team)
+    .where(and(eq(team.seasonId, seasonId), eq(team.nameNormalized, normalized)))
+    .limit(1)
+    .all();
+
+  if (duplicate) {
+    throw new AppError("CONFLICT", `A Team named "${name}" already exists in this Season.`, "name");
+  }
+
+  const now = clock.now();
+  const teamId = randomUUID();
+  await db.insert(team).values({
+    id: teamId,
+    seasonId,
+    leagueId,
+    name,
+    nameNormalized: normalized,
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  return getTeamWithMembers(db, seasonId, teamId);
+}
+
+export async function updateTeam(
+  db: Db,
+  clock: Clock,
+  organizerId: string,
+  leagueId: string,
+  seasonId: string,
+  teamId: string,
+  name: string,
+): Promise<SeasonTeam> {
+  const leagueRow = await requireLeagueAccess(db, organizerId, leagueId);
+  if (leagueRow.format !== "team") {
+    throw new AppError("CONFLICT", "Teams are only available in Team-format Leagues.");
+  }
+  requireSeasonInLeague(db, leagueId, seasonId);
+
+  const [existing] = db
+    .select()
+    .from(team)
+    .where(and(eq(team.id, teamId), eq(team.seasonId, seasonId)))
+    .limit(1)
+    .all();
+
+  if (!existing) {
+    throw new AppError("NOT_FOUND", "Team not found.");
+  }
+
+  const normalized = normalizeTeamName(name);
+  const [duplicate] = db
+    .select({ id: team.id })
+    .from(team)
+    .where(
+      and(eq(team.seasonId, seasonId), eq(team.nameNormalized, normalized), ne(team.id, teamId)),
+    )
+    .limit(1)
+    .all();
+
+  if (duplicate) {
+    throw new AppError("CONFLICT", `A Team named "${name}" already exists in this Season.`, "name");
+  }
+
+  await db
+    .update(team)
+    .set({
+      name,
+      nameNormalized: normalized,
+      updatedAt: clock.now(),
+    })
+    .where(and(eq(team.id, teamId), eq(team.seasonId, seasonId)));
+
+  return getTeamWithMembers(db, seasonId, teamId);
+}
+
+export async function deleteTeam(
+  db: Db,
+  organizerId: string,
+  leagueId: string,
+  seasonId: string,
+  teamId: string,
+): Promise<void> {
+  const leagueRow = await requireLeagueAccess(db, organizerId, leagueId);
+  if (leagueRow.format !== "team") {
+    throw new AppError("CONFLICT", "Teams are only available in Team-format Leagues.");
+  }
+  requireSeasonInLeague(db, leagueId, seasonId);
+
+  const deleted = await db
+    .delete(team)
+    .where(and(eq(team.id, teamId), eq(team.seasonId, seasonId)))
+    .returning({ id: team.id });
+
+  if (deleted.length === 0) {
+    throw new AppError("NOT_FOUND", "Team not found.");
+  }
+}
+
+export async function assignPlayerToTeam(
+  db: Db,
+  clock: Clock,
+  organizerId: string,
+  leagueId: string,
+  seasonId: string,
+  teamId: string,
+  playerId: string,
+): Promise<SeasonTeam> {
+  const leagueRow = await requireLeagueAccess(db, organizerId, leagueId);
+  if (leagueRow.format !== "team") {
+    throw new AppError("CONFLICT", "Teams are only available in Team-format Leagues.");
+  }
+  requireSeasonInLeague(db, leagueId, seasonId);
+
+  const [targetTeam] = db
+    .select()
+    .from(team)
+    .where(and(eq(team.id, teamId), eq(team.seasonId, seasonId)))
+    .limit(1)
+    .all();
+  if (!targetTeam) {
+    throw new AppError("NOT_FOUND", "Team not found.");
+  }
+
+  const [playerRow] = db
+    .select()
+    .from(player)
+    .where(and(eq(player.id, playerId), eq(player.leagueId, leagueId)))
+    .limit(1)
+    .all();
+  if (!playerRow) {
+    throw new AppError("NOT_FOUND", "Player not found in this League.");
+  }
+  if (!playerRow.active) {
+    throw new AppError("CONFLICT", `Reactivate ${playerRow.name} before assigning them to a Team.`);
+  }
+  if (playerRow.isSubList) {
+    throw new AppError(
+      "CONFLICT",
+      `${playerRow.name} is on the Sub List. Move them to the regular roster before assigning to a Team.`,
+    );
+  }
+
+  const [existingAssignment] = db
+    .select({ teamId: teamMember.teamId, teamName: team.name })
+    .from(teamMember)
+    .innerJoin(team, eq(teamMember.teamId, team.id))
+    .where(and(eq(teamMember.seasonId, seasonId), eq(teamMember.playerId, playerId)))
+    .limit(1)
+    .all();
+
+  if (existingAssignment) {
+    if (existingAssignment.teamId === teamId) {
+      return getTeamWithMembers(db, seasonId, teamId);
+    }
+    throw new AppError(
+      "CONFLICT",
+      `${playerRow.name} is already assigned to ${existingAssignment.teamName} in this Season.`,
+    );
+  }
+
+  await db.insert(teamMember).values({
+    seasonId,
+    teamId,
+    playerId,
+    createdAt: clock.now(),
+  });
+
+  return getTeamWithMembers(db, seasonId, teamId);
+}
+
+export async function removePlayerFromTeam(
+  db: Db,
+  organizerId: string,
+  leagueId: string,
+  seasonId: string,
+  teamId: string,
+  playerId: string,
+): Promise<void> {
+  const leagueRow = await requireLeagueAccess(db, organizerId, leagueId);
+  if (leagueRow.format !== "team") {
+    throw new AppError("CONFLICT", "Teams are only available in Team-format Leagues.");
+  }
+  requireSeasonInLeague(db, leagueId, seasonId);
+
+  const deleted = await db
+    .delete(teamMember)
+    .where(
+      and(
+        eq(teamMember.seasonId, seasonId),
+        eq(teamMember.teamId, teamId),
+        eq(teamMember.playerId, playerId),
+      ),
+    )
+    .returning({ playerId: teamMember.playerId });
+
+  if (deleted.length === 0) {
+    throw new AppError("NOT_FOUND", "Player is not assigned to this Team.");
+  }
+}
+
+export async function enrollPoolPlayers(
+  db: Db,
+  clock: Clock,
+  organizerId: string,
+  leagueId: string,
+  seasonId: string,
+  playerIds: Array<string>,
+): Promise<SeasonDetail> {
+  const leagueRow = await requireLeagueAccess(db, organizerId, leagueId);
+  if (leagueRow.format !== "pool") {
+    throw new AppError("CONFLICT", "Player Pool enrollment is only for Pool-format Leagues.");
+  }
+  requireSeasonInLeague(db, leagueId, seasonId);
+
+  const uniqueIds = Array.from(new Set(playerIds));
+  const playerRows = db
+    .select()
+    .from(player)
+    .where(and(eq(player.leagueId, leagueId), inArray(player.id, uniqueIds)))
+    .all();
+
+  if (playerRows.length !== uniqueIds.length) {
+    throw new AppError("NOT_FOUND", "One or more selected Players were not found in this League.");
+  }
+
+  for (const p of playerRows) {
+    if (!p.active) {
+      throw new AppError("CONFLICT", `Reactivate ${p.name} before enrolling in the Player Pool.`);
+    }
+    if (p.isSubList) {
+      throw new AppError(
+        "CONFLICT",
+        `${p.name} is on the Sub List. Move them to the regular roster before enrolling in the Player Pool.`,
+      );
+    }
+  }
+
+  const now = clock.now();
+  db.transaction((tx) => {
+    for (const playerId of uniqueIds) {
+      tx.insert(seasonPoolMember)
+        .values({
+          seasonId,
+          playerId,
+          createdAt: now,
+        })
+        .onConflictDoNothing()
+        .run();
+    }
+  });
+
+  return getSeasonDetail(db, organizerId, leagueId, seasonId);
+}
+
+export async function removePoolPlayer(
+  db: Db,
+  organizerId: string,
+  leagueId: string,
+  seasonId: string,
+  playerId: string,
+): Promise<void> {
+  const leagueRow = await requireLeagueAccess(db, organizerId, leagueId);
+  if (leagueRow.format !== "pool") {
+    throw new AppError("CONFLICT", "Player Pool enrollment is only for Pool-format Leagues.");
+  }
+  requireSeasonInLeague(db, leagueId, seasonId);
+
+  const deleted = await db
+    .delete(seasonPoolMember)
+    .where(and(eq(seasonPoolMember.seasonId, seasonId), eq(seasonPoolMember.playerId, playerId)))
+    .returning({ playerId: seasonPoolMember.playerId });
+
+  if (deleted.length === 0) {
+    throw new AppError("NOT_FOUND", "Player is not enrolled in this Season's Player Pool.");
+  }
+}
+
+export async function enrollSeasonSubPlayers(
+  db: Db,
+  clock: Clock,
+  organizerId: string,
+  leagueId: string,
+  seasonId: string,
+  playerIds: Array<string>,
+): Promise<SeasonDetail> {
+  await requireLeagueAccess(db, organizerId, leagueId);
+  requireSeasonInLeague(db, leagueId, seasonId);
+
+  const uniqueIds = Array.from(new Set(playerIds));
+  const playerRows = db
+    .select()
+    .from(player)
+    .where(and(eq(player.leagueId, leagueId), inArray(player.id, uniqueIds)))
+    .all();
+
+  if (playerRows.length !== uniqueIds.length) {
+    throw new AppError("NOT_FOUND", "One or more selected Players were not found in this League.");
+  }
+
+  for (const p of playerRows) {
+    if (!p.active) {
+      throw new AppError("CONFLICT", `Reactivate ${p.name} before adding them to the Sub List.`);
+    }
+    if (!p.isSubList) {
+      throw new AppError("CONFLICT", `${p.name} is on the regular roster, not the Sub List.`);
+    }
+  }
+
+  const now = clock.now();
+  db.transaction((tx) => {
+    for (const playerId of uniqueIds) {
+      tx.insert(seasonSubMember)
+        .values({
+          seasonId,
+          playerId,
+          createdAt: now,
+        })
+        .onConflictDoNothing()
+        .run();
+    }
+  });
+
+  return getSeasonDetail(db, organizerId, leagueId, seasonId);
+}
+
+export async function removeSeasonSubPlayer(
+  db: Db,
+  organizerId: string,
+  leagueId: string,
+  seasonId: string,
+  playerId: string,
+): Promise<void> {
+  await requireLeagueAccess(db, organizerId, leagueId);
+  requireSeasonInLeague(db, leagueId, seasonId);
+
+  const deleted = await db
+    .delete(seasonSubMember)
+    .where(and(eq(seasonSubMember.seasonId, seasonId), eq(seasonSubMember.playerId, playerId)))
+    .returning({ playerId: seasonSubMember.playerId });
+
+  if (deleted.length === 0) {
+    throw new AppError("NOT_FOUND", "Player is not on this Season's Sub List.");
+  }
+}
+
+type DbTx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+function performSeasonRolloverTx(
+  tx: DbTx,
+  leagueRow: typeof league.$inferSelect,
+  targetSeasonId: string,
+  sourceSeason: typeof season.$inferSelect,
+  now: Date,
+): RolloverSummary {
+  let teamsCopied = 0;
+  let playersCopied = 0;
+  let subListCopied = 0;
+  let skippedInactiveOrMovedCount = 0;
+
+  tx.update(season)
+    .set({
+      rolledOverFromSeasonId: sourceSeason.id,
+      updatedAt: now,
+    })
+    .where(eq(season.id, targetSeasonId))
+    .run();
+
+  if (leagueRow.format === "team") {
+    const sourceTeams = tx
+      .select()
+      .from(team)
+      .where(eq(team.seasonId, sourceSeason.id))
+      .orderBy(asc(team.name), asc(team.createdAt))
+      .all();
+
+    const existingTargetTeams = tx
+      .select()
+      .from(team)
+      .where(eq(team.seasonId, targetSeasonId))
+      .all();
+    const targetTeamByNorm = new Map(existingTargetTeams.map((t) => [t.nameNormalized, t.id]));
+
+    const teamIdMap = new Map<string, string>();
+    for (const srcTeam of sourceTeams) {
+      const existingTargetId = targetTeamByNorm.get(srcTeam.nameNormalized);
+      if (existingTargetId) {
+        teamIdMap.set(srcTeam.id, existingTargetId);
+      } else {
+        const newTeamId = randomUUID();
+        tx.insert(team)
+          .values({
+            id: newTeamId,
+            seasonId: targetSeasonId,
+            leagueId: leagueRow.id,
+            name: srcTeam.name,
+            nameNormalized: srcTeam.nameNormalized,
+            createdAt: now,
+            updatedAt: now,
+          })
+          .run();
+        teamIdMap.set(srcTeam.id, newTeamId);
+        targetTeamByNorm.set(srcTeam.nameNormalized, newTeamId);
+        teamsCopied += 1;
+      }
+    }
+
+    const existingAssignedIds = new Set(
+      tx
+        .select({ playerId: teamMember.playerId })
+        .from(teamMember)
+        .where(eq(teamMember.seasonId, targetSeasonId))
+        .all()
+        .map((r) => r.playerId),
+    );
+
+    const sourceMembers = tx
+      .select({
+        teamId: teamMember.teamId,
+        playerRow: player,
+      })
+      .from(teamMember)
+      .innerJoin(player, eq(teamMember.playerId, player.id))
+      .where(eq(teamMember.seasonId, sourceSeason.id))
+      .all();
+
+    for (const entry of sourceMembers) {
+      if (!entry.playerRow.active || entry.playerRow.isSubList) {
+        skippedInactiveOrMovedCount += 1;
+        continue;
+      }
+      const mappedTeamId = teamIdMap.get(entry.teamId);
+      if (!mappedTeamId || existingAssignedIds.has(entry.playerRow.id)) {
+        continue;
+      }
+      tx.insert(teamMember)
+        .values({
+          seasonId: targetSeasonId,
+          teamId: mappedTeamId,
+          playerId: entry.playerRow.id,
+          createdAt: now,
+        })
+        .onConflictDoNothing()
+        .run();
+      existingAssignedIds.add(entry.playerRow.id);
+      playersCopied += 1;
+    }
+  } else {
+    const existingPoolIds = new Set(
+      tx
+        .select({ playerId: seasonPoolMember.playerId })
+        .from(seasonPoolMember)
+        .where(eq(seasonPoolMember.seasonId, targetSeasonId))
+        .all()
+        .map((r) => r.playerId),
+    );
+
+    const sourcePoolMembers = tx
+      .select({ playerRow: player })
+      .from(seasonPoolMember)
+      .innerJoin(player, eq(seasonPoolMember.playerId, player.id))
+      .where(eq(seasonPoolMember.seasonId, sourceSeason.id))
+      .all();
+
+    for (const entry of sourcePoolMembers) {
+      if (!entry.playerRow.active || entry.playerRow.isSubList) {
+        skippedInactiveOrMovedCount += 1;
+        continue;
+      }
+      if (existingPoolIds.has(entry.playerRow.id)) {
+        continue;
+      }
+      tx.insert(seasonPoolMember)
+        .values({
+          seasonId: targetSeasonId,
+          playerId: entry.playerRow.id,
+          createdAt: now,
+        })
+        .onConflictDoNothing()
+        .run();
+      existingPoolIds.add(entry.playerRow.id);
+      playersCopied += 1;
+    }
+  }
+
+  const existingSubIds = new Set(
+    tx
+      .select({ playerId: seasonSubMember.playerId })
+      .from(seasonSubMember)
+      .where(eq(seasonSubMember.seasonId, targetSeasonId))
+      .all()
+      .map((r) => r.playerId),
+  );
+
+  const sourceSubs = tx
+    .select({ playerRow: player })
+    .from(seasonSubMember)
+    .innerJoin(player, eq(seasonSubMember.playerId, player.id))
+    .where(eq(seasonSubMember.seasonId, sourceSeason.id))
+    .all();
+
+  const activeLeagueSubs = tx
+    .select()
+    .from(player)
+    .where(
+      and(eq(player.leagueId, leagueRow.id), eq(player.isSubList, true), eq(player.active, true)),
+    )
+    .all();
+
+  const subIdsToEnroll = new Set<string>();
+  for (const entry of sourceSubs) {
+    if (entry.playerRow.active && entry.playerRow.isSubList) {
+      subIdsToEnroll.add(entry.playerRow.id);
+    }
+  }
+  for (const sub of activeLeagueSubs) {
+    subIdsToEnroll.add(sub.id);
+  }
+
+  for (const subId of subIdsToEnroll) {
+    if (existingSubIds.has(subId)) {
+      continue;
+    }
+    tx.insert(seasonSubMember)
+      .values({
+        seasonId: targetSeasonId,
+        playerId: subId,
+        createdAt: now,
+      })
+      .onConflictDoNothing()
+      .run();
+    existingSubIds.add(subId);
+    subListCopied += 1;
+  }
+
+  return {
+    sourceSeasonId: sourceSeason.id,
+    sourceSeasonName: sourceSeason.name,
+    teamsCopied,
+    playersCopied,
+    subListCopied,
+    skippedInactiveOrMovedCount,
+  };
+}
+
+export async function rolloverFromSeason(
+  db: Db,
+  clock: Clock,
+  organizerId: string,
+  leagueId: string,
+  seasonId: string,
+  sourceSeasonId: string,
+  baseURL = "http://localhost:3000",
+): Promise<RolloverResult> {
+  const leagueRow = await requireLeagueAccess(db, organizerId, leagueId);
+  requireSeasonInLeague(db, leagueId, seasonId);
+  if (seasonId === sourceSeasonId) {
+    throw new AppError("VALIDATION", "Choose a different Season to carry over from.");
+  }
+  const sourceSeason = requireSeasonInLeague(db, leagueId, sourceSeasonId);
+
+  const now = clock.now();
+  const summary = db.transaction((tx) =>
+    performSeasonRolloverTx(tx, leagueRow, seasonId, sourceSeason, now),
+  );
+
+  const updatedSeason = await getSeasonDetail(db, organizerId, leagueId, seasonId, baseURL);
+  return {
+    season: updatedSeason,
+    summary,
+  };
+}
+
+export async function getPublicSeasonByToken(db: Db, token: string): Promise<PublicSeasonView> {
+  const trimmed = token.trim();
+  if (!trimmed) {
+    return { status: "invalid" };
+  }
+
+  const tokenHash = hashShareToken(trimmed);
+  const [row] = db
+    .select({
+      seasonRow: season,
+      leagueRow: league,
+    })
+    .from(season)
+    .innerJoin(league, eq(season.leagueId, league.id))
+    .where(eq(season.shareTokenHash, tokenHash))
+    .limit(1)
+    .all();
+
+  if (!row) {
+    return { status: "invalid" };
+  }
+
+  const { seasonRow, leagueRow } = row;
+
+  const dayRows = db
+    .select()
+    .from(leagueDay)
+    .where(eq(leagueDay.seasonId, seasonRow.id))
+    .orderBy(asc(leagueDay.date))
+    .all();
+
+  const publicLeagueDays: Array<PublicSeasonLeagueDay> = dayRows.map((d) => ({
+    id: d.id,
+    date: d.date,
+    formattedDate: formatLeagueDayDate(d.date, leagueRow.timezone),
+    timezoneAbbr: getTimezoneShortName(d.date, leagueRow.timezone),
+    venue: d.venue,
+    courtSlots: d.courtSlots.map((slot) => ({
+      court: slot.court,
+      startTime: slot.startTime,
+      formattedTime: formatCourtTimeShort(d.date, slot.startTime, leagueRow.timezone),
+    })),
+    status: d.status,
+    notes: d.notes,
+  }));
+
+  const teams: Array<{ id: string; name: string; players: Array<PublicSeasonPlayer> }> = [];
+  const poolPlayers: Array<PublicSeasonPlayer> = [];
+
+  if (leagueRow.format === "team") {
+    const teamRows = db
+      .select()
+      .from(team)
+      .where(eq(team.seasonId, seasonRow.id))
+      .orderBy(asc(team.name), asc(team.createdAt))
+      .all();
+
+    const memberRows = db
+      .select({
+        teamId: teamMember.teamId,
+        playerId: player.id,
+        playerName: player.name,
+        skillLabel: player.skillLabel,
+      })
+      .from(teamMember)
+      .innerJoin(player, eq(teamMember.playerId, player.id))
+      .where(eq(teamMember.seasonId, seasonRow.id))
+      .orderBy(asc(player.name))
+      .all();
+
+    const byTeam = new Map<string, Array<PublicSeasonPlayer>>();
+    for (const m of memberRows) {
+      const list = byTeam.get(m.teamId) ?? [];
+      list.push({
+        id: m.playerId,
+        name: m.playerName,
+        skillLabel: m.skillLabel,
+      });
+      byTeam.set(m.teamId, list);
+    }
+
+    for (const t of teamRows) {
+      teams.push({
+        id: t.id,
+        name: t.name,
+        players: byTeam.get(t.id) ?? [],
+      });
+    }
+  } else {
+    const poolRows = db
+      .select({
+        playerId: player.id,
+        playerName: player.name,
+        skillLabel: player.skillLabel,
+      })
+      .from(seasonPoolMember)
+      .innerJoin(player, eq(seasonPoolMember.playerId, player.id))
+      .where(eq(seasonPoolMember.seasonId, seasonRow.id))
+      .orderBy(asc(player.name))
+      .all();
+
+    for (const p of poolRows) {
+      poolPlayers.push({
+        id: p.playerId,
+        name: p.playerName,
+        skillLabel: p.skillLabel,
+      });
+    }
+  }
+
+  const subRows = db
+    .select({
+      playerId: player.id,
+      playerName: player.name,
+      skillLabel: player.skillLabel,
+    })
+    .from(seasonSubMember)
+    .innerJoin(player, eq(seasonSubMember.playerId, player.id))
+    .where(and(eq(seasonSubMember.seasonId, seasonRow.id), eq(player.active, true)))
+    .orderBy(asc(player.name))
+    .all();
+
+  const subListPlayers: Array<PublicSeasonPlayer> = subRows.map((s) => ({
+    id: s.playerId,
+    name: s.playerName,
+    skillLabel: s.skillLabel,
+  }));
+
+  return {
+    status: "valid",
+    league: {
+      id: leagueRow.id,
+      name: leagueRow.name,
+      discipline: leagueRow.discipline,
+      format: leagueRow.format,
+      timezone: leagueRow.timezone,
+      defaultVenue: leagueRow.defaultVenue,
+    },
+    season: {
+      id: seasonRow.id,
+      name: seasonRow.name,
+      startDate: seasonRow.startDate,
+      endDate: seasonRow.endDate,
+    },
+    leagueDays: publicLeagueDays,
+    teams,
+    poolPlayers,
+    subListPlayers,
+  };
+}

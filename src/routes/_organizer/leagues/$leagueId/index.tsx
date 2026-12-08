@@ -1,14 +1,26 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { BellIcon, ClockIcon, MapPinIcon, SettingsIcon, TrophyIcon, UsersIcon } from "lucide-react";
+import {
+  BellIcon,
+  CalendarDaysIcon,
+  ClockIcon,
+  MapPinIcon,
+  SettingsIcon,
+  TrophyIcon,
+  UsersIcon,
+} from "lucide-react";
 import { Button } from "#/components/ui/button.tsx";
 import { Card } from "#/components/ui/card.tsx";
 import { leagueDetailQueryOptions } from "#/features/leagues/leagues.queries.ts";
 import { leaguePlayersQueryOptions } from "#/features/players/players.queries.ts";
+import { leagueSeasonsQueryOptions } from "#/features/seasons/seasons.queries.ts";
 
 export const Route = createFileRoute("/_organizer/leagues/$leagueId/")({
   loader: ({ context, params }) =>
-    context.queryClient.ensureQueryData(leaguePlayersQueryOptions(params.leagueId)),
+    Promise.all([
+      context.queryClient.ensureQueryData(leaguePlayersQueryOptions(params.leagueId)),
+      context.queryClient.ensureQueryData(leagueSeasonsQueryOptions(params.leagueId)),
+    ]),
   component: LeagueOverviewPage,
 });
 
@@ -16,6 +28,7 @@ function LeagueOverviewPage() {
   const { leagueId } = Route.useParams();
   const { data: league } = useSuspenseQuery(leagueDetailQueryOptions(leagueId));
   const { data: playersData } = useSuspenseQuery(leaguePlayersQueryOptions(leagueId));
+  const { data: seasonsData } = useSuspenseQuery(leagueSeasonsQueryOptions(leagueId));
 
   const distinctTimes = new Set(league.defaultCourtSlots.map((slot) => slot.startTime));
   const hasStaggeredFlights = distinctTimes.size > 1;
@@ -112,6 +125,56 @@ function LeagueOverviewPage() {
             </dd>
           </div>
         </dl>
+      </Card>
+
+      <Card className="flex flex-col gap-4 md:col-span-2">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <CalendarDaysIcon className="h-4 w-4 text-text-muted" aria-hidden="true" />
+            <h2 className="text-title3 text-text">
+              Seasons (<span className="font-mono tabular-nums">{seasonsData.length}</span>)
+            </h2>
+          </div>
+
+          <Button
+            render={<Link to="/leagues/$leagueId/seasons" params={{ leagueId: league.id }} />}
+            variant="secondary"
+            size="sm"
+          >
+            <CalendarDaysIcon className="h-4 w-4" aria-hidden="true" />
+            Manage Seasons
+          </Button>
+        </div>
+
+        {seasonsData.length === 0 ? (
+          <p className="text-callout text-text-muted">
+            No Seasons created yet. Create a Season to schedule League Days, enroll{" "}
+            {league.format === "team" ? "Teams" : "the Player Pool"}, and share a read-only Season
+            link.
+          </p>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {seasonsData.slice(0, 3).map((s) => (
+              <Link
+                key={s.id}
+                to="/leagues/$leagueId/seasons/$seasonId"
+                params={{ leagueId: league.id, seasonId: s.id }}
+                className="flex flex-col gap-1 rounded-md border border-border bg-bg p-3 no-underline hover:border-border-strong transition-colors duration-150 outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+              >
+                <span className="truncate text-callout font-medium text-text">{s.name}</span>
+                <span className="font-mono tabular-nums text-caption text-text-muted">
+                  {s.startDate} to {s.endDate}
+                </span>
+                <span className="text-caption text-text-muted">
+                  <span className="font-mono tabular-nums">{s.leagueDayCount}</span> League Days ·{" "}
+                  <span className="font-mono tabular-nums">
+                    {league.format === "team" ? `${s.teamCount} Teams` : `${s.rosterCount} Pool`}
+                  </span>
+                </span>
+              </Link>
+            ))}
+          </div>
+        )}
       </Card>
 
       <Card className="flex flex-col gap-4 md:col-span-2">

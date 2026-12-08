@@ -12,6 +12,7 @@ export type LeagueDiscipline = "singles" | "doubles";
 export type LeagueFormat = "team" | "pool";
 export type TeamStandingsMode = "team_match_wins" | "total_line_wins";
 export type PlayerNotificationChannel = "sms" | "email" | "both";
+export type LeagueDayStatus = "scheduled" | "cancelled" | "rescheduled";
 
 export type CourtSlot = {
   court: string;
@@ -111,5 +112,132 @@ export const player = sqliteTable(
     uniqueIndex("player_league_phone_idx").on(table.leagueId, table.phoneNormalized),
     uniqueIndex("player_magic_token_hash_idx").on(table.magicTokenHash),
     uniqueIndex("player_magic_token_idx").on(table.magicToken),
+  ],
+);
+
+export const season = sqliteTable(
+  "season",
+  {
+    id: text("id").primaryKey(),
+    leagueId: text("league_id")
+      .notNull()
+      .references(() => league.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    startDate: text("start_date").notNull(),
+    endDate: text("end_date").notNull(),
+    shareToken: text("share_token").notNull(),
+    shareTokenHash: text("share_token_hash").notNull(),
+    rolledOverFromSeasonId: text("rolled_over_from_season_id"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [
+    index("season_leagueId_idx").on(table.leagueId),
+    uniqueIndex("season_share_token_idx").on(table.shareToken),
+    uniqueIndex("season_share_token_hash_idx").on(table.shareTokenHash),
+  ],
+);
+
+export const leagueDay = sqliteTable(
+  "league_day",
+  {
+    id: text("id").primaryKey(),
+    seasonId: text("season_id")
+      .notNull()
+      .references(() => season.id, { onDelete: "cascade" }),
+    leagueId: text("league_id")
+      .notNull()
+      .references(() => league.id, { onDelete: "cascade" }),
+    date: text("date").notNull(),
+    venue: text("venue").notNull(),
+    courtSlots: text("court_slots", { mode: "json" }).$type<Array<CourtSlot>>().notNull(),
+    status: text("status", { enum: ["scheduled", "cancelled", "rescheduled"] })
+      .notNull()
+      .default("scheduled"),
+    notes: text("notes"),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [
+    index("league_day_seasonId_idx").on(table.seasonId),
+    index("league_day_leagueId_idx").on(table.leagueId),
+    uniqueIndex("league_day_season_date_idx").on(table.seasonId, table.date),
+  ],
+);
+
+export const team = sqliteTable(
+  "team",
+  {
+    id: text("id").primaryKey(),
+    seasonId: text("season_id")
+      .notNull()
+      .references(() => season.id, { onDelete: "cascade" }),
+    leagueId: text("league_id")
+      .notNull()
+      .references(() => league.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    nameNormalized: text("name_normalized").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [
+    index("team_seasonId_idx").on(table.seasonId),
+    index("team_leagueId_idx").on(table.leagueId),
+    uniqueIndex("team_season_name_idx").on(table.seasonId, table.nameNormalized),
+  ],
+);
+
+export const teamMember = sqliteTable(
+  "team_member",
+  {
+    seasonId: text("season_id")
+      .notNull()
+      .references(() => season.id, { onDelete: "cascade" }),
+    teamId: text("team_id")
+      .notNull()
+      .references(() => team.id, { onDelete: "cascade" }),
+    playerId: text("player_id")
+      .notNull()
+      .references(() => player.id, { onDelete: "cascade" }),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.seasonId, table.playerId] }),
+    index("team_member_teamId_idx").on(table.teamId),
+    index("team_member_playerId_idx").on(table.playerId),
+  ],
+);
+
+export const seasonPoolMember = sqliteTable(
+  "season_pool_member",
+  {
+    seasonId: text("season_id")
+      .notNull()
+      .references(() => season.id, { onDelete: "cascade" }),
+    playerId: text("player_id")
+      .notNull()
+      .references(() => player.id, { onDelete: "cascade" }),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.seasonId, table.playerId] }),
+    index("season_pool_member_playerId_idx").on(table.playerId),
+  ],
+);
+
+export const seasonSubMember = sqliteTable(
+  "season_sub_member",
+  {
+    seasonId: text("season_id")
+      .notNull()
+      .references(() => season.id, { onDelete: "cascade" }),
+    playerId: text("player_id")
+      .notNull()
+      .references(() => player.id, { onDelete: "cascade" }),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.seasonId, table.playerId] }),
+    index("season_sub_member_playerId_idx").on(table.playerId),
   ],
 );

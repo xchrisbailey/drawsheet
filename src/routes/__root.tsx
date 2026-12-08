@@ -11,8 +11,6 @@ import { Button } from "#/components/ui/button.tsx";
 import { AppPreferences, colorSchemeScript } from "#/components/ui/preferences.tsx";
 import appCss from "#/styles/app.css?url";
 
-const KATAGAMI_CSS_URL = "https://katagami.kevinliu.studio/fonts/katagami.css";
-
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   head: () => ({
     meta: [
@@ -22,10 +20,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "referrer", content: "no-referrer" },
       { title: "Drawsheet" },
     ],
-    links: [
-      { rel: "stylesheet", href: KATAGAMI_CSS_URL, referrerPolicy: "no-referrer" },
-      { rel: "stylesheet", href: appCss },
-    ],
+    links: [{ rel: "stylesheet", href: appCss }],
   }),
   shellComponent: RootDocument,
   component: () => <Outlet />,

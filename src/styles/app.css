@@ -2,6 +2,7 @@
 @import "tailwindcss";
 @import "bedrock/design.css";
 @import "bedrock/design.tailwind.css";
+@import "./katagami.css";
 
 @theme {
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);

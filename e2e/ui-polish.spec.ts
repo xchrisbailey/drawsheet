@@ -15,9 +15,38 @@ test.describe("Bedrock UI polish, break-ui worst case, dark mode, and keyboard n
   }) => {
     await clearCapturedNotifications(request);
 
+    const externalFontRequests: Array<string> = [];
+    const selfHostedFontStatuses = new Map<string, number>();
+    page.on("request", (req) => {
+      if (req.url().includes("katagami.kevinliu.studio")) {
+        externalFontRequests.push(req.url());
+      }
+    });
+    page.on("response", (res) => {
+      const { pathname } = new URL(res.url());
+      if (pathname.startsWith("/fonts/katagami/")) {
+        selfHostedFontStatuses.set(pathname, res.status());
+      }
+    });
+
     // 1. Auth screen at 320px mobile & keyboard focus test
     await page.setViewportSize({ width: 320, height: 640 });
     await page.goto("/sign-in");
+    await page.evaluate(() => document.fonts.ready);
+    expect(externalFontRequests).toHaveLength(0);
+    expect(selfHostedFontStatuses.get("/fonts/katagami/KatagamiSans.woff2")).toBe(200);
+    const katagamiSansLoaded = await page.evaluate(() =>
+      [...document.fonts].some(
+        (font) => font.family.replaceAll('"', "") === "Katagami Sans" && font.status === "loaded",
+      ),
+    );
+    expect(katagamiSansLoaded).toBe(true);
+
+    const monoResponse = await request.get("/fonts/katagami/KatagamiMono.woff2");
+    expect(monoResponse.status()).toBe(200);
+    expect(monoResponse.headers()["content-type"]).toMatch(/woff2/);
+    expect((await monoResponse.body()).byteLength).toBeGreaterThan(0);
+
     await assertNoHorizontalOverflow(page, "sign-in @320px");
 
     // Verify ThemeSwitcher keyboard Tab focus ring -> Enter open -> Escape -> focus return + Light/Dark switch

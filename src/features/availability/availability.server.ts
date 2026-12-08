@@ -6,6 +6,8 @@ import {
   processPublishedDropoutTx,
 } from "#/features/lineups/lineups.server.ts";
 import { buildPlayerMagicPath } from "#/features/players/players.server.ts";
+import type { MatchResultSummary } from "#/features/results/results.schema.ts";
+import { loadMatchResultsForMatches } from "#/features/results/results.server.ts";
 import {
   formatCourtTimeShort,
   formatLeagueDayDate,
@@ -21,6 +23,7 @@ import type {
   LeagueDiscipline,
   LeagueFormat,
   LineupStatus,
+  MatchSide,
   MatchSlotStatus,
   NotificationTriggerSource,
   PlayerNotificationChannel,
@@ -55,6 +58,7 @@ export type PlayerDayAssignment =
   | {
       kind: "match";
       matchId: string;
+      playerSide?: MatchSide;
       lineLabel: string | null;
       teamMatchLabel: string | null;
       court: string | null;
@@ -62,6 +66,7 @@ export type PlayerDayAssignment =
       formattedTime: string | null;
       partners: Array<PlayerDayPartnerOrOpponent>;
       opponents: Array<PlayerDayPartnerOrOpponent>;
+      result?: MatchResultSummary | null;
     }
   | {
       kind: "bye";
@@ -345,6 +350,7 @@ export async function getPlayerPortalUpcomingLeagueDays(
 
   const playerSlotByDay = new Map<string, typeof matchSlot.$inferSelect>();
   const matchById = new Map<string, typeof match.$inferSelect>();
+  const resultByMatchId = new Map<string, MatchResultSummary>();
   const slotsByMatchId = new Map<string, Array<typeof matchSlot.$inferSelect>>();
   const publicPlayerMap = new Map<
     string,
@@ -362,6 +368,12 @@ export async function getPlayerPortalUpcomingLeagueDays(
       .all();
     for (const m of pubMatches) {
       matchById.set(m.id, m);
+    }
+    for (const [mId, res] of loadMatchResultsForMatches(
+      db,
+      pubMatches.map((m) => m.id),
+    )) {
+      resultByMatchId.set(mId, res);
     }
 
     const pubSlots = db
@@ -474,6 +486,7 @@ export async function getPlayerPortalUpcomingLeagueDays(
         playerAssignment = {
           kind: "match",
           matchId: myMatch.id,
+          playerSide: mySlot.side,
           lineLabel: myMatch.lineNumber !== null ? `${linePrefix} ${myMatch.lineNumber}` : null,
           teamMatchLabel: myMatch.teamMatchId
             ? (teamMatchLabelMap.get(myMatch.teamMatchId) ?? null)
@@ -483,6 +496,7 @@ export async function getPlayerPortalUpcomingLeagueDays(
           formattedTime,
           partners,
           opponents,
+          result: resultByMatchId.get(myMatch.id) ?? null,
         };
       } else if (params.format === "pool" && poolByeDays.has(day.id)) {
         playerAssignment = { kind: "bye", teamName: null };

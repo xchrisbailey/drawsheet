@@ -26,6 +26,14 @@ export type SubInviteCancelReason =
   | "day_cancelled";
 export type NotificationDeliveryLogStatus = "queued" | "sent" | "failed" | "opted_out";
 export type NotificationTriggerSource = "manual" | "scheduler";
+export type MatchOutcome = "completed" | "walkover" | "incomplete";
+export type MatchResultActorType = "organizer" | "player";
+export type MatchResultAuditAction = "submitted" | "edited" | "locked" | "unlocked" | "cleared";
+
+export type MatchSetScore = {
+  sideAGames: number;
+  sideBGames: number;
+};
 
 export type CourtSlot = {
   court: string;
@@ -515,5 +523,85 @@ export const notificationDelivery = sqliteTable(
     index("notification_delivery_playerId_idx").on(table.playerId),
     index("notification_delivery_organizerUserId_idx").on(table.organizerUserId),
     index("notification_delivery_leagueId_idx").on(table.leagueId),
+  ],
+);
+
+export const matchResult = sqliteTable(
+  "match_result",
+  {
+    id: text("id").primaryKey(),
+    matchId: text("match_id")
+      .notNull()
+      .unique()
+      .references(() => match.id, { onDelete: "cascade" }),
+    leagueId: text("league_id")
+      .notNull()
+      .references(() => league.id, { onDelete: "cascade" }),
+    seasonId: text("season_id")
+      .notNull()
+      .references(() => season.id, { onDelete: "cascade" }),
+    leagueDayId: text("league_day_id")
+      .notNull()
+      .references(() => leagueDay.id, { onDelete: "cascade" }),
+    outcome: text("outcome", { enum: ["completed", "walkover", "incomplete"] }).notNull(),
+    winnerSide: text("winner_side", { enum: ["a", "b"] }),
+    sets: text("sets", { mode: "json" }).$type<Array<MatchSetScore>>().notNull(),
+    notes: text("notes"),
+    isLocked: integer("is_locked", { mode: "boolean" }).notNull().default(false),
+    lockedByUserId: text("locked_by_user_id").references(() => user.id, { onDelete: "set null" }),
+    lockedAt: integer("locked_at", { mode: "timestamp_ms" }),
+    submittedByType: text("submitted_by_type", { enum: ["organizer", "player"] }).notNull(),
+    submittedByUserId: text("submitted_by_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    submittedByPlayerId: text("submitted_by_player_id").references(() => player.id, {
+      onDelete: "set null",
+    }),
+    submittedByName: text("submitted_by_name").notNull(),
+    submittedAt: integer("submitted_at", { mode: "timestamp_ms" }).notNull(),
+    updatedByType: text("updated_by_type", { enum: ["organizer", "player"] }).notNull(),
+    updatedByUserId: text("updated_by_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    updatedByPlayerId: text("updated_by_player_id").references(() => player.id, {
+      onDelete: "set null",
+    }),
+    updatedByName: text("updated_by_name").notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [
+    index("match_result_seasonId_idx").on(table.seasonId),
+    index("match_result_leagueDayId_idx").on(table.leagueDayId),
+    index("match_result_leagueId_idx").on(table.leagueId),
+  ],
+);
+
+export const matchResultAudit = sqliteTable(
+  "match_result_audit",
+  {
+    id: text("id").primaryKey(),
+    matchId: text("match_id")
+      .notNull()
+      .references(() => match.id, { onDelete: "cascade" }),
+    seasonId: text("season_id")
+      .notNull()
+      .references(() => season.id, { onDelete: "cascade" }),
+    action: text("action", {
+      enum: ["submitted", "edited", "locked", "unlocked", "cleared"],
+    }).notNull(),
+    outcome: text("outcome", { enum: ["completed", "walkover", "incomplete"] }),
+    winnerSide: text("winner_side", { enum: ["a", "b"] }),
+    sets: text("sets", { mode: "json" }).$type<Array<MatchSetScore>>().notNull(),
+    notes: text("notes"),
+    actorType: text("actor_type", { enum: ["organizer", "player"] }).notNull(),
+    actorUserId: text("actor_user_id").references(() => user.id, { onDelete: "set null" }),
+    actorPlayerId: text("actor_player_id").references(() => player.id, { onDelete: "set null" }),
+    actorName: text("actor_name").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [
+    index("match_result_audit_matchId_idx").on(table.matchId),
+    index("match_result_audit_seasonId_idx").on(table.seasonId),
   ],
 );

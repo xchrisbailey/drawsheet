@@ -4,6 +4,7 @@ import {
   ClockIcon,
   CloudRainIcon,
   HelpCircleIcon,
+  LockIcon,
   MailIcon,
   MapPinIcon,
   MessageSquareIcon,
@@ -14,6 +15,7 @@ import {
   SparklesIcon,
   Trash2Icon,
   TriangleAlertIcon,
+  TrophyIcon,
   UserPlusIcon,
   UsersIcon,
   XCircleIcon,
@@ -66,6 +68,9 @@ import {
   formatRainoutResultNotice,
   RainoutLeagueDayDialog,
 } from "#/features/seasons/components/rainout-league-day-dialog.tsx";
+import type { MatchScoreDialogTarget } from "#/features/results/components/match-score-dialog.tsx";
+import { MatchScoreDialog } from "#/features/results/components/match-score-dialog.tsx";
+import type { MatchResultSummary } from "#/features/results/results.schema.ts";
 import { formatCourtTimeShort } from "#/features/seasons/seasons.schema.ts";
 import type { SubSlotContext } from "#/features/subs/components/sub-workflow-dialog.tsx";
 import { SubWorkflowDialog } from "#/features/subs/components/sub-workflow-dialog.tsx";
@@ -90,6 +95,7 @@ const AVAILABILITY_SHORT: Record<AvailabilityResponse, string> = {
 };
 
 type DraftTeamLine = {
+  matchId: string | null;
   teamMatchId: string;
   lineNumber: number;
   label: string;
@@ -99,6 +105,7 @@ type DraftTeamLine = {
   sideBPlayerIds: Array<string | null>;
   sideASlotsMeta: Array<LineupSlot>;
   sideBSlotsMeta: Array<LineupSlot>;
+  result: MatchResultSummary | null;
 };
 
 type DraftPoolMatch = {
@@ -110,6 +117,7 @@ type DraftPoolMatch = {
   sideBPlayerIds: Array<string | null>;
   sideASlotsMeta: Array<LineupSlot>;
   sideBSlotsMeta: Array<LineupSlot>;
+  result: MatchResultSummary | null;
 };
 
 function buildInitialTeamLines(teamMatches: ReadonlyArray<TeamMatchLineup>): Array<DraftTeamLine> {
@@ -117,6 +125,7 @@ function buildInitialTeamLines(teamMatches: ReadonlyArray<TeamMatchLineup>): Arr
   for (const tm of teamMatches) {
     for (const line of tm.lines) {
       result.push({
+        matchId: line.matchId,
         teamMatchId: tm.id,
         lineNumber: line.lineNumber,
         label: line.label,
@@ -126,6 +135,7 @@ function buildInitialTeamLines(teamMatches: ReadonlyArray<TeamMatchLineup>): Arr
         sideBPlayerIds: line.sideBSlots.map((s) => s.player?.id ?? null),
         sideASlotsMeta: line.sideASlots,
         sideBSlotsMeta: line.sideBSlots,
+        result: line.result ?? null,
       });
     }
   }
@@ -144,6 +154,7 @@ function buildInitialPoolMatches(
     sideBPlayerIds: m.sideBSlots.map((s) => s.player?.id ?? null),
     sideASlotsMeta: m.sideASlots,
     sideBSlotsMeta: m.sideBSlots,
+    result: m.result ?? null,
   }));
 }
 
@@ -261,6 +272,7 @@ export function LeagueDayLineupWorkspace({
   const [notificationScope, setNotificationScope] = useState<NotificationScope>("affected_matches");
   const [subDialogSlot, setSubDialogSlot] = useState<SubSlotContext | null>(null);
   const [rainoutDialogOpen, setRainoutDialogOpen] = useState(false);
+  const [scoreDialogTarget, setScoreDialogTarget] = useState<MatchScoreDialogTarget | null>(null);
 
   const isCancelled = leagueDay.status === "cancelled";
   const isPublished = leagueDay.lineupStatus === "published";
@@ -528,6 +540,7 @@ export function LeagueDayLineupWorkspace({
           sideBPlayerIds: Array.from({ length: slotsPerSide }, () => null),
           sideASlotsMeta: [],
           sideBSlotsMeta: [],
+          result: null,
         },
       ],
     });
@@ -1289,6 +1302,37 @@ export function LeagueDayLineupWorkspace({
                                 }
                               />
                             </div>
+
+                            {line.matchId ? (
+                              <MatchScoreSummaryBar
+                                result={line.result}
+                                onOpenScore={() => {
+                                  if (!line.matchId) {
+                                    return;
+                                  }
+                                  const sideANames = line.sideASlotsMeta
+                                    .map((s) => s.player?.name)
+                                    .filter(Boolean)
+                                    .join(" & ");
+                                  const sideBNames = line.sideBSlotsMeta
+                                    .map((s) => s.player?.name)
+                                    .filter(Boolean)
+                                    .join(" & ");
+                                  setScoreDialogTarget({
+                                    matchId: line.matchId,
+                                    title: `${tm.teamA.name} vs ${tm.teamB.name} · ${line.label}`,
+                                    subtitle: leagueDay.formattedDate,
+                                    sideALabel: sideANames
+                                      ? `${tm.teamA.name} (${sideANames})`
+                                      : tm.teamA.name,
+                                    sideBLabel: sideBNames
+                                      ? `${tm.teamB.name} (${sideBNames})`
+                                      : tm.teamB.name,
+                                    result: line.result,
+                                  });
+                                }}
+                              />
+                            ) : null}
                           </div>
                         ))}
                       </div>
@@ -1426,6 +1470,33 @@ export function LeagueDayLineupWorkspace({
                           }
                         />
                       </div>
+
+                      {pm.matchId ? (
+                        <MatchScoreSummaryBar
+                          result={pm.result}
+                          onOpenScore={() => {
+                            if (!pm.matchId) {
+                              return;
+                            }
+                            const sideANames = pm.sideASlotsMeta
+                              .map((s) => s.player?.name)
+                              .filter(Boolean)
+                              .join(" & ");
+                            const sideBNames = pm.sideBSlotsMeta
+                              .map((s) => s.player?.name)
+                              .filter(Boolean)
+                              .join(" & ");
+                            setScoreDialogTarget({
+                              matchId: pm.matchId,
+                              title: `Match ${idx + 1} · ${pm.court} (${formattedTime})`,
+                              subtitle: leagueDay.formattedDate,
+                              sideALabel: sideANames || "Side A",
+                              sideBLabel: sideBNames || "Side B",
+                              result: pm.result,
+                            });
+                          }}
+                        />
+                      ) : null}
                     </Card>
                   );
                 })
@@ -1725,6 +1796,26 @@ export function LeagueDayLineupWorkspace({
           await onRefresh();
         }}
       />
+
+      <MatchScoreDialog
+        open={scoreDialogTarget !== null}
+        onOpenChange={(next) => {
+          if (!next) {
+            setScoreDialogTarget(null);
+          }
+        }}
+        target={scoreDialogTarget}
+        mode="organizer"
+        organizerContext={{
+          leagueId: league.id,
+          seasonId: season.id,
+          timezone: league.timezone,
+        }}
+        onSaved={async () => {
+          setStatusNotice("Match score updated and Season standings recalculated.");
+          await onRefresh();
+        }}
+      />
     </div>
   );
 }
@@ -1873,6 +1964,41 @@ function TeamSideSlots({
           </div>
         );
       })}
+    </div>
+  );
+}
+
+function MatchScoreSummaryBar({
+  result,
+  onOpenScore,
+}: {
+  result: MatchResultSummary | null;
+  onOpenScore: () => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2.5">
+      <div className="flex flex-wrap items-center gap-2 text-caption">
+        <TrophyIcon className="h-3.5 w-3.5 text-text-muted" aria-hidden="true" />
+        {result ? (
+          <>
+            <span className="font-mono tabular-nums font-medium text-text">
+              {result.formattedScore}
+            </span>
+            {result.isLocked ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-warning-subtle px-2 py-0.5 text-caption font-medium text-warning-text">
+                <LockIcon className="h-3 w-3" aria-hidden="true" />
+                Locked
+              </span>
+            ) : null}
+            <span className="text-text-muted">by {result.updatedByName}</span>
+          </>
+        ) : (
+          <span className="text-text-muted">No score recorded yet</span>
+        )}
+      </div>
+      <Button type="button" variant="secondary" size="sm" onClick={onOpenScore}>
+        {result ? "Edit score" : "Record score"}
+      </Button>
     </div>
   );
 }

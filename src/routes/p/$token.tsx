@@ -24,6 +24,9 @@ import {
 } from "#/features/lineups/components/published-lineup-display.tsx";
 import { getPlayerPortalFn } from "#/features/players/players.functions.ts";
 import type { PlayerPortalView, PublicRosterPlayer } from "#/features/players/players.server.ts";
+import type { MatchScoreDialogTarget } from "#/features/results/components/match-score-dialog.tsx";
+import { MatchScoreDialog } from "#/features/results/components/match-score-dialog.tsx";
+import { SeasonStandingsCard } from "#/features/results/components/season-standings-card.tsx";
 import { toAppError } from "#/server/errors.ts";
 import type { AvailabilityResponse, PlayerNotificationChannel } from "#/server/schema.ts";
 
@@ -50,6 +53,7 @@ function PlayerMagicLinkView({ token, portal }: { token: string; portal: PlayerP
 
   const [localResponses, setLocalResponses] = useState<Record<string, AvailabilityResponse>>({});
   const [savingDayId, setSavingDayId] = useState<string | null>(null);
+  const [scoreTarget, setScoreTarget] = useState<MatchScoreDialogTarget | null>(null);
   const [feedback, setFeedback] = useState<{
     kind: "error" | "success";
     message: string;
@@ -284,6 +288,38 @@ function PlayerMagicLinkView({ token, portal }: { token: string; portal: PlayerP
                       <PlayerAssignmentCard
                         assignment={nextLeagueDay.playerAssignment}
                         venue={nextLeagueDay.venue}
+                        canEditScore={nextLeagueDay.status !== "cancelled"}
+                        onEnterScore={
+                          nextLeagueDay.playerAssignment.kind === "match"
+                            ? () => {
+                                const a = nextLeagueDay.playerAssignment;
+                                if (!a || a.kind !== "match") {
+                                  return;
+                                }
+                                const mySide = [
+                                  player.name,
+                                  ...a.partners
+                                    .map((p) => p.name)
+                                    .filter((n): n is string => Boolean(n)),
+                                ].join(" & ");
+                                const oppSide =
+                                  a.opponents
+                                    .map((o) => o.name)
+                                    .filter((n): n is string => Boolean(n))
+                                    .join(" & ") || "Opponent";
+                                setScoreTarget({
+                                  matchId: a.matchId,
+                                  title: [a.teamMatchLabel, a.lineLabel, a.court]
+                                    .filter(Boolean)
+                                    .join(" · "),
+                                  subtitle: nextLeagueDay.formattedDate,
+                                  sideALabel: (a.playerSide ?? "a") === "a" ? mySide : oppSide,
+                                  sideBLabel: (a.playerSide ?? "a") === "b" ? mySide : oppSide,
+                                  result: a.result ?? null,
+                                });
+                              }
+                            : undefined
+                        }
                       />
                     ) : null}
 
@@ -543,6 +579,10 @@ function PlayerMagicLinkView({ token, portal }: { token: string; portal: PlayerP
                                   <PublishedLineupDetails
                                     format={league.format}
                                     publishedLineup={day.publishedLineup}
+                                    currentPlayerId={player.id}
+                                    canScoreDay={day.status !== "cancelled"}
+                                    dayLabel={day.formattedDate}
+                                    onSelectMatchForScore={setScoreTarget}
                                   />
                                 ) : null}
                               </li>
@@ -556,6 +596,18 @@ function PlayerMagicLinkView({ token, portal }: { token: string; portal: PlayerP
               )}
             </Card>
           </div>
+
+          {seasons.map((season) =>
+            season.standings ? (
+              <SeasonStandingsCard
+                key={`standings-${season.id}`}
+                standings={season.standings}
+                highlightTeamId={season.playerTeam?.id ?? null}
+                highlightPlayerId={player.id}
+                title={`${season.name} Standings`}
+              />
+            ) : null,
+          )}
 
           <Card className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -583,6 +635,25 @@ function PlayerMagicLinkView({ token, portal }: { token: string; portal: PlayerP
           </Card>
         </div>
       </main>
+
+      <MatchScoreDialog
+        open={scoreTarget !== null}
+        onOpenChange={(next) => {
+          if (!next) {
+            setScoreTarget(null);
+          }
+        }}
+        target={scoreTarget}
+        mode="player"
+        playerToken={token}
+        onSaved={async () => {
+          setFeedback({
+            kind: "success",
+            message: "Match score saved and Season standings updated.",
+          });
+          await router.invalidate();
+        }}
+      />
     </div>
   );
 }

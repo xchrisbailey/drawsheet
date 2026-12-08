@@ -11,6 +11,7 @@ import { BrandMark } from "#/components/brand-mark.tsx";
 import { Card } from "#/components/ui/card.tsx";
 import { ThemeSwitcher } from "#/components/ui/theme-switcher.tsx";
 import { PublishedLineupDetails } from "#/features/lineups/components/published-lineup-display.tsx";
+import { SeasonStandingsCard } from "#/features/results/components/season-standings-card.tsx";
 import { getPublicSeasonFn } from "#/features/seasons/seasons.functions.ts";
 import type { PublicSeasonPlayer } from "#/features/seasons/seasons.server.ts";
 
@@ -87,6 +88,10 @@ function PublicSeasonPage() {
               </span>
             </div>
           </Card>
+
+          {data.standings ? (
+            <SeasonStandingsCard standings={data.standings} title="Season Standings" />
+          ) : null}
 
           <section aria-labelledby="season-calendar-heading" className="flex flex-col gap-3">
             <div className="flex items-center justify-between gap-2">

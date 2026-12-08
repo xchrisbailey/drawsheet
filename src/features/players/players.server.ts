@@ -5,6 +5,8 @@ import { getPlayerPortalUpcomingLeagueDays } from "#/features/availability/avail
 import { requireLeagueAccess } from "#/features/leagues/leagues.server.ts";
 import type { PublicSeasonLeagueDay, TeamRef } from "#/features/seasons/seasons.server.ts";
 import { loadPublicSeasonLeagueDays } from "#/features/seasons/seasons.server.ts";
+import type { SeasonStandings } from "#/features/results/results.schema.ts";
+import { computeSeasonStandings } from "#/features/results/results.server.ts";
 import type { Clock } from "#/server/clock.ts";
 import { systemClock } from "#/server/clock.ts";
 import type { Db } from "#/server/db.ts";
@@ -101,6 +103,7 @@ export type PlayerPortalSeason = {
   endDate: string;
   playerTeam: TeamRef | null;
   leagueDays: Array<PublicSeasonLeagueDay>;
+  standings?: SeasonStandings;
 };
 
 export type PlayerPortalView =
@@ -974,6 +977,7 @@ export async function getPlayerPortalByToken(
       undefined,
       foundLeague.discipline,
     ),
+    standings: computeSeasonStandings(db, s.id),
   }));
 
   const { nextLeagueDay, futureLeagueDays } = await getPlayerPortalUpcomingLeagueDays(db, clock, {

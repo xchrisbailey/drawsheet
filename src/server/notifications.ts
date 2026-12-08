@@ -12,6 +12,8 @@ export type NotificationType =
   | "lineup_changed"
   | "dropout_alert"
   | "sub_invite"
+  | "sub_invite_accepted"
+  | "sub_invite_declined"
   | "league_day_cancelled"
   | "league_day_rescheduled";
 

@@ -135,7 +135,7 @@ function hashMagicToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
-function generateMagicToken() {
+export function generateMagicToken() {
   const token = randomBytes(24).toString("base64url");
   return { token, tokenHash: hashMagicToken(token) };
 }
@@ -152,7 +152,10 @@ function buildPlayerMagicUrl(token: string | null, baseURL: string): string | nu
   return `${normalizedBase}${buildPlayerMagicPath(token)}`;
 }
 
-function toOrganizerPlayer(row: typeof player.$inferSelect, baseURL: string): OrganizerPlayer {
+export function toOrganizerPlayer(
+  row: typeof player.$inferSelect,
+  baseURL: string,
+): OrganizerPlayer {
   const magicPath = row.magicToken ? buildPlayerMagicPath(row.magicToken) : null;
   return {
     id: row.id,
@@ -176,8 +179,10 @@ function toOrganizerPlayer(row: typeof player.$inferSelect, baseURL: string): Or
   };
 }
 
-function assertNoDuplicateContact(
-  db: Db,
+type DbQueryRunner = Db | Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+export function assertNoDuplicateContact(
+  db: DbQueryRunner,
   leagueId: string,
   emailNormalized: string | null,
   phoneNormalized: string | null,

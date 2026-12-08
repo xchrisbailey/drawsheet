@@ -8,7 +8,7 @@ import type { LeagueFormat } from "#/server/schema.ts";
 
 function formatSideNames(
   slots: ReadonlyArray<PublicLineupSlot>,
-): Array<{ key: string; text: string; isNeedsSub: boolean; isEmpty: boolean }> {
+): Array<{ key: string; text: string; isNeedsSub: boolean; isEmpty: boolean; isSub: boolean }> {
   return slots.map((slot) => {
     if (slot.status === "needs_sub") {
       return {
@@ -16,6 +16,7 @@ function formatSideNames(
         text: "Needs Sub",
         isNeedsSub: true,
         isEmpty: false,
+        isSub: false,
       };
     }
     if (slot.player) {
@@ -26,6 +27,7 @@ function formatSideNames(
           : slot.player.name,
         isNeedsSub: false,
         isEmpty: false,
+        isSub: slot.isSub,
       };
     }
     return {
@@ -33,6 +35,7 @@ function formatSideNames(
       text: "Open",
       isNeedsSub: false,
       isEmpty: true,
+      isSub: false,
     };
   });
 }
@@ -47,7 +50,8 @@ function formatPortalSideItems(items: ReadonlyArray<PlayerDayPartnerOrOpponent>)
         return "Needs Sub";
       }
       if (item.name) {
-        return item.skillLabel ? `${item.name} (${item.skillLabel})` : item.name;
+        const base = item.skillLabel ? `${item.name} (${item.skillLabel})` : item.name;
+        return item.isSub ? `${base} [Sub]` : base;
       }
       return "Open";
     })
@@ -229,6 +233,11 @@ function SlotNamesInline({ slots }: { slots: ReadonlyArray<PublicLineupSlot> }) 
           >
             {entry.text}
           </span>
+          {entry.isSub ? (
+            <span className="rounded-full bg-info-subtle px-1.5 py-0.5 text-caption font-medium text-info-text">
+              Sub
+            </span>
+          ) : null}
         </span>
       ))}
     </span>

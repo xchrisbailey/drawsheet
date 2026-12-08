@@ -17,6 +17,7 @@ import { Route as SignUpRouteImport } from './routes/sign-up'
 import { Route as OrganizerIndexRouteImport } from './routes/_organizer/index'
 import { Route as PTokenRouteImport } from './routes/p/$token'
 import { Route as STokenRouteImport } from './routes/s/$token'
+import { Route as SubTokenRouteImport } from './routes/sub/$token'
 import { Route as OrganizerLeaguesLeagueIdRouteImport } from './routes/_organizer/leagues/$leagueId'
 import { Route as OrganizerLeaguesNewRouteImport } from './routes/_organizer/leagues/new'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
@@ -65,6 +66,11 @@ const PTokenRoute = PTokenRouteImport.update({
 const STokenRoute = STokenRouteImport.update({
   id: '/s/$token',
   path: '/s/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SubTokenRoute = SubTokenRouteImport.update({
+  id: '/sub/$token',
+  path: '/sub/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
 const OrganizerLeaguesLeagueIdRoute =
@@ -133,6 +139,7 @@ export interface FileRoutesByFullPath {
   '/sign-up': typeof SignUpRoute
   '/p/$token': typeof PTokenRoute
   '/s/$token': typeof STokenRoute
+  '/sub/$token': typeof SubTokenRoute
   '/leagues/$leagueId': typeof OrganizerLeaguesLeagueIdRouteWithChildren
   '/leagues/new': typeof OrganizerLeaguesNewRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -151,6 +158,7 @@ export interface FileRoutesByTo {
   '/sign-up': typeof SignUpRoute
   '/p/$token': typeof PTokenRoute
   '/s/$token': typeof STokenRoute
+  '/sub/$token': typeof SubTokenRoute
   '/': typeof OrganizerIndexRoute
   '/leagues/new': typeof OrganizerLeaguesNewRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -171,6 +179,7 @@ export interface FileRoutesById {
   '/sign-up': typeof SignUpRoute
   '/p/$token': typeof PTokenRoute
   '/s/$token': typeof STokenRoute
+  '/sub/$token': typeof SubTokenRoute
   '/_organizer/': typeof OrganizerIndexRoute
   '/_organizer/leagues/$leagueId': typeof OrganizerLeaguesLeagueIdRouteWithChildren
   '/_organizer/leagues/new': typeof OrganizerLeaguesNewRoute
@@ -193,6 +202,7 @@ export interface FileRouteTypes {
     | '/sign-up'
     | '/p/$token'
     | '/s/$token'
+    | '/sub/$token'
     | '/leagues/$leagueId'
     | '/leagues/new'
     | '/api/auth/$'
@@ -211,6 +221,7 @@ export interface FileRouteTypes {
     | '/sign-up'
     | '/p/$token'
     | '/s/$token'
+    | '/sub/$token'
     | '/'
     | '/leagues/new'
     | '/api/auth/$'
@@ -230,6 +241,7 @@ export interface FileRouteTypes {
     | '/sign-up'
     | '/p/$token'
     | '/s/$token'
+    | '/sub/$token'
     | '/_organizer/'
     | '/_organizer/leagues/$leagueId'
     | '/_organizer/leagues/new'
@@ -251,6 +263,7 @@ export interface RootRouteChildren {
   SignUpRoute: typeof SignUpRoute
   PTokenRoute: typeof PTokenRoute
   STokenRoute: typeof STokenRoute
+  SubTokenRoute: typeof SubTokenRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   InvitesOrganizerTokenRoute: typeof InvitesOrganizerTokenRoute
 }
@@ -311,6 +324,13 @@ declare module '@tanstack/react-router' {
       path: '/s/$token'
       fullPath: '/s/$token'
       preLoaderRoute: typeof STokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sub/$token': {
+      id: '/sub/$token'
+      path: '/sub/$token'
+      fullPath: '/sub/$token'
+      preLoaderRoute: typeof SubTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_organizer/leagues/$leagueId': {
@@ -438,6 +458,7 @@ const rootRouteChildren: RootRouteChildren = {
   SignUpRoute: SignUpRoute,
   PTokenRoute: PTokenRoute,
   STokenRoute: STokenRoute,
+  SubTokenRoute: SubTokenRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   InvitesOrganizerTokenRoute: InvitesOrganizerTokenRoute,
 }

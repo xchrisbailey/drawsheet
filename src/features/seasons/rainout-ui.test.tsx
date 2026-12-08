@@ -83,6 +83,7 @@ function buildLineupDetail(
     poolMatches: [],
     poolByes: [],
     needsSubSlots: [],
+    subCandidates: [],
   };
 }
 

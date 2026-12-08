@@ -12,6 +12,7 @@
     "build": "vp build",
     "start": "node .output/server/index.mjs",
     "test": "vp test",
+    "test:e2e": "playwright test",
     "check": "vp check",
     "db:generate": "drizzle-kit generate",
     "ready": "vp check && vp test && vp build"
@@ -36,6 +37,7 @@
   },
   "devDependencies": {
     "@cloudflare/oxlint-config": "^0.2.0",
+    "@playwright/test": "^1.65.2",
     "@tailwindcss/vite": "^4.3.5",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",

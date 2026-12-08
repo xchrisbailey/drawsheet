@@ -94,7 +94,7 @@ export function SignInForm({ redirectTo }: { redirectTo?: string }) {
               <FieldLabel>Password</FieldLabel>
               <Link
                 to="/forgot-password"
-                className="text-caption text-primary-text hover:underline outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-xs"
+                className="text-caption text-primary-text hover:underline outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-xs"
               >
                 Forgot password?
               </Link>

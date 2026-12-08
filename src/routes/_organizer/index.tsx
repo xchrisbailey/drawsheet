@@ -115,7 +115,8 @@ function OrganizerHomePage() {
                   <Link
                     to="/leagues/$leagueId"
                     params={{ leagueId: item.id }}
-                    className="block truncate text-title2 text-text no-underline hover:text-primary-text outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-xs"
+                    title={item.name}
+                    className="block truncate text-title2 text-text no-underline hover:text-primary-text outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-xs"
                   >
                     {item.name}
                   </Link>

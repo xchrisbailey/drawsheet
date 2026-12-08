@@ -156,11 +156,11 @@ function PlayerMagicLinkView({ token, portal }: { token: string; portal: PlayerP
         <div className="flex flex-col gap-6">
           <Card className="flex flex-col gap-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="flex flex-col gap-1">
+              <div className="min-w-0 flex-1 flex flex-col gap-1">
                 <span className="text-caption font-medium text-text-muted">
                   Personal League Home
                 </span>
-                <h1 className="text-title1 text-text">Hi, {player.name}</h1>
+                <h1 className="wrap-anywhere text-title1 text-text">Hi, {player.name}</h1>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -264,8 +264,10 @@ function PlayerMagicLinkView({ token, portal }: { token: string; portal: PlayerP
 
                       <div className="flex flex-wrap items-center gap-2 text-callout text-text-muted">
                         <MapPinIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                        <span>{nextLeagueDay.venue}</span>
-                        {nextLeagueDay.notes ? <span>· {nextLeagueDay.notes}</span> : null}
+                        <span className="wrap-anywhere">{nextLeagueDay.venue}</span>
+                        {nextLeagueDay.notes ? (
+                          <span className="wrap-anywhere">· {nextLeagueDay.notes}</span>
+                        ) : null}
                       </div>
 
                       <div className="mt-2 flex flex-wrap gap-2">
@@ -671,7 +673,10 @@ function AvailabilityControls({
   size: "sm" | "lg";
   onChange: (next: Array<string>) => void;
 }) {
-  const heightClass = size === "lg" ? "h-10 px-4 text-body flex-1 sm:flex-initial" : "h-9 px-3";
+  const heightClass =
+    size === "lg"
+      ? "h-10 px-2.5 sm:px-4 text-callout sm:text-body flex-1 sm:flex-initial"
+      : "h-9 px-2.5 sm:px-3";
   return (
     <ToggleGroup
       deselectable={false}
@@ -764,7 +769,7 @@ function PublicPlayerGroup({
   emptyText: string;
 }) {
   return (
-    <div className="flex flex-col gap-2">
+    <div className="min-w-0 flex flex-col gap-2">
       <h3 className="text-callout font-medium text-text-muted">
         {title} (<span className="font-mono tabular-nums">{players.length}</span>)
       </h3>
@@ -777,9 +782,9 @@ function PublicPlayerGroup({
           {players.map((p) => (
             <li
               key={p.id}
-              className="flex items-center justify-between gap-2 px-3 py-2 text-callout"
+              className="flex min-w-0 items-center justify-between gap-2 px-3 py-2 text-callout"
             >
-              <span className="truncate font-medium text-text">{p.name}</span>
+              <span className="min-w-0 wrap-anywhere font-medium text-text">{p.name}</span>
               {p.skillLabel ? (
                 <span className="shrink-0 rounded-full bg-bg-subtle px-2 py-0.5 text-caption text-text-muted">
                   {p.skillLabel}

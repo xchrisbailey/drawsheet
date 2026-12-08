@@ -20,7 +20,7 @@ export function AuthShell({
       <header className="mx-auto flex w-full max-w-4xl items-center justify-between px-4 py-4 sm:px-6">
         <Link
           to="/sign-in"
-          className="inline-flex items-center gap-2.5 text-title3 text-text no-underline outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-sm"
+          className="inline-flex items-center gap-2.5 text-title3 text-text no-underline outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-sm"
         >
           <BrandMark />
           <span>Drawsheet</span>

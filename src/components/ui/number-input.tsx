@@ -41,7 +41,7 @@ export function NumberInputDecrement({
 }: Omit<ComponentProps<typeof BaseNumberInputDecrement>, "className"> & { className?: string }) {
   return (
     <BaseNumberInputDecrement
-      className={`inline-flex h-full w-10 shrink-0 items-center justify-center border-r border-border text-text-muted hover:bg-bg-subtle hover:text-text outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary data-disabled:opacity-40 data-disabled:pointer-events-none ${className}`.trim()}
+      className={`inline-flex h-full w-10 shrink-0 items-center justify-center border-r border-border text-text-muted hover:bg-bg-subtle hover:text-text outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary data-disabled:opacity-40 data-disabled:pointer-events-none ${className}`.trim()}
       {...props}
     >
       {children ?? <MinusIcon className="h-4 w-4" aria-hidden="true" />}
@@ -56,7 +56,7 @@ export function NumberInputIncrement({
 }: Omit<ComponentProps<typeof BaseNumberInputIncrement>, "className"> & { className?: string }) {
   return (
     <BaseNumberInputIncrement
-      className={`inline-flex h-full w-10 shrink-0 items-center justify-center border-l border-border text-text-muted hover:bg-bg-subtle hover:text-text outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary data-disabled:opacity-40 data-disabled:pointer-events-none ${className}`.trim()}
+      className={`inline-flex h-full w-10 shrink-0 items-center justify-center border-l border-border text-text-muted hover:bg-bg-subtle hover:text-text outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary data-disabled:opacity-40 data-disabled:pointer-events-none ${className}`.trim()}
       {...props}
     >
       {children ?? <PlusIcon className="h-4 w-4" aria-hidden="true" />}

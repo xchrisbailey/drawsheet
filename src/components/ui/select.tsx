@@ -38,7 +38,7 @@ export function SelectTrigger({
 }) {
   return (
     <BaseSelectTrigger
-      className={`flex h-10 w-full items-center justify-between gap-2 rounded-md border border-border-strong bg-bg-surface px-3 text-body text-text select-none touch-manipulation transition-[border-color,background-color] duration-150 hover:bg-bg-subtle data-open:border-primary outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary data-disabled:opacity-50 data-disabled:pointer-events-none aria-invalid:border-danger ${className}`.trim()}
+      className={`flex h-10 w-full min-w-0 items-center justify-between gap-2 rounded-md border border-border-strong bg-bg-surface px-3 text-body text-text select-none touch-manipulation transition-[border-color,background-color] duration-150 hover:bg-bg-subtle data-open:border-primary outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary data-disabled:opacity-50 data-disabled:pointer-events-none aria-invalid:border-danger ${className}`.trim()}
       {...props}
     >
       {children}
@@ -53,7 +53,7 @@ export function SelectValue({
 }: Omit<ComponentProps<typeof BaseSelectValue>, "className"> & { className?: string }) {
   return (
     <BaseSelectValue
-      className={`truncate data-placeholder:text-text-subtle ${className}`.trim()}
+      className={`min-w-0 truncate data-placeholder:text-text-subtle ${className}`.trim()}
       {...props}
     />
   );
@@ -67,7 +67,7 @@ export function SelectContent({
   return (
     <BaseSelectContent
       sideOffset={sideOffset}
-      className={`w-(--anchor-width) min-w-44 max-h-(--available-height) overflow-auto rounded-md border border-border bg-bg-surface p-1 shadow-lg origin-(--transform-origin) transition-[opacity,scale] duration-150 ease-out data-starting-style:opacity-0 data-starting-style:scale-95 data-ending-style:opacity-0 data-ending-style:scale-95 motion-reduce:transition-none ${className}`.trim()}
+      className={`w-(--anchor-width) min-w-44 max-h-(--available-height) overflow-auto rounded-md border border-border bg-bg-surface p-1 shadow-lg origin-(--transform-origin) transition-[opacity,scale] duration-150 ease-out data-starting-style:opacity-0 data-starting-style:scale-95 data-ending-style:opacity-0 data-ending-style:scale-95 motion-reduce:transition-opacity motion-reduce:data-starting-style:scale-100 motion-reduce:data-ending-style:scale-100 ${className}`.trim()}
       {...props}
     />
   );

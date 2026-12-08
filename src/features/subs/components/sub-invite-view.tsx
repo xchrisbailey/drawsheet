@@ -151,12 +151,12 @@ export function SubInviteResponseView({
             </Card>
           ) : (
             <Card className="flex flex-col gap-5">
-              <div className="flex flex-col gap-1">
+              <div className="min-w-0 flex flex-col gap-1">
                 <span className="text-caption font-medium text-primary-text">
                   1-to-1 Sub Invite
                 </span>
-                <h1 className="text-title1 text-text">Hi, {summary.candidateName}</h1>
-                <p className="text-body text-text-muted">
+                <h1 className="wrap-anywhere text-title1 text-text">Hi, {summary.candidateName}</h1>
+                <p className="wrap-anywhere text-body text-text-muted">
                   You&apos;re invited to fill an open Sub spot in {summary.leagueName}. Tap Accept
                   or Decline below — no account needed.
                 </p>

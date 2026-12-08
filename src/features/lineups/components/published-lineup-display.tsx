@@ -376,9 +376,9 @@ function MatchResultInlineBadge({
 function SlotNamesInline({ slots }: { slots: ReadonlyArray<PublicLineupSlot> }) {
   const formatted = formatSideNames(slots);
   return (
-    <span className="inline-flex flex-wrap items-center gap-1 text-text">
+    <span className="inline-flex min-w-0 flex-wrap items-center gap-1 text-text">
       {formatted.map((entry, idx) => (
-        <span key={entry.key} className="inline-flex items-center gap-1">
+        <span key={entry.key} className="inline-flex min-w-0 items-center gap-1">
           {idx > 0 ? <span className="text-text-muted">&amp;</span> : null}
           <span
             className={
@@ -386,13 +386,13 @@ function SlotNamesInline({ slots }: { slots: ReadonlyArray<PublicLineupSlot> }) 
                 ? "rounded-full bg-danger-subtle px-2 py-0.5 text-caption font-medium text-danger-text"
                 : entry.isEmpty
                   ? "text-text-muted"
-                  : "font-medium text-text"
+                  : "wrap-anywhere font-medium text-text"
             }
           >
             {entry.text}
           </span>
           {entry.isSub ? (
-            <span className="rounded-full bg-info-subtle px-1.5 py-0.5 text-caption font-medium text-info-text">
+            <span className="shrink-0 rounded-full bg-info-subtle px-1.5 py-0.5 text-caption font-medium text-info-text">
               Sub
             </span>
           ) : null}

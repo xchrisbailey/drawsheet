@@ -805,7 +805,7 @@ export function LeagueDayLineupWorkspace({
 
         <Card className="flex flex-col gap-4">
           <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="flex flex-col gap-1.5">
+            <div className="min-w-0 flex-1 flex flex-col gap-1.5">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-title2 text-text">{leagueDay.formattedDate}</h2>
                 <span className="font-mono tabular-nums text-caption text-text-muted">
@@ -835,11 +835,13 @@ export function LeagueDayLineupWorkspace({
               </div>
 
               <div className="flex flex-wrap items-center gap-2 text-callout text-text-muted">
-                <span className="inline-flex items-center gap-1.5">
-                  <MapPinIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="inline-flex min-w-0 items-center gap-1.5 wrap-anywhere">
+                  <MapPinIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   {leagueDay.venue}
                 </span>
-                {leagueDay.notes ? <span>· {leagueDay.notes}</span> : null}
+                {leagueDay.notes ? (
+                  <span className="wrap-anywhere">· {leagueDay.notes}</span>
+                ) : null}
               </div>
 
               <div className="flex flex-wrap gap-2 pt-1">
@@ -1052,7 +1054,7 @@ export function LeagueDayLineupWorkspace({
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
         {/* Left column: Availability alongside Lineup */}
-        <section aria-labelledby="availability-heading" className="flex flex-col gap-4">
+        <section aria-labelledby="availability-heading" className="min-w-0 flex flex-col gap-4">
           <div className="flex items-center justify-between gap-2">
             <h3 id="availability-heading" className="text-title3 text-text">
               Availability Roster
@@ -1138,7 +1140,7 @@ export function LeagueDayLineupWorkspace({
         </section>
 
         {/* Right column: Lineup Builder */}
-        <section aria-labelledby="lineup-builder-heading" className="flex flex-col gap-4">
+        <section aria-labelledby="lineup-builder-heading" className="min-w-0 flex flex-col gap-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <h3 id="lineup-builder-heading" className="text-title3 text-text">
@@ -1846,7 +1848,7 @@ function TeamSideSlots({
   onCancelPendingInvite: (invite: NonNullable<LineupSlot["pendingInvite"]>) => void;
 }) {
   return (
-    <div className="flex flex-col gap-2 rounded-md border border-border bg-bg-surface p-2.5">
+    <div className="min-w-0 flex flex-col gap-2 rounded-md border border-border bg-bg-surface p-2.5">
       <span className="text-caption font-medium text-text-muted">{teamName}</span>
       {selectedPlayerIds.map((selectedId, posIdx) => {
         const meta = slotsMeta[posIdx];
@@ -1935,7 +1937,7 @@ function TeamSideSlots({
                 {!disabled ? (
                   <button
                     type="button"
-                    className="font-medium underline hover:no-underline outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-xs"
+                    className="font-medium underline hover:no-underline outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-xs"
                     onClick={() => {
                       if (meta.pendingInvite) {
                         onCancelPendingInvite(meta.pendingInvite);
@@ -2077,8 +2079,10 @@ function AvailabilityGroupCard({
             return (
               <li key={p.playerId} className="flex flex-col gap-1.5 px-3 py-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                    <span className="truncate text-callout font-medium text-text">{p.name}</span>
+                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                    <span className="min-w-0 wrap-anywhere text-callout font-medium text-text">
+                      {p.name}
+                    </span>
                     {p.skillLabel ? (
                       <span className="rounded-full bg-bg-subtle px-2 py-0.5 text-caption text-text-muted">
                         {p.skillLabel}

@@ -23,7 +23,7 @@ export function MenuTrigger({
 }: Omit<ComponentProps<typeof BaseMenuTrigger>, "className"> & { className?: string }) {
   return (
     <BaseMenuTrigger
-      className={`inline-flex h-9 items-center justify-center gap-2 rounded-md border border-border-strong bg-bg-surface px-3 text-callout font-medium text-text select-none touch-manipulation transition-colors duration-150 hover:bg-bg-subtle data-open:border-primary outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary data-disabled:opacity-50 ${className}`.trim()}
+      className={`inline-flex h-9 items-center justify-center gap-2 rounded-md border border-border-strong bg-bg-surface px-3 text-callout font-medium text-text select-none touch-manipulation transition-colors duration-150 hover:bg-bg-subtle data-open:border-primary outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary data-disabled:opacity-50 ${className}`.trim()}
       {...props}
     />
   );
@@ -37,7 +37,7 @@ export function MenuContent({
   return (
     <BaseMenuContent
       sideOffset={sideOffset}
-      className={`min-w-44 max-h-(--available-height) overflow-auto rounded-md border border-border bg-bg-surface p-1 shadow-lg origin-(--transform-origin) transition-[opacity,scale] duration-150 ease-out data-starting-style:opacity-0 data-starting-style:scale-95 data-ending-style:opacity-0 data-ending-style:scale-95 motion-reduce:transition-none ${className}`.trim()}
+      className={`min-w-44 max-h-(--available-height) overflow-auto rounded-md border border-border bg-bg-surface p-1 shadow-lg origin-(--transform-origin) transition-[opacity,scale] duration-150 ease-out data-starting-style:opacity-0 data-starting-style:scale-95 data-ending-style:opacity-0 data-ending-style:scale-95 motion-reduce:transition-opacity motion-reduce:data-starting-style:scale-100 motion-reduce:data-ending-style:scale-100 ${className}`.trim()}
       {...props}
     />
   );

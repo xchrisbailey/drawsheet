@@ -39,7 +39,7 @@ export function Toggle({
 }) {
   return (
     <BaseToggle
-      className={`inline-flex h-8 min-w-8 items-center justify-center gap-1.5 rounded-sm border border-transparent px-2.5 text-callout font-medium text-text-muted select-none touch-manipulation transition-colors duration-150 hover:text-text hover:bg-bg-surface ${TONE_CLASSES[tone]} outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary data-disabled:opacity-50 data-disabled:pointer-events-none ${className}`.trim()}
+      className={`inline-flex h-8 min-w-8 items-center justify-center gap-1.5 rounded-sm border border-transparent px-2.5 text-callout font-medium text-text-muted select-none touch-manipulation transition-colors duration-150 hover:text-text hover:bg-bg-surface ${TONE_CLASSES[tone]} outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary data-disabled:opacity-50 data-disabled:pointer-events-none ${className}`.trim()}
       {...props}
     />
   );

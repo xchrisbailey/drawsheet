@@ -28,7 +28,7 @@ export function PasswordInput({ id, placeholder, className = "", ...props }: Pas
       />
       <BasePasswordInputToggle
         aria-label="Show password"
-        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-sm text-text-muted select-none touch-manipulation hover:bg-bg-subtle hover:text-text outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-sm text-text-muted select-none touch-manipulation hover:bg-bg-subtle hover:text-text outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
       >
         {(state) =>
           state.visible ? (

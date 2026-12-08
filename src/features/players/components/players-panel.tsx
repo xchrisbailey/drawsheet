@@ -444,26 +444,28 @@ function PlayerListSection({
 
         return (
           <div key={p.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-            <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="truncate text-body font-medium text-text">{p.name}</span>
+            <div className="flex min-w-0 max-w-full flex-1 flex-col gap-1">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <span className="min-w-0 wrap-anywhere text-body font-medium text-text">
+                  {p.name}
+                </span>
                 {p.skillLabel ? (
-                  <span className="rounded-full bg-bg-subtle px-2 py-0.5 text-caption font-medium text-text">
+                  <span className="shrink-0 rounded-full bg-bg-subtle px-2 py-0.5 text-caption font-medium text-text">
                     {p.skillLabel}
                   </span>
                 ) : null}
-                <span className="rounded-full bg-primary-subtle px-2 py-0.5 text-caption font-medium text-primary-text">
+                <span className="shrink-0 rounded-full bg-primary-subtle px-2 py-0.5 text-caption font-medium text-primary-text">
                   {CHANNEL_LABELS[p.preferredChannel]}
                 </span>
                 {!p.active ? (
-                  <span className="rounded-full bg-bg-muted px-2 py-0.5 text-caption font-medium text-text-muted">
+                  <span className="shrink-0 rounded-full bg-bg-muted px-2 py-0.5 text-caption font-medium text-text-muted">
                     Inactive
                   </span>
                 ) : null}
               </div>
 
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-caption text-text-muted">
-                {p.email ? <span className="truncate">{p.email}</span> : null}
+              <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-caption text-text-muted">
+                {p.email ? <span className="min-w-0 wrap-anywhere">{p.email}</span> : null}
                 {p.phone ? <span className="font-mono tabular-nums">{p.phone}</span> : null}
                 {!p.magicToken ? (
                   <span className="text-warning-text font-medium">Magic link revoked</span>

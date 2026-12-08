@@ -21,7 +21,7 @@ function ForgotPasswordPage() {
       footer={
         <Link
           to="/sign-in"
-          className="text-primary-text font-medium hover:underline outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-xs"
+          className="text-primary-text font-medium hover:underline outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-xs"
         >
           Back to sign in
         </Link>

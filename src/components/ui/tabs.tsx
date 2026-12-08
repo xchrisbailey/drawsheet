@@ -20,7 +20,7 @@ export function TabsList({
 }: Omit<ComponentProps<typeof BaseTabsList>, "className"> & { className?: string }) {
   return (
     <BaseTabsList
-      className={`relative flex items-center gap-1 border-b border-border ${className}`.trim()}
+      className={`relative flex max-w-full items-center gap-1 overflow-x-auto overflow-y-hidden border-b border-border ${className}`.trim()}
       {...props}
     />
   );
@@ -32,7 +32,7 @@ export function TabsTab({
 }: Omit<ComponentProps<typeof BaseTabsTab>, "className"> & { className?: string }) {
   return (
     <BaseTabsTab
-      className={`relative inline-flex items-center gap-2 border-b-2 border-transparent px-3 py-2.5 text-callout text-text-muted select-none touch-manipulation transition-colors duration-150 hover:text-text data-selected:text-text data-selected:font-medium data-disabled:opacity-50 data-disabled:pointer-events-none outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-t-xs ${className}`.trim()}
+      className={`relative shrink-0 whitespace-nowrap inline-flex items-center gap-2 border-b-2 border-transparent px-3 py-2.5 text-callout text-text-muted select-none touch-manipulation transition-colors duration-150 hover:text-text data-selected:text-text data-selected:font-medium data-disabled:opacity-50 data-disabled:pointer-events-none outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-t-xs ${className}`.trim()}
       {...props}
     />
   );
@@ -56,7 +56,7 @@ export function TabsPanel({
 }: Omit<ComponentProps<typeof BaseTabsPanel>, "className"> & { className?: string }) {
   return (
     <BaseTabsPanel
-      className={`outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-md ${className}`.trim()}
+      className={`min-w-0 outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-md ${className}`.trim()}
       {...props}
     />
   );

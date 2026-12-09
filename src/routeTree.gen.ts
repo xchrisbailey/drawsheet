@@ -22,6 +22,7 @@ import { Route as OrganizerLeaguesLeagueIdRouteImport } from './routes/_organize
 import { Route as OrganizerLeaguesNewRouteImport } from './routes/_organizer/leagues/new'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiTestNotificationsRouteImport } from './routes/api/test/notifications'
+import { Route as ApiWebhooksTwilioRouteImport } from './routes/api/webhooks/twilio'
 import { Route as InvitesOrganizerTokenRouteImport } from './routes/invites/organizer.$token'
 import { Route as OrganizerLeaguesLeagueIdIndexRouteImport } from './routes/_organizer/leagues/$leagueId/index'
 import { Route as OrganizerLeaguesLeagueIdPlayersRouteImport } from './routes/_organizer/leagues/$leagueId/players'
@@ -95,6 +96,11 @@ const ApiTestNotificationsRoute = ApiTestNotificationsRouteImport.update({
   path: '/api/test/notifications',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiWebhooksTwilioRoute = ApiWebhooksTwilioRouteImport.update({
+  id: '/api/webhooks/twilio',
+  path: '/api/webhooks/twilio',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const InvitesOrganizerTokenRoute = InvitesOrganizerTokenRouteImport.update({
   id: '/invites/organizer/$token',
   path: '/invites/organizer/$token',
@@ -150,6 +156,7 @@ export interface FileRoutesByFullPath {
   '/leagues/new': typeof OrganizerLeaguesNewRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/test/notifications': typeof ApiTestNotificationsRoute
+  '/api/webhooks/twilio': typeof ApiWebhooksTwilioRoute
   '/invites/organizer/$token': typeof InvitesOrganizerTokenRoute
   '/leagues/$leagueId/players': typeof OrganizerLeaguesLeagueIdPlayersRoute
   '/leagues/$leagueId/settings': typeof OrganizerLeaguesLeagueIdSettingsRoute
@@ -170,6 +177,7 @@ export interface FileRoutesByTo {
   '/leagues/new': typeof OrganizerLeaguesNewRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/test/notifications': typeof ApiTestNotificationsRoute
+  '/api/webhooks/twilio': typeof ApiWebhooksTwilioRoute
   '/invites/organizer/$token': typeof InvitesOrganizerTokenRoute
   '/leagues/$leagueId/players': typeof OrganizerLeaguesLeagueIdPlayersRoute
   '/leagues/$leagueId/settings': typeof OrganizerLeaguesLeagueIdSettingsRoute
@@ -193,6 +201,7 @@ export interface FileRoutesById {
   '/_organizer/leagues/new': typeof OrganizerLeaguesNewRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/test/notifications': typeof ApiTestNotificationsRoute
+  '/api/webhooks/twilio': typeof ApiWebhooksTwilioRoute
   '/invites/organizer/$token': typeof InvitesOrganizerTokenRoute
   '/_organizer/leagues/$leagueId/players': typeof OrganizerLeaguesLeagueIdPlayersRoute
   '/_organizer/leagues/$leagueId/settings': typeof OrganizerLeaguesLeagueIdSettingsRoute
@@ -216,6 +225,7 @@ export interface FileRouteTypes {
     | '/leagues/new'
     | '/api/auth/$'
     | '/api/test/notifications'
+    | '/api/webhooks/twilio'
     | '/invites/organizer/$token'
     | '/leagues/$leagueId/players'
     | '/leagues/$leagueId/settings'
@@ -236,6 +246,7 @@ export interface FileRouteTypes {
     | '/leagues/new'
     | '/api/auth/$'
     | '/api/test/notifications'
+    | '/api/webhooks/twilio'
     | '/invites/organizer/$token'
     | '/leagues/$leagueId/players'
     | '/leagues/$leagueId/settings'
@@ -258,6 +269,7 @@ export interface FileRouteTypes {
     | '/_organizer/leagues/new'
     | '/api/auth/$'
     | '/api/test/notifications'
+    | '/api/webhooks/twilio'
     | '/invites/organizer/$token'
     | '/_organizer/leagues/$leagueId/players'
     | '/_organizer/leagues/$leagueId/settings'
@@ -278,6 +290,7 @@ export interface RootRouteChildren {
   SubTokenRoute: typeof SubTokenRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiTestNotificationsRoute: typeof ApiTestNotificationsRoute
+  ApiWebhooksTwilioRoute: typeof ApiWebhooksTwilioRoute
   InvitesOrganizerTokenRoute: typeof InvitesOrganizerTokenRoute
 }
 
@@ -372,6 +385,13 @@ declare module '@tanstack/react-router' {
       path: '/api/test/notifications'
       fullPath: '/api/test/notifications'
       preLoaderRoute: typeof ApiTestNotificationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/webhooks/twilio': {
+      id: '/api/webhooks/twilio'
+      path: '/api/webhooks/twilio'
+      fullPath: '/api/webhooks/twilio'
+      preLoaderRoute: typeof ApiWebhooksTwilioRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/invites/organizer/$token': {
@@ -481,6 +501,7 @@ const rootRouteChildren: RootRouteChildren = {
   SubTokenRoute: SubTokenRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiTestNotificationsRoute: ApiTestNotificationsRoute,
+  ApiWebhooksTwilioRoute: ApiWebhooksTwilioRoute,
   InvitesOrganizerTokenRoute: InvitesOrganizerTokenRoute,
 }
 export const routeTree = rootRouteImport

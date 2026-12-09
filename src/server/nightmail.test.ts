@@ -277,6 +277,10 @@ describe("getNotificationTransport selection", () => {
     NIGHTMAIL_API_KEY: process.env.NIGHTMAIL_API_KEY,
     NIGHTMAIL_FROM: process.env.NIGHTMAIL_FROM,
     NIGHTMAIL_BASE_URL: process.env.NIGHTMAIL_BASE_URL,
+    TWILIO_ACCOUNT_SID: process.env.TWILIO_ACCOUNT_SID,
+    TWILIO_AUTH_TOKEN: process.env.TWILIO_AUTH_TOKEN,
+    TWILIO_MESSAGING_SERVICE_SID: process.env.TWILIO_MESSAGING_SERVICE_SID,
+    TWILIO_FROM_NUMBER: process.env.TWILIO_FROM_NUMBER,
   };
 
   afterEach(() => {
@@ -294,6 +298,10 @@ describe("getNotificationTransport selection", () => {
     delete process.env.DRAWSHEET_E2E_TEST_MODE;
     delete process.env.NIGHTMAIL_API_KEY;
     delete process.env.NIGHTMAIL_FROM;
+    delete process.env.TWILIO_ACCOUNT_SID;
+    delete process.env.TWILIO_AUTH_TOKEN;
+    delete process.env.TWILIO_MESSAGING_SERVICE_SID;
+    delete process.env.TWILIO_FROM_NUMBER;
     resetNotificationTransportForTests();
 
     expect(getNotificationTransport()).toBe(getMemoryNotificationTransport());

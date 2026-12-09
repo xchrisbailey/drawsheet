@@ -186,3 +186,86 @@ export function nightmailConfigFromEnv(
 
   return config;
 }
+
+export type TwilioConfig = {
+  accountSid: string;
+  authToken: string;
+  fromNumber?: string;
+  messagingServiceSid?: string;
+  baseUrl: string;
+  defaultCountryCode: string;
+};
+
+const DEFAULT_TWILIO_BASE_URL = "https://api.twilio.com";
+const DEFAULT_TWILIO_COUNTRY_CODE = "+1";
+
+/**
+ * Reads optional Twilio REST API settings.
+ * Returns null locally/in E2E so notification callers fall back to the in-memory sink.
+ */
+export function twilioConfigFromEnv(env: NodeJS.ProcessEnv = process.env): TwilioConfig | null {
+  if (env.DRAWSHEET_E2E_TEST_MODE === "1") {
+    return null;
+  }
+
+  const accountSid = (env.TWILIO_ACCOUNT_SID || "").trim();
+  const authToken = (env.TWILIO_AUTH_TOKEN || "").trim();
+  const messagingServiceSid = (env.TWILIO_MESSAGING_SERVICE_SID || "").trim();
+  const fromNumber = (env.TWILIO_FROM_NUMBER || "").trim();
+
+  if (!accountSid && !authToken && !messagingServiceSid && !fromNumber) {
+    return null;
+  }
+
+  if (!accountSid || !authToken || (!messagingServiceSid && !fromNumber)) {
+    throw new Error(
+      "TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and either TWILIO_MESSAGING_SERVICE_SID or TWILIO_FROM_NUMBER must be configured when enabling Twilio.",
+    );
+  }
+
+  const rawBaseUrl = (env.TWILIO_BASE_URL || "").trim() || DEFAULT_TWILIO_BASE_URL;
+  let parsed: URL;
+  try {
+    parsed = new URL(rawBaseUrl);
+  } catch {
+    throw new Error(`Invalid TWILIO_BASE_URL: ${rawBaseUrl}`);
+  }
+
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(`Invalid TWILIO_BASE_URL protocol: ${parsed.protocol}`);
+  }
+
+  if (
+    isStrictProduction(env) &&
+    parsed.protocol !== "https:" &&
+    env.DRAWSHEET_ALLOW_INSECURE_HTTP !== "1"
+  ) {
+    throw new Error(
+      "TWILIO_BASE_URL must use https:// in production (set DRAWSHEET_ALLOW_INSECURE_HTTP=1 only on private networks).",
+    );
+  }
+
+  const defaultCountryCode =
+    (env.TWILIO_DEFAULT_COUNTRY_CODE || "").trim() || DEFAULT_TWILIO_COUNTRY_CODE;
+  if (!/^\+\d{1,3}$/.test(defaultCountryCode)) {
+    throw new Error(
+      `Invalid TWILIO_DEFAULT_COUNTRY_CODE: ${defaultCountryCode} (expected + followed by 1-3 digits)`,
+    );
+  }
+
+  const config: TwilioConfig = {
+    accountSid,
+    authToken,
+    baseUrl: stripTrailingSlashes(parsed.toString()),
+    defaultCountryCode,
+  };
+
+  if (messagingServiceSid) {
+    config.messagingServiceSid = messagingServiceSid;
+  }
+  if (fromNumber) {
+    config.fromNumber = fromNumber;
+  }
+
+  return config;
+}

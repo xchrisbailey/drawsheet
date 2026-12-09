@@ -109,3 +109,80 @@ export function ipAddressHeadersFromEnv(env: NodeJS.ProcessEnv = process.env): A
 export function trustedProxiesFromEnv(env: NodeJS.ProcessEnv = process.env): Array<string> {
   return parseCsvEnv(env.TRUSTED_PROXIES);
 }
+
+export type NightmailConfig = {
+  apiKey: string;
+  from: string;
+  baseUrl: string;
+  replyTo?: string;
+};
+
+const DEFAULT_NIGHTMAIL_BASE_URL = "https://nightmail.dev";
+
+function stripTrailingSlashes(value: string): string {
+  let normalized = value;
+  while (normalized.endsWith("/")) {
+    normalized = normalized.slice(0, -1);
+  }
+  return normalized;
+}
+
+/**
+ * Reads optional Nightmail API settings.
+ * Returns null locally/in E2E so notification callers fall back to the in-memory sink.
+ */
+export function nightmailConfigFromEnv(
+  env: NodeJS.ProcessEnv = process.env,
+): NightmailConfig | null {
+  if (env.DRAWSHEET_E2E_TEST_MODE === "1") {
+    return null;
+  }
+
+  const apiKey = (env.NIGHTMAIL_API_KEY || "").trim();
+  const from = (env.NIGHTMAIL_FROM || "").trim();
+
+  if (!apiKey && !from) {
+    return null;
+  }
+
+  if (!apiKey || !from) {
+    throw new Error(
+      "NIGHTMAIL_API_KEY and NIGHTMAIL_FROM must both be configured when enabling Nightmail.",
+    );
+  }
+
+  const rawBaseUrl = (env.NIGHTMAIL_BASE_URL || "").trim() || DEFAULT_NIGHTMAIL_BASE_URL;
+  let parsed: URL;
+  try {
+    parsed = new URL(rawBaseUrl);
+  } catch {
+    throw new Error(`Invalid NIGHTMAIL_BASE_URL: ${rawBaseUrl}`);
+  }
+
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(`Invalid NIGHTMAIL_BASE_URL protocol: ${parsed.protocol}`);
+  }
+
+  if (
+    isStrictProduction(env) &&
+    parsed.protocol !== "https:" &&
+    env.DRAWSHEET_ALLOW_INSECURE_HTTP !== "1"
+  ) {
+    throw new Error(
+      "NIGHTMAIL_BASE_URL must use https:// in production (set DRAWSHEET_ALLOW_INSECURE_HTTP=1 only on private networks).",
+    );
+  }
+
+  const config: NightmailConfig = {
+    apiKey,
+    from,
+    baseUrl: stripTrailingSlashes(parsed.toString()),
+  };
+
+  const replyTo = (env.NIGHTMAIL_REPLY_TO || "").trim();
+  if (replyTo) {
+    config.replyTo = replyTo;
+  }
+
+  return config;
+}

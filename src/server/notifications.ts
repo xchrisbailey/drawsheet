@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { Clock } from "./clock.ts";
 import { systemClock } from "./clock.ts";
-import { nightmailConfigFromEnv } from "./env.ts";
+import { nightmailConfigFromEnv, twilioConfigFromEnv } from "./env.ts";
 import { createNightmailTransport } from "./nightmail.ts";
+import { createTwilioTransport } from "./twilio.ts";
 
 export type NotificationChannel = "email" | "sms";
 
@@ -143,12 +144,48 @@ export function getMemoryNotificationTransport(): MemoryNotificationTransport {
   return transport;
 }
 
-/** Shared app notification transport: uses Nightmail when configured, otherwise falls back to memory. */
+export type RoutedNotificationChannels = {
+  email: NotificationTransport | null;
+  sms: NotificationTransport | null;
+};
+
+/** Routes notification deliveries to per-channel vendor transports when configured. */
+export function createRoutedNotificationTransport(
+  channels: RoutedNotificationChannels,
+): NotificationTransport {
+  return {
+    async send(message) {
+      if (message.channel === "email") {
+        if (!channels.email) {
+          return { status: "failed", error: "Email delivery is not configured" };
+        }
+        return channels.email.send(message);
+      }
+
+      if (!channels.sms) {
+        return { status: "failed", error: "SMS delivery is not configured" };
+      }
+      return channels.sms.send(message);
+    },
+  };
+}
+
+/**
+ * Shared app notification transport: routes email to Nightmail and SMS to Twilio when configured,
+ * falling back to the shared memory sink when neither provider is enabled (dev/E2E).
+ */
 export function getNotificationTransport(): NotificationTransport {
   let transport = transportStore[KEY];
   if (!transport) {
     const nightmail = nightmailConfigFromEnv();
-    transport = nightmail ? createNightmailTransport(nightmail) : getMemoryNotificationTransport();
+    const twilio = twilioConfigFromEnv();
+    transport =
+      nightmail || twilio
+        ? createRoutedNotificationTransport({
+            email: nightmail ? createNightmailTransport(nightmail) : null,
+            sms: twilio ? createTwilioTransport(twilio) : null,
+          })
+        : getMemoryNotificationTransport();
     transportStore[KEY] = transport;
   }
   return transport;

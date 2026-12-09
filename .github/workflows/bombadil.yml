@@ -1,0 +1,53 @@
+name: Bombadil Browser Fuzz
+
+on:
+  schedule:
+    - cron: "0 7 * * *"
+  workflow_dispatch:
+    inputs:
+      time_limit:
+        description: "Bombadil exploration time limit per viewport"
+        required: false
+        default: "2m"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bombadil:
+    name: Bombadil Browser PBT (Desktop & Mobile)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: voidzero-dev/setup-vp@v1.22.0
+        with:
+          node-version: "24"
+          cache: true
+
+      - name: Production build
+        run: vp build
+
+      - name: Install Playwright Chromium
+        run: vp exec playwright install --with-deps chromium
+
+      - name: Bombadil desktop exploration
+        run: BOMBADIL_TIME_LIMIT="${{ inputs.time_limit || '2m' }}" node bombadil/run.ts
+
+      - name: Bombadil mobile exploration
+        run: BOMBADIL_VIEWPORT=mobile BOMBADIL_TIME_LIMIT="${{ inputs.time_limit || '2m' }}" node bombadil/run.ts
+
+      - name: Upload Bombadil traces on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: bombadil-results
+          path: bombadil-results/
+          if-no-files-found: ignore
+          retention-days: 7

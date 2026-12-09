@@ -29,7 +29,14 @@ export default defineConfig({
         viteReact(),
       ],
   test: {
-    exclude: ["e2e/**", "node_modules/**", "dist/**", ".output/**"],
+    exclude: [
+      "e2e/**",
+      "bombadil/**",
+      "bombadil-results/**",
+      "node_modules/**",
+      "dist/**",
+      ".output/**",
+    ],
     projects: [
       {
         extends: true,
@@ -63,6 +70,7 @@ export default defineConfig({
       ".agents/**",
       ".output/**",
       ".tanstack/**",
+      "bombadil-results/**",
     ],
     options: {
       typeAware: true,
@@ -90,6 +98,7 @@ export default defineConfig({
       "**/routeTree.gen.ts",
       "drizzle/**",
       "src/server/auth-schema.ts",
+      "bombadil-results/**",
     ],
   },
 });

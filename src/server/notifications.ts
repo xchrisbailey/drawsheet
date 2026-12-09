@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { Clock } from "./clock.ts";
 import { systemClock } from "./clock.ts";
+import { nightmailConfigFromEnv } from "./env.ts";
+import { createNightmailTransport } from "./nightmail.ts";
 
 export type NotificationChannel = "email" | "sms";
 
@@ -30,6 +32,7 @@ export type NotificationMessage = {
   body: string;
   links?: Array<NotificationLink>;
   metadata?: Record<string, string>;
+  idempotencyKey?: string;
 };
 
 export type NotificationDeliveryStatus = "sent" | "failed" | "opted_out";
@@ -126,14 +129,32 @@ export function createMemoryNotificationTransport(
 }
 
 const KEY = Symbol.for("drawsheet.notifications");
-const store = globalThis as Record<symbol, MemoryNotificationTransport | undefined>;
+const MEMORY_KEY = Symbol.for("drawsheet.notifications.memory");
+const transportStore = globalThis as Record<symbol, NotificationTransport | undefined>;
+const memoryStore = globalThis as Record<symbol, MemoryNotificationTransport | undefined>;
 
-/** Shared app notification transport (dev/local in-memory sink until vendor adapters are wired). */
-export function getNotificationTransport(): MemoryNotificationTransport {
-  let transport = store[KEY];
+/** Shared in-memory notification sink for tests, E2E inspection, and local dev fallback. */
+export function getMemoryNotificationTransport(): MemoryNotificationTransport {
+  let transport = memoryStore[MEMORY_KEY];
   if (!transport) {
     transport = createMemoryNotificationTransport();
-    store[KEY] = transport;
+    memoryStore[MEMORY_KEY] = transport;
   }
   return transport;
+}
+
+/** Shared app notification transport: uses Nightmail when configured, otherwise falls back to memory. */
+export function getNotificationTransport(): NotificationTransport {
+  let transport = transportStore[KEY];
+  if (!transport) {
+    const nightmail = nightmailConfigFromEnv();
+    transport = nightmail ? createNightmailTransport(nightmail) : getMemoryNotificationTransport();
+    transportStore[KEY] = transport;
+  }
+  return transport;
+}
+
+export function resetNotificationTransportForTests(): void {
+  delete transportStore[KEY];
+  delete memoryStore[MEMORY_KEY];
 }

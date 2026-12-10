@@ -1,0 +1,288 @@
+<!doctype html>
+<!-- PROTOTYPE: throwaway. Answers "How Auto-suggest balances uneven genders in Mixed" (#26). Not app code. -->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>PROTOTYPE · Mixed Auto-suggest</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; line-height: 1.45; }
+  body { margin: 0 auto; max-width: 1100px; padding: 24px; background: Canvas; color: CanvasText; }
+  h1 { font-size: 1.4rem; margin: 0 0 4px; }
+  h2 { font-size: 1rem; margin: 24px 0 8px; }
+  p { margin: 4px 0; }
+  .muted { opacity: .7; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 800px) { .grid { grid-template-columns: 1fr; } }
+  .panel { border: 1px solid GrayText; border-radius: 10px; padding: 12px 16px; }
+  button { font: inherit; padding: 6px 12px; border-radius: 6px; border: 1px solid GrayText; background: Canvas; color: CanvasText; cursor: pointer; }
+  button.on, button.primary { background: AccentColor; color: AccentColorText; border-color: AccentColor; }
+  button:disabled { opacity: .4; cursor: default; }
+  .tabs button { border-radius: 6px 6px 0 0; }
+  table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+  td, th { text-align: left; padding: 4px 8px; border-bottom: 1px solid color-mix(in srgb, GrayText 40%, transparent); }
+  .num { font-family: ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+  .warn { font-weight: 600; }
+  .warn::before { content: "⚠ "; }
+  .changed { outline: 2px solid AccentColor; outline-offset: 1px; border-radius: 4px; }
+  .steps li { margin: 6px 0; }
+  .tag { display: inline-block; font-size: .75rem; padding: 0 6px; border-radius: 999px; border: 1px solid GrayText; margin-left: 4px; }
+</style>
+</head>
+<body>
+<h1>PROTOTYPE · How should Auto-suggest handle a Mixed League when Men and Women don't balance?</h1>
+<p>In a <b>Mixed</b> doubles League each side should be one Man and one Woman. When the Players who said Yes don't split evenly, Auto-suggest has to decide who plays, who gets a <b>Bye</b>, and whether to ever put a non-mixed pair on court. This demo runs the real Bye priority (fewest matches played → had a Bye last League Day → most Byes → name) through two candidate rules so you can compare the results.</p>
+<p class="muted">Pairing variety (avoiding repeat partners/opponents) is unchanged and not simulated here; partners are paired in priority order.</p>
+
+<h2>Rules being compared</h2>
+<div class="row" id="ruleButtons"></div>
+<div class="row" style="margin-top:8px" id="notSetButtons"></div>
+
+<div class="grid">
+  <div>
+    <h2>Guided walkthroughs</h2>
+    <div class="row tabs" id="tabs"></div>
+    <div class="panel" id="scenario"></div>
+
+    <h2>Free play</h2>
+    <div class="panel">
+      <div class="row" id="modeButtons"></div>
+      <div class="row" style="margin-top:8px" id="freeButtons"></div>
+    </div>
+  </div>
+  <div>
+    <h2>Current state</h2>
+    <div class="panel" id="state"></div>
+  </div>
+</div>
+
+<script>
+/* ================= Pure logic module (liftable; no DOM) ================= */
+const MixedSuggest = (() => {
+  const byName = (a, b) => a.name.localeCompare(b.name, "en-US", { numeric: true });
+
+  // Same ordering as comparePoolPriority in auto-suggest.ts.
+  function poolPriority(a, b) {
+    if (a.matchesPlayed !== b.matchesPlayed) return a.matchesPlayed - b.matchesPlayed;
+    if (a.hadByePrev !== b.hadByePrev) return a.hadByePrev ? -1 : 1;
+    if (a.totalByes !== b.totalByes) return b.totalByes - a.totalByes;
+    return byName(a, b);
+  }
+
+  // Same idea as selectAndOrderTeamPlayers: fewest matches first, then skill.
+  function teamPriority(a, b) {
+    if (a.matchesPlayed !== b.matchesPlayed) return a.matchesPlayed - b.matchesPlayed;
+    if (a.skill !== b.skill) return b.skill - a.skill;
+    return byName(a, b);
+  }
+
+  /** Not set Players either sit out of the draft, or flex to whichever gender is short. */
+  function splitByGender(players, notSetHandling) {
+    const men = players.filter((p) => p.gender === "man");
+    const women = players.filter((p) => p.gender === "woman");
+    const notSet = players.filter((p) => p.gender === "not_set");
+    const leftOut = [];
+    if (notSetHandling === "leave_out") {
+      leftOut.push(...notSet);
+    } else {
+      for (const p of [...notSet].sort(poolPriority)) {
+        (men.length <= women.length ? men : women).push({ ...p, flexedAs: men.length <= women.length ? "man" : "woman" });
+      }
+    }
+    return { men, women, leftOut };
+  }
+
+  /**
+   * rule "strict":      only mixed matches; the surplus gender takes the Byes.
+   * rule "mixed_first": mixed matches first, then spare courts get same-gender doubles (flagged).
+   */
+  function suggestPool({ players, courts, rule, notSetHandling }) {
+    const { men, women, leftOut } = splitByGender(players, notSetHandling);
+    men.sort(poolPriority);
+    women.sort(poolPriority);
+
+    const mixedCount = Math.min(courts, Math.floor(men.length / 2), Math.floor(women.length / 2));
+    const matches = [];
+    for (let i = 0; i < mixedCount; i++) {
+      matches.push({ kind: "mixed", sideA: [men[2 * i], women[2 * i]], sideB: [men[2 * i + 1], women[2 * i + 1]] });
+    }
+    let spareMen = men.slice(mixedCount * 2);
+    let spareWomen = women.slice(mixedCount * 2);
+
+    if (rule === "mixed_first") {
+      let freeCourts = courts - mixedCount;
+      // Fill with whichever gender has more spare Players first.
+      const groups = spareMen.length >= spareWomen.length
+        ? [["men's doubles", spareMen], ["women's doubles", spareWomen]]
+        : [["women's doubles", spareWomen], ["men's doubles", spareMen]];
+      for (const [kind, group] of groups) {
+        while (freeCourts > 0 && group.length >= 4) {
+          const four = group.splice(0, 4);
+          matches.push({ kind, sideA: [four[0], four[1]], sideB: [four[2], four[3]] });
+          freeCourts--;
+        }
+      }
+      spareMen = groups.find(([k]) => k === "men's doubles")[1];
+      spareWomen = groups.find(([k]) => k === "women's doubles")[1];
+    }
+
+    const byes = [...spareMen, ...spareWomen];
+    const warnings = [];
+    for (const m of matches) if (m.kind !== "mixed") warnings.push(`A ${m.kind} match is not mixed.`);
+    if (leftOut.length) warnings.push(`${leftOut.map((p) => p.name).join(", ")} left out: gender Not set.`);
+    for (const m of matches) for (const p of [...m.sideA, ...m.sideB]) if (p.flexedAs) warnings.push(`${p.name} (Not set) placed as a ${p.flexedAs === "man" ? "Man" : "Woman"}.`);
+    return { matches, byes, leftOut, warnings };
+  }
+
+  /** One Team's Lines for a Mixed Team Match. Missing slots stay open for a Sub. */
+  function suggestTeam({ players, lines, rule, notSetHandling }) {
+    const { men, women, leftOut } = splitByGender(players, notSetHandling);
+    men.sort(teamPriority);
+    women.sort(teamPriority);
+    const pickedMen = men.slice(0, lines);
+    const pickedWomen = women.slice(0, lines);
+    const out = [];
+    const spareMen = men.slice(lines);
+    const spareWomen = women.slice(lines);
+    for (let i = 0; i < lines; i++) {
+      const man = pickedMen[i] ?? null;
+      const woman = pickedWomen[i] ?? null;
+      if (man && woman) { out.push({ line: i + 1, kind: "mixed", pair: [man, woman] }); continue; }
+      if (rule === "mixed_first") {
+        // Borrow a spare of the other gender to fill the hole with a non-mixed pair.
+        const filler = man ? spareMen.shift() : woman ? spareWomen.shift() : null;
+        if ((man || woman) && filler) { out.push({ line: i + 1, kind: "not mixed", pair: [man ?? woman, filler] }); continue; }
+      }
+      out.push({ line: i + 1, kind: "open slot", pair: [man ?? woman, null], needs: man ? "Woman" : woman ? "Man" : "Man + Woman" });
+    }
+    const used = new Set(out.flatMap((l) => l.pair.filter(Boolean).map((p) => p.id)));
+    const unused = [...men, ...women].filter((p) => !used.has(p.id));
+    const warnings = [];
+    for (const l of out) {
+      if (l.kind === "not mixed") warnings.push(`Line ${l.line} is not mixed.`);
+      if (l.kind === "open slot") warnings.push(`Line ${l.line} needs a ${l.needs} Sub.`);
+    }
+    if (leftOut.length) warnings.push(`${leftOut.map((p) => p.name).join(", ")} left out: gender Not set.`);
+    return { lines: out, unused, leftOut, warnings };
+  }
+
+  /** Applies a Pool draft as if the League Day was played. */
+  function playPoolDay(players, result) {
+    const played = new Set(result.matches.flatMap((m) => [...m.sideA, ...m.sideB].map((p) => p.id)));
+    const byes = new Set(result.byes.map((p) => p.id));
+    return players.map((p) => ({
+      ...p,
+      matchesPlayed: p.matchesPlayed + (played.has(p.id) ? 1 : 0),
+      totalByes: p.totalByes + (byes.has(p.id) ? 1 : 0),
+      hadByePrev: byes.has(p.id),
+    }));
+  }
+
+  return { suggestPool, suggestTeam, playPoolDay };
+})();
+
+/* ================= Throwaway page shell ================= */
+let state, lastResult = null, changedIds = new Set();
+let rule = "strict", notSetHandling = "leave_out";
+const RULES = { strict: "Strict: mixed only, surplus takes Byes", mixed_first: "Mixed first, then same-gender doubles" };
+const NOTSET = { leave_out: "Not set: leave out (warn)", flex: "Not set: flex to the short side" };
+
+function makePlayers(men, women, notSet = 0) {
+  const list = [];
+  for (let i = 1; i <= men; i++) list.push({ id: `m${i}`, name: `Man ${i}`, gender: "man", skill: 10 - i, matchesPlayed: 0, totalByes: 0, hadByePrev: false });
+  for (let i = 1; i <= women; i++) list.push({ id: `w${i}`, name: `Woman ${i}`, gender: "woman", skill: 10 - i, matchesPlayed: 0, totalByes: 0, hadByePrev: false });
+  for (let i = 1; i <= notSet; i++) list.push({ id: `n${i}`, name: `Player ${i} (Not set)`, gender: "not_set", skill: 5, matchesPlayed: 0, totalByes: 0, hadByePrev: false });
+  return list;
+}
+function reset(s) { state = { mode: "pool", courts: 4, lines: 3, day: 1, ...s }; lastResult = null; changedIds = new Set(); render(); }
+
+const actions = {
+  addMan: () => { const n = state.players.filter((p) => p.gender === "man").length + 1; state.players.push({ id: `m${n}x${Date.now()}`, name: `Man ${n}`, gender: "man", skill: 5, matchesPlayed: 0, totalByes: 0, hadByePrev: false }); lastResult = null; },
+  addWoman: () => { const n = state.players.filter((p) => p.gender === "woman").length + 1; state.players.push({ id: `w${n}x${Date.now()}`, name: `Woman ${n}`, gender: "woman", skill: 5, matchesPlayed: 0, totalByes: 0, hadByePrev: false }); lastResult = null; },
+  addNotSet: () => { const n = state.players.filter((p) => p.gender === "not_set").length + 1; state.players.push({ id: `n${n}x${Date.now()}`, name: `Player ${n} (Not set)`, gender: "not_set", skill: 5, matchesPlayed: 0, totalByes: 0, hadByePrev: false }); lastResult = null; },
+  removeLast: () => { state.players.pop(); lastResult = null; },
+  moreCourts: () => { if (state.mode === "pool") state.courts++; else state.lines++; lastResult = null; },
+  fewerCourts: () => { if (state.mode === "pool") state.courts = Math.max(1, state.courts - 1); else state.lines = Math.max(1, state.lines - 1); lastResult = null; },
+  suggest: () => {
+    lastResult = state.mode === "pool"
+      ? { mode: "pool", ...MixedSuggest.suggestPool({ players: state.players, courts: state.courts, rule, notSetHandling }) }
+      : { mode: "team", ...MixedSuggest.suggestTeam({ players: state.players, lines: state.lines, rule, notSetHandling }) };
+  },
+  play: () => {
+    if (!lastResult || lastResult.mode !== "pool") actions.suggest();
+    const before = new Map(state.players.map((p) => [p.id, JSON.stringify(p)]));
+    state.players = MixedSuggest.playPoolDay(state.players, lastResult);
+    changedIds = new Set(state.players.filter((p) => before.get(p.id) !== JSON.stringify(p)).map((p) => p.id));
+    state.day++;
+    actions.suggest();
+  },
+};
+function act(name) { changedIds = new Set(); actions[name](); render(); }
+
+const scenarios = [
+  { title: "Balanced", setup: () => reset({ players: makePlayers(8, 8), courts: 4 }),
+    text: "8 Men and 8 Women say Yes, 4 courts. Both rules should give 4 mixed matches and no Byes: the baseline.",
+    steps: [["Run Auto-suggest", "suggest"]] },
+  { title: "Short of Women", setup: () => reset({ players: makePlayers(9, 5), courts: 4 }),
+    text: "9 Men and 5 Women, 4 courts. Strict fits only 2 mixed matches, so 5 Men and 1 Woman sit. Mixed-first adds a men's doubles on a spare court, so only 1 Man and 1 Woman sit. Switch the rule at the top and run it again.",
+    steps: [["Run Auto-suggest", "suggest"]] },
+  { title: "Short of Men", setup: () => reset({ players: makePlayers(3, 9), courts: 3 }),
+    text: "3 Men and 9 Women, 3 courts. Strict gives 1 mixed match and 8 Byes. Mixed-first adds a women's doubles. Watch how many Women sit under each rule.",
+    steps: [["Run Auto-suggest", "suggest"]] },
+  { title: "Bye rotation over 4 League Days", setup: () => reset({ players: makePlayers(6, 4), courts: 2 }),
+    text: "6 Men and 4 Women play 4 League Days on 2 courts. Under Strict, 2 Men sit every League Day and the Women never sit. Does the Bye rotation still feel fair among the Men? Under Mixed-first there's no spare court here, so the result is identical. Try it with 3 courts.",
+    steps: [["Run Auto-suggest", "suggest"], ["Play League Day 1", "play"], ["Play League Day 2", "play"], ["Play League Day 3", "play"], ["Play League Day 4", "play"]] },
+  { title: "Not set Player", setup: () => reset({ players: makePlayers(4, 3, 1), courts: 2 }),
+    text: "4 Men, 3 Women and 1 Player whose gender is Not set, 2 courts. With 'leave out', the Not set Player sits out with a warning (it isn't counted as a Bye), and there is only 1 mixed match. With 'flex', they fill the missing Woman spot and 2 mixed matches go ahead, with a warning.",
+    steps: [["Run Auto-suggest", "suggest"]] },
+  { title: "Team short on Women", setup: () => reset({ mode: "team", players: makePlayers(5, 2), lines: 3 }),
+    text: "One Team in a Mixed Team Match, 3 Lines, with 5 Men and 2 Women available. Strict leaves Line 3 with an open spot that needs a Woman Sub (the existing Sub workflow). Mixed-first fills Line 3 with two Men instead.",
+    steps: [["Run Auto-suggest", "suggest"]] },
+];
+let activeScenario = 0, stepIndex = 0;
+
+function render() {
+  document.getElementById("ruleButtons").innerHTML = Object.entries(RULES).map(([k, v]) => `<button class="${rule === k ? "on" : ""}" onclick="rule='${k}';if(lastResult)actions.suggest();render()">${v}</button>`).join("");
+  document.getElementById("notSetButtons").innerHTML = Object.entries(NOTSET).map(([k, v]) => `<button class="${notSetHandling === k ? "on" : ""}" onclick="notSetHandling='${k}';if(lastResult)actions.suggest();render()">${v}</button>`).join("");
+  document.getElementById("tabs").innerHTML = scenarios.map((s, i) => `<button class="${i === activeScenario ? "on" : ""}" onclick="startScenario(${i})">${s.title}</button>`).join("");
+  const sc = scenarios[activeScenario];
+  document.getElementById("scenario").innerHTML = `<p>${sc.text}</p><ol class="steps">${sc.steps.map(([label], i) => `<li><button class="${i === stepIndex ? "primary" : ""}" ${i !== stepIndex ? "disabled" : ""} onclick="doStep(${i})">${label}</button></li>`).join("")}</ol><button onclick="startScenario(${activeScenario})">Restart this walkthrough</button>`;
+  document.getElementById("modeButtons").innerHTML = `<button class="${state.mode === "pool" ? "on" : ""}" onclick="state.mode='pool';lastResult=null;render()">Pool League</button><button class="${state.mode === "team" ? "on" : ""}" onclick="state.mode='team';lastResult=null;render()">Team League (one Team)</button>`;
+  document.getElementById("freeButtons").innerHTML = [
+    ["Add a Man", "addMan"], ["Add a Woman", "addWoman"], ["Add a Not set Player", "addNotSet"], ["Remove last Player", "removeLast"],
+    [state.mode === "pool" ? "Add a court" : "Add a Line", "moreCourts"], [state.mode === "pool" ? "Remove a court" : "Remove a Line", "fewerCourts"],
+    ["Run Auto-suggest", "suggest"], ...(state.mode === "pool" ? [["Play this League Day", "play"]] : []),
+  ].map(([l, a]) => `<button onclick="act('${a}')">${l}</button>`).join("");
+
+  const counts = { man: 0, woman: 0, not_set: 0 };
+  state.players.forEach((p) => counts[p.gender]++);
+  let html = `<p><b>${state.mode === "pool" ? `Pool League · ${state.courts} courts` : `Team League · ${state.lines} Lines`}</b> · League Day ${state.day}</p>
+  <p class="num">Yes: ${counts.man} Men · ${counts.woman} Women · ${counts.not_set} Not set</p>`;
+
+  if (lastResult) {
+    html += `<h2>Auto-suggest draft</h2>`;
+    if (lastResult.mode === "pool") {
+      html += `<table><tr><th>Court</th><th>Kind</th><th>Side A</th><th>Side B</th></tr>${lastResult.matches.map((m, i) => `<tr><td class="num">${i + 1}</td><td>${m.kind}${m.kind !== "mixed" ? '<span class="tag">not mixed</span>' : ""}</td><td>${m.sideA.map((p) => p.name).join(" + ")}</td><td>${m.sideB.map((p) => p.name).join(" + ")}</td></tr>`).join("")}${Array.from({ length: Math.max(0, state.courts - lastResult.matches.length) }, (_, i) => `<tr><td class="num">${lastResult.matches.length + i + 1}</td><td class="muted" colspan="3">empty court</td></tr>`).join("")}</table>
+      <p style="margin-top:8px"><b>Byes (${lastResult.byes.length}):</b> ${lastResult.byes.map((p) => p.name).join(", ") || "none"}</p>`;
+    } else {
+      html += `<table><tr><th>Line</th><th>Kind</th><th>Pair</th></tr>${lastResult.lines.map((l) => `<tr><td class="num">${l.line}</td><td>${l.kind}</td><td>${l.pair.map((p) => p ? p.name : `<i>open: needs a ${l.needs} Sub</i>`).join(" + ")}</td></tr>`).join("")}</table>
+      <p style="margin-top:8px"><b>Not playing:</b> ${lastResult.unused.map((p) => p.name).join(", ") || "none"}</p>`;
+    }
+    html += lastResult.warnings.length ? `<div style="margin-top:8px">${lastResult.warnings.map((w) => `<p class="warn">${w}</p>`).join("")}</div>` : `<p class="muted" style="margin-top:8px">No warnings.</p>`;
+  } else {
+    html += `<p class="muted">Press "Run Auto-suggest" to draft a Lineup.</p>`;
+  }
+
+  if (state.mode === "pool") {
+    html += `<h2>Bye rotation so far</h2><table><tr><th>Player</th><th>Gender</th><th class="num">Played</th><th class="num">Byes</th><th>Bye last League Day</th></tr>${state.players.map((p) => `<tr class="${changedIds.has(p.id) ? "changed" : ""}"><td>${p.name}</td><td>${{ man: "Man", woman: "Woman", not_set: "Not set" }[p.gender]}</td><td class="num">${p.matchesPlayed}</td><td class="num">${p.totalByes}</td><td>${p.hadByePrev ? "yes" : ""}</td></tr>`).join("")}</table>
+    ${changedIds.size ? '<p class="muted">Outlined rows changed on the last League Day.</p>' : ""}`;
+  }
+  document.getElementById("state").innerHTML = html;
+}
+function startScenario(i) { activeScenario = i; stepIndex = 0; scenarios[i].setup(); }
+function doStep(i) { act(scenarios[activeScenario].steps[i][1]); stepIndex = Math.min(i + 1, scenarios[activeScenario].steps.length); render(); }
+startScenario(0);
+</script>
+</body>
+</html>

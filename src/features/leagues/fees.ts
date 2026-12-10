@@ -128,3 +128,56 @@ export function formatSubPerPlayFee(fee: Fee): string | null {
 export function resolveEffectiveFee(leagueFee: Fee, seasonOverride: Fee | null): Fee {
   return seasonOverride ?? leagueFee;
 }
+
+/** How a Player is enrolled in a Season: on a Team or in the Pool, or filling in as a Sub. */
+export type SeasonFeeRole = "rostered" | "sub";
+
+/** The Fee a Player sees, already formatted for display. */
+export type ApplicableFee = {
+  amountCents: number;
+  amount: string;
+  label: string;
+  paymentNote: string | null;
+};
+
+function applicableFee(
+  amountCents: number,
+  label: string,
+  paymentNote: string | null,
+): ApplicableFee {
+  return { amountCents, amount: formatCents(amountCents), label, paymentNote };
+}
+
+/**
+ * The Fee that applies to a Player, given the Season's effective Fee and the
+ * Player's role in that Season. Season Fee Leagues charge rostered Players the
+ * Season Fee and Subs the optional Sub Per-Play Fee; Per-Play Fee Leagues charge
+ * everyone the same. Returns null when nothing applies.
+ */
+export function feeForRole(effectiveFee: Fee, role: SeasonFeeRole): ApplicableFee | null {
+  switch (effectiveFee.kind) {
+    case "none":
+      return null;
+    case "per_play":
+      return effectiveFee.amountCents === null
+        ? null
+        : applicableFee(
+            effectiveFee.amountCents,
+            "per League Day played",
+            effectiveFee.paymentNote,
+          );
+    case "season":
+      if (role === "rostered") {
+        return effectiveFee.amountCents === null
+          ? null
+          : applicableFee(effectiveFee.amountCents, "per Season", effectiveFee.paymentNote);
+      }
+      return effectiveFee.subPerPlayCents === null
+        ? null
+        : applicableFee(
+            effectiveFee.subPerPlayCents,
+            "per League Day played",
+            effectiveFee.paymentNote,
+          );
+  }
+}

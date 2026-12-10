@@ -35,7 +35,12 @@ export type LeagueSummary = {
 
 type LeagueRow = typeof league.$inferSelect;
 
-function feeFromRow(row: LeagueRow): Fee {
+type LeagueFeeRow = Pick<
+  LeagueRow,
+  "feeKind" | "feeAmountCents" | "feeSubPerPlayCents" | "feePaymentNote"
+>;
+
+export function feeFromRow(row: LeagueFeeRow): Fee {
   return {
     kind: row.feeKind,
     amountCents: row.feeAmountCents,

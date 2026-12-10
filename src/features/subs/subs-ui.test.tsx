@@ -56,6 +56,12 @@ const SAMPLE_SUMMARY: SubInviteMatchSummary = {
   side: "a",
   position: 2,
   candidateName: "Eve Sub",
+  fee: {
+    amountCents: 1500,
+    amount: "$15",
+    label: "per League Day played",
+    paymentNote: "Venmo @chris by week 2",
+  },
   partners: [{ status: "assigned", isSub: false, name: "Aria Alpha", skillLabel: "3.5" }],
   opponents: [
     { status: "assigned", isSub: false, name: "Bea Beta", skillLabel: "3.5" },
@@ -187,6 +193,8 @@ describe("SubWorkflowDialog & SubInviteResponseView UI (@ui-sdk/react)", () => {
     expect(screen.getByText("Hi, Eve Sub").isConnected).toBe(true);
     expect(screen.getByText(/Alpha vs Beta · Doubles 2/i).isConnected).toBe(true);
     expect(screen.getByText(/Aria Alpha \(3\.5\)/i).isConnected).toBe(true);
+    expect(screen.getByText(/\$15/).isConnected).toBe(true);
+    expect(screen.getByText("Venmo @chris by week 2").isConnected).toBe(true);
 
     // Simulate race condition on Accept: displays alert and refreshes view to expired state.
     await user.click(screen.getByRole("button", { name: /Accept Sub Spot/i }));

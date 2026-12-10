@@ -39,7 +39,6 @@ function makePlayer(
     gender,
     teamId,
     teamName,
-    gender: "not_set",
     preferredChannel: "email",
     email: `${id}@example.com`,
     phone: null,

@@ -600,8 +600,8 @@ function PlayerGenderChip({
     <span
       className={
         isMissing
-          ? "shrink-0 rounded-full bg-warning-subtle px-2 py-0.5 text-caption font-medium text-warning-text"
-          : "shrink-0 rounded-full bg-bg-subtle px-2 py-0.5 text-caption font-medium text-text-muted"
+          ? "shrink-0 rounded-full bg-warning-subtle px-2 py-1 text-caption font-medium text-warning-text"
+          : "shrink-0 rounded-full bg-bg-subtle px-2 py-1 text-caption font-medium text-text-muted"
       }
     >
       {formatPlayerGender(gender)}

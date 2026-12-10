@@ -86,8 +86,7 @@ export const playerInputSchema = z
     phone: optionalPhoneSchema,
     preferredChannel: z.enum(PLAYER_NOTIFICATION_CHANNELS),
     skillLabel: optionalSkillLabelSchema,
-    // Optional so existing callers keep compiling; create defaults to Not set
-    // and update keeps whatever the Organizer already recorded.
+    // Create defaults to Not set; update keeps whatever the Organizer already recorded.
     gender: z.enum(PLAYER_GENDERS).optional(),
     isSubList: z.boolean().optional().default(false),
   })

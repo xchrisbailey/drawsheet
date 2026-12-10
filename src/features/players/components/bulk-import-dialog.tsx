@@ -272,7 +272,7 @@ function BulkImportBody({
                           {row.skillLabel}
                         </span>
                       ) : null}
-                      <span className="rounded-full bg-bg-subtle px-2 py-0.5 text-caption text-text-muted">
+                      <span className="rounded-full bg-bg-subtle px-2 py-1 text-caption text-text-muted">
                         {formatPlayerGender(row.gender)}
                       </span>
                     </div>

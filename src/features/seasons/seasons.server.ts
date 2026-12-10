@@ -1,9 +1,8 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
-import type { Fee, FeeKind } from "#/features/leagues/fees.ts";
+import type { Fee, SeasonFeeRole } from "#/features/leagues/fees.ts";
 import {
   leagueFeeFromRow,
-  normalizeFee,
   resolveEffectiveFee,
   seasonFeeOverrideFromRow,
 } from "#/features/leagues/fees.ts";
@@ -56,11 +55,11 @@ import { generateRoundRobinSchedule } from "./round-robin.ts";
 import type {
   AddLeagueDayInput,
   CancelLeagueDayInput,
-  CreateSeasonInput,
   GenerateLeagueDaysInput,
+  ParsedCreateSeasonInput,
+  ParsedUpdateSeasonInput,
   RescheduleLeagueDayInput,
   UpdateLeagueDayInput,
-  UpdateSeasonInput,
 } from "./seasons.schema.ts";
 import {
   formatCourtTimeShort,
@@ -421,6 +420,48 @@ function requireSeasonInLeague(
     throw new AppError("NOT_FOUND", "Season not found.");
   }
   return found;
+}
+
+type DbQueryRunner = Db | Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+/**
+ * Whether the Player is on a Team or in the Player Pool for this Season. The one
+ * roster rule behind a Player's Season Fee role, shared by the Player portal and
+ * the Sub invite, so the two can't disagree about who is rostered.
+ */
+export function isPlayerRosteredInSeason(
+  db: DbQueryRunner,
+  format: LeagueFormat,
+  seasonId: string,
+  playerId: string,
+): boolean {
+  if (format === "team") {
+    const [enrolled] = db
+      .select({ playerId: teamMember.playerId })
+      .from(teamMember)
+      .where(and(eq(teamMember.seasonId, seasonId), eq(teamMember.playerId, playerId)))
+      .limit(1)
+      .all();
+    return Boolean(enrolled);
+  }
+
+  const [enrolled] = db
+    .select({ playerId: seasonPoolMember.playerId })
+    .from(seasonPoolMember)
+    .where(and(eq(seasonPoolMember.seasonId, seasonId), eq(seasonPoolMember.playerId, playerId)))
+    .limit(1)
+    .all();
+  return Boolean(enrolled);
+}
+
+/** A rostered Player owes the Season Fee; anyone else filling in is a Sub. */
+export function getSeasonFeeRole(
+  db: DbQueryRunner,
+  format: LeagueFormat,
+  seasonId: string,
+  playerId: string,
+): SeasonFeeRole {
+  return isPlayerRosteredInSeason(db, format, seasonId, playerId) ? "rostered" : "sub";
 }
 
 function countBySeason(
@@ -826,33 +867,16 @@ export async function getSeasonDetail(
   };
 }
 
-type SeasonFeeInput = {
-  kind?: FeeKind;
-  amountCents?: number | null;
-  subPerPlayCents?: number | null;
-  paymentNote?: string | null;
-};
-
 /**
  * Maps a Season override to its columns. A null or omitted override clears every
  * fee column, which is what "use the League default" means on the row.
  */
-function feeOverrideColumns(fee: SeasonFeeInput | null | undefined) {
-  const normalized =
-    fee === null || fee === undefined
-      ? null
-      : normalizeFee({
-          kind: fee.kind ?? "none",
-          amountCents: fee.amountCents ?? null,
-          subPerPlayCents: fee.subPerPlayCents ?? null,
-          paymentNote: fee.paymentNote ?? null,
-        });
-
+function feeOverrideColumns(fee: Fee | null | undefined) {
   return {
-    feeKind: normalized?.kind ?? null,
-    feeAmountCents: normalized?.amountCents ?? null,
-    feeSubPerPlayCents: normalized?.subPerPlayCents ?? null,
-    feePaymentNote: normalized?.paymentNote ?? null,
+    feeKind: fee?.kind ?? null,
+    feeAmountCents: fee?.amountCents ?? null,
+    feeSubPerPlayCents: fee?.subPerPlayCents ?? null,
+    feePaymentNote: fee?.paymentNote ?? null,
   };
 }
 
@@ -861,7 +885,7 @@ export async function createSeason(
   clock: Clock,
   organizerId: string,
   leagueId: string,
-  input: Omit<CreateSeasonInput, "leagueId">,
+  input: Omit<ParsedCreateSeasonInput, "leagueId">,
   baseURL = "http://localhost:3000",
 ): Promise<SeasonDetail> {
   const leagueRow = await requireLeagueAccess(db, organizerId, leagueId);
@@ -976,7 +1000,7 @@ export async function updateSeason(
   organizerId: string,
   leagueId: string,
   seasonId: string,
-  input: Omit<UpdateSeasonInput, "leagueId" | "seasonId">,
+  input: Omit<ParsedUpdateSeasonInput, "leagueId" | "seasonId">,
   baseURL = "http://localhost:3000",
 ): Promise<SeasonDetail> {
   await requireLeagueAccess(db, organizerId, leagueId);

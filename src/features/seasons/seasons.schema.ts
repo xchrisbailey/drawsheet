@@ -262,6 +262,8 @@ export const createSeasonSchema = z
   });
 
 export type CreateSeasonInput = z.input<typeof createSeasonSchema>;
+/** What the Season schema hands the server after validation and Fee normalisation. */
+export type ParsedCreateSeasonInput = z.output<typeof createSeasonSchema>;
 
 export const updateSeasonSchema = z
   .object({
@@ -297,6 +299,8 @@ export const updateSeasonSchema = z
   });
 
 export type UpdateSeasonInput = z.input<typeof updateSeasonSchema>;
+/** What the Season schema hands the server after validation and Fee normalisation. */
+export type ParsedUpdateSeasonInput = z.output<typeof updateSeasonSchema>;
 
 export const seasonActionSchema = z.object({
   leagueId: z.string().min(1),

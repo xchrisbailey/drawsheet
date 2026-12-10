@@ -12,7 +12,7 @@ import type {
 } from "#/server/schema.ts";
 import { league, leagueInvite, leagueOrganizer, season, user } from "#/server/schema.ts";
 import type { Fee } from "./fees.ts";
-import { leagueFeeFromRow, NO_FEE, normalizeFee } from "./fees.ts";
+import { leagueFeeFromRow, NO_FEE } from "./fees.ts";
 import type { LeagueInput } from "./leagues.schema.ts";
 
 export type LeagueSummary = {
@@ -215,7 +215,8 @@ export async function createLeague(
 
   const teamLinesPerMatch = input.format === "team" ? (input.teamLinesPerMatch ?? null) : null;
   const teamStandingsMode = input.format === "team" ? (input.teamStandingsMode ?? null) : null;
-  const fee = normalizeFee(input.fee ?? NO_FEE);
+  // The schema has already normalised the Fee into a clean `Fee`.
+  const fee = input.fee ?? NO_FEE;
 
   db.transaction((tx) => {
     tx.insert(league)
@@ -281,7 +282,7 @@ export async function updateLeague(
   const teamLinesPerMatch = input.format === "team" ? (input.teamLinesPerMatch ?? null) : null;
   const teamStandingsMode = input.format === "team" ? (input.teamStandingsMode ?? null) : null;
   // An omitted Fee means "leave it alone"; only an explicit Fee replaces the stored one.
-  const fee = input.fee === undefined ? leagueFeeFromRow(existing) : normalizeFee(input.fee);
+  const fee = input.fee === undefined ? leagueFeeFromRow(existing) : input.fee;
 
   await db
     .update(league)

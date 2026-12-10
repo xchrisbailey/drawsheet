@@ -1,7 +1,24 @@
 import { afterEach, describe, expect, it } from "vite-plus/test";
+import type { LeagueInput } from "#/features/leagues/leagues.schema.ts";
 import { toAppError } from "#/server/errors.ts";
 import type { TestHarness } from "#/server/test-harness.ts";
 import { createTestHarness } from "#/server/test-harness.ts";
+
+function doublesLeagueInput(overrides: Partial<LeagueInput> = {}): LeagueInput {
+  return {
+    name: "Thursday Night Mixed Doubles",
+    discipline: "doubles",
+    format: "team",
+    timezone: "America/New_York",
+    defaultVenue: "Oakridge Tennis Center",
+    defaultCourtSlots: [{ court: "Court 1", startTime: "18:30" }],
+    teamLinesPerMatch: 2,
+    teamStandingsMode: "team_match_wins",
+    defaultAskDaysBefore: 5,
+    defaultReminderDaysBefore: 2,
+    ...overrides,
+  };
+}
 
 describe("leagues, defaults & co-organizer access application seam", () => {
   let harness: TestHarness | undefined;
@@ -605,5 +622,140 @@ describe("leagues, defaults & co-organizer access application seam", () => {
     });
     expect(updatedVenue.defaultVenue).toBe("Clubhouse Courts");
     expect(updatedVenue.hasSeasons).toBe(true);
+  });
+});
+
+describe("Gender Category on Leagues application seam", () => {
+  let harness: TestHarness | undefined;
+
+  afterEach(() => {
+    harness?.close();
+    harness = undefined;
+  });
+
+  it("stores each Gender Category on create, defaults to Open, and rejects Mixed with singles", async () => {
+    harness = createTestHarness({ now: "2026-04-10T14:00:00.000Z" });
+    await harness.signUp({
+      name: "Claire Vance",
+      email: "claire@clubtennis.org",
+      password: "topspin-lob-99",
+    });
+
+    const open = await harness.createLeague(doublesLeagueInput({ name: "Open Doubles" }));
+    expect(open.genderCategory).toBe("open");
+
+    const mens = await harness.createLeague(
+      doublesLeagueInput({ name: "Men's Doubles", genderCategory: "mens" }),
+    );
+    const womens = await harness.createLeague(
+      doublesLeagueInput({ name: "Women's Doubles", genderCategory: "womens" }),
+    );
+    const mixed = await harness.createLeague(
+      doublesLeagueInput({ name: "Mixed Doubles", genderCategory: "mixed" }),
+    );
+    expect([mens.genderCategory, womens.genderCategory, mixed.genderCategory]).toEqual([
+      "mens",
+      "womens",
+      "mixed",
+    ]);
+
+    const listed = await harness.listLeagues();
+    expect(listed.map((l) => [l.name, l.genderCategory])).toEqual([
+      ["Men's Doubles", "mens"],
+      ["Mixed Doubles", "mixed"],
+      ["Open Doubles", "open"],
+      ["Women's Doubles", "womens"],
+    ]);
+    expect((await harness.getLeague(mixed.id)).genderCategory).toBe("mixed");
+
+    await expect(
+      harness.createLeague(
+        doublesLeagueInput({
+          name: "Mixed Singles",
+          discipline: "singles",
+          format: "pool",
+          teamLinesPerMatch: null,
+          teamStandingsMode: null,
+          genderCategory: "mixed",
+        }),
+      ),
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        toAppError(err).code === "VALIDATION" && toAppError(err).field === "genderCategory",
+    );
+  });
+
+  it("keeps a stored Gender Category when an update omits it and edits it while Seasons exist", async () => {
+    harness = createTestHarness({ now: "2026-04-10T14:00:00.000Z" });
+    await harness.signUp({
+      name: "Morgan Ellis",
+      email: "morgan@clubtennis.org",
+      password: "drop-shot-winner-1",
+    });
+
+    const created = await harness.createLeague(
+      doublesLeagueInput({ name: "Ladies Team Doubles", genderCategory: "womens" }),
+    );
+    const season = await harness.createSeason(created.id, {
+      name: "Spring 2026",
+      startDate: "2026-05-06",
+      endDate: "2026-05-27",
+    });
+
+    const renamed = await harness.updateLeague(
+      created.id,
+      doublesLeagueInput({ name: "Women's Team Doubles" }),
+    );
+    expect(renamed.genderCategory).toBe("womens");
+    expect(renamed.hasSeasons).toBe(true);
+    expect(season.season.id).toBeTruthy();
+
+    const relabeled = await harness.updateLeague(
+      created.id,
+      doublesLeagueInput({ name: "Club Mixed Doubles", genderCategory: "mixed" }),
+    );
+    expect(relabeled.genderCategory).toBe("mixed");
+
+    const backToOpen = await harness.updateLeague(
+      created.id,
+      doublesLeagueInput({ name: "Club Mixed Doubles", genderCategory: "open" }),
+    );
+    expect(backToOpen.genderCategory).toBe("open");
+  });
+
+  it("exposes the Gender Category on the Player portal and public Season data", async () => {
+    harness = createTestHarness({ now: "2026-04-10T14:00:00.000Z" });
+    await harness.signUp({
+      name: "Claire Vance",
+      email: "claire@clubtennis.org",
+      password: "topspin-lob-99",
+    });
+
+    const league = await harness.createLeague(
+      doublesLeagueInput({ name: "Tuesday Mixed Doubles", genderCategory: "mixed" }),
+    );
+    const season = await harness.createSeason(league.id, {
+      name: "Spring 2026",
+      startDate: "2026-05-06",
+      endDate: "2026-05-27",
+    });
+    const player = await harness.createPlayer(league.id, {
+      name: "Riley Player",
+      email: "riley@example.com",
+      preferredChannel: "email",
+    });
+
+    const anon = harness.createVisitor();
+    const portal = await anon.getPlayerPortalByToken(player.magicToken ?? "");
+    if (portal.status !== "valid") {
+      throw new Error("Expected a valid Player portal");
+    }
+    expect(portal.league.genderCategory).toBe("mixed");
+
+    const publicSeason = await anon.getPublicSeasonByToken(season.season.shareToken);
+    if (publicSeason.status !== "valid") {
+      throw new Error("Expected a valid public Season");
+    }
+    expect(publicSeason.league.genderCategory).toBe("mixed");
   });
 });

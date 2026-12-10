@@ -16,6 +16,7 @@ import { AppError } from "#/server/errors.ts";
 import { buildPlayerMagicPath, buildPlayerMagicUrl, hashToken } from "#/server/tokens.ts";
 import type {
   CourtSlot,
+  GenderCategory,
   LeagueDiscipline,
   LeagueFormat,
   PlayerNotificationChannel,
@@ -129,6 +130,7 @@ export type PlayerPortalView =
         name: string;
         discipline: LeagueDiscipline;
         format: LeagueFormat;
+        genderCategory: GenderCategory;
         timezone: string;
         defaultVenue: string;
         defaultCourtSlots: Array<CourtSlot>;
@@ -994,6 +996,7 @@ export async function getPlayerPortalByToken(
       name: league.name,
       discipline: league.discipline,
       format: league.format,
+      genderCategory: league.genderCategory,
       timezone: league.timezone,
       defaultVenue: league.defaultVenue,
       defaultCourtSlots: league.defaultCourtSlots,
@@ -1103,6 +1106,7 @@ export async function getPlayerPortalByToken(
     name: foundLeague.name,
     discipline: foundLeague.discipline,
     format: foundLeague.format,
+    genderCategory: foundLeague.genderCategory,
     timezone: foundLeague.timezone,
     defaultVenue: foundLeague.defaultVenue,
     defaultCourtSlots: foundLeague.defaultCourtSlots,

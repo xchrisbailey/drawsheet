@@ -47,6 +47,8 @@ export {
   type CourtSlot,
   FEE_KINDS,
   type FeeKind,
+  GENDER_CATEGORIES,
+  type GenderCategory,
   type LeagueDayStatus,
   type LeagueDiscipline,
   type LeagueFormat,

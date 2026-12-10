@@ -1,0 +1,1 @@
+ALTER TABLE `league` ADD `gender_category` text DEFAULT 'open' NOT NULL;

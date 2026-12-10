@@ -597,6 +597,7 @@ describe("seasons, league days, rosters & season rollover application seam", () 
       name: "Pacific Coast Doubles",
       discipline: "doubles",
       format: "team",
+      genderCategory: "open",
       timezone: "America/Los_Angeles",
       defaultVenue: "Bayview Club",
     });

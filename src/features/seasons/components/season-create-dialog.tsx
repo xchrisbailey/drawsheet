@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from "#/components/ui/dialog.tsx";
 import { Field, FieldDescription, FieldError, FieldLabel } from "#/components/ui/field.tsx";
+import type { FieldErrorState } from "#/components/ui/field.tsx";
 import { Input } from "#/components/ui/input.tsx";
 import {
   SegmentedControl,
@@ -26,8 +27,7 @@ import {
 } from "#/components/ui/select.tsx";
 import { Toggle, ToggleGroup } from "#/components/ui/toggle.tsx";
 import type { Fee } from "#/features/leagues/fees.ts";
-import { formatFee } from "#/features/leagues/fees.ts";
-import { FeeFields } from "#/features/leagues/components/fee-fields.tsx";
+import { isFeeField } from "#/features/leagues/fees.ts";
 import { createSeasonFn } from "#/features/seasons/seasons.functions.ts";
 import {
   createSeasonSchema,
@@ -38,6 +38,7 @@ import {
 import type { SeasonDetail, SeasonSummary } from "#/features/seasons/seasons.server.ts";
 import { toAppError } from "#/server/errors.ts";
 import type { LeagueFormat } from "#/server/schema.ts";
+import { SeasonFeeOverrideFields } from "./season-fee-override-fields.tsx";
 
 const WEEKDAY_OPTIONS = [
   { value: "0", label: "Sun", fullLabel: "Sunday" },
@@ -121,7 +122,7 @@ function SeasonCreateBody({
   const initialDates = useMemo(() => defaultDateRange(), []);
 
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
-  const [feeError, setFeeError] = useState<{ field?: string; message: string } | null>(null);
+  const [feeError, setFeeError] = useState<FieldErrorState>(null);
   const [serverError, setServerError] = useState<string | null>(null);
 
   const rolloverItems = useMemo(
@@ -184,7 +185,7 @@ function SeasonCreateBody({
       const parsed = createSeasonSchema.safeParse(payload);
       if (!parsed.success) {
         const nextErrors: FieldErrors = {};
-        let nextFeeError: { field?: string; message: string } | null = null;
+        let nextFeeError: FieldErrorState = null;
         for (const issue of parsed.error.issues) {
           const key = issue.path[0];
           if (key === "fee") {
@@ -210,7 +211,7 @@ function SeasonCreateBody({
         onClose();
       } catch (error) {
         const appError = toAppError(error);
-        if (appError.field?.startsWith("fee.")) {
+        if (isFeeField(appError.field)) {
           setFeeError({ field: appError.field, message: appError.message });
         } else if (
           appError.field === "name" ||
@@ -325,42 +326,20 @@ function SeasonCreateBody({
         })}
       >
         {({ useCustomFee, fee: feeValue }) => (
-          <div className="flex flex-col gap-3 rounded-md border border-border bg-bg p-3">
-            <Field name="feeOverride">
-              <FieldLabel>Fee for this Season</FieldLabel>
-              <SegmentedControl
-                value={useCustomFee ? "custom" : "default"}
-                onValueChange={(next) => {
-                  if (next !== "custom" && next !== "default") {
-                    return;
-                  }
-                  form.setFieldValue("useCustomFee", next === "custom");
-                  setFeeError(null);
-                }}
-              >
-                <SegmentedControlIndicator />
-                <SegmentedControlItem value="default">Use League default</SegmentedControlItem>
-                <SegmentedControlItem value="custom">Custom Fee</SegmentedControlItem>
-              </SegmentedControl>
-              <FieldDescription>
-                {useCustomFee
-                  ? "Overrides the League default for this Season only."
-                  : `${formatFee(leagueFee) ?? "No Fee"}. A Season without a Custom Fee follows later changes to the League default.`}
-              </FieldDescription>
-            </Field>
-
-            {useCustomFee ? (
-              <FeeFields
-                context="season"
-                value={feeValue}
-                onChange={(next) => {
-                  form.setFieldValue("fee", next);
-                  setFeeError(null);
-                }}
-                error={feeError}
-              />
-            ) : null}
-          </div>
+          <SeasonFeeOverrideFields
+            leagueFee={leagueFee}
+            useCustomFee={useCustomFee}
+            fee={feeValue}
+            onUseCustomFeeChange={(next) => {
+              form.setFieldValue("useCustomFee", next);
+              setFeeError(null);
+            }}
+            onFeeChange={(next) => {
+              form.setFieldValue("fee", next);
+              setFeeError(null);
+            }}
+            error={feeError}
+          />
         )}
       </form.Subscribe>
 

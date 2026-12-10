@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { FieldErrorState } from "#/components/ui/field.tsx";
 import { Field, FieldDescription, FieldError, FieldLabel } from "#/components/ui/field.tsx";
 import { Input } from "#/components/ui/input.tsx";
 import type { InputProps } from "#/components/ui/input.tsx";
@@ -8,13 +9,9 @@ import {
   SegmentedControlItem,
 } from "#/components/ui/segmented-control.tsx";
 import { Textarea } from "#/components/ui/textarea.tsx";
-import type { Fee, FeeKind } from "#/features/leagues/fees.ts";
-import {
-  FEE_PAYMENT_NOTE_MAX,
-  formatFee,
-  formatSubPerPlayFee,
-  normalizeFee,
-} from "#/features/leagues/fees.ts";
+import type { Fee } from "#/features/leagues/fees.ts";
+import { FEE_PAYMENT_NOTE_MAX, isFeeKind, normalizeFee } from "#/features/leagues/fees.ts";
+import { FeeSummary } from "./fee-summary.tsx";
 
 const DOLLAR_TEXT_PATTERN = /^\d*(?:\.\d{0,2})?$/;
 
@@ -69,20 +66,12 @@ function DollarsInput({
 }
 
 function FeePreview({ fee }: { fee: Fee }) {
-  const formatted = formatFee(fee);
-  const subFormatted = formatSubPerPlayFee(fee);
-
   return (
-    <div className="rounded-md border border-border bg-bg p-3 text-callout">
-      <p className={formatted ? "font-mono tabular-nums font-medium text-text" : "text-text-muted"}>
-        {formatted ?? (fee.kind === "none" ? "No Fee" : "Enter an amount to preview the Fee.")}
-      </p>
-      {subFormatted ? (
-        <p className="mt-0.5 font-mono tabular-nums text-caption text-text-muted">{subFormatted}</p>
-      ) : null}
-      {fee.paymentNote ? (
-        <p className="mt-1 wrap-anywhere text-caption text-text-muted">{fee.paymentNote}</p>
-      ) : null}
+    <div className="rounded-md border border-border bg-bg p-3">
+      <FeeSummary
+        fee={fee}
+        emptyAmountText={fee.kind === "none" ? "No Fee" : "Enter an amount to preview the Fee."}
+      />
     </div>
   );
 }
@@ -92,7 +81,7 @@ export type FeeFieldsProps = {
   onChange: (fee: Fee) => void;
   /** The League default and a Season override use the same fields, with different copy. */
   context: "league" | "season";
-  error?: { field?: string; message: string } | null;
+  error?: FieldErrorState;
 };
 
 /** Shared Fee editor for the League default and a Season's override. */
@@ -106,10 +95,10 @@ export function FeeFields({ value, onChange, context, error }: FeeFieldsProps) {
         <SegmentedControl
           value={value.kind}
           onValueChange={(next) => {
-            if (next !== "none" && next !== "season" && next !== "per_play") {
+            if (!isFeeKind(next)) {
               return;
             }
-            onChange(normalizeFee({ ...value, kind: next satisfies FeeKind }));
+            onChange(normalizeFee({ ...value, kind: next }));
           }}
         >
           <SegmentedControlIndicator />
@@ -156,7 +145,7 @@ export function FeeFields({ value, onChange, context, error }: FeeFieldsProps) {
                   onValueChange={(cents) => onChange({ ...value, subPerPlayCents: cents })}
                 />
                 <FieldDescription>
-                  Optional. Charged per League Day to Subs instead of the Season Fee.
+                  Optional. What Subs pay per League Day played instead of the Season Fee.
                 </FieldDescription>
                 {fieldError("fee.subPerPlayCents") ? (
                   <FieldError match>{fieldError("fee.subPerPlayCents")}</FieldError>
@@ -173,14 +162,14 @@ export function FeeFields({ value, onChange, context, error }: FeeFieldsProps) {
             <Textarea
               rows={3}
               maxLength={FEE_PAYMENT_NOTE_MAX}
-              placeholder="Venmo @chris by week 2"
+              placeholder="Pay by Venmo before the first League Day"
               value={value.paymentNote ?? ""}
               onValueChange={(next) =>
                 onChange({ ...value, paymentNote: next === "" ? null : next })
               }
             />
             <FieldDescription>
-              Optional. How and when Players should pay, up to 300 characters.
+              Optional. How and when Players should pay, up to {FEE_PAYMENT_NOTE_MAX} characters.
             </FieldDescription>
             {fieldError("fee.paymentNote") ? (
               <FieldError match>{fieldError("fee.paymentNote")}</FieldError>

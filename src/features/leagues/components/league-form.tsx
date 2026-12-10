@@ -12,6 +12,7 @@ import {
   ComboboxList,
   ComboboxTrigger,
 } from "#/components/ui/combobox.tsx";
+import type { FieldErrorState } from "#/components/ui/field.tsx";
 import {
   Field,
   FieldDescription,
@@ -35,7 +36,7 @@ import {
   SegmentedControlItem,
 } from "#/components/ui/segmented-control.tsx";
 import { nextCourtName } from "#/features/leagues/court-slots.ts";
-import { NO_FEE } from "#/features/leagues/fees.ts";
+import { isFeeField, NO_FEE } from "#/features/leagues/fees.ts";
 import { FeeFields } from "#/features/leagues/components/fee-fields.tsx";
 import type { LeagueInput } from "#/features/leagues/leagues.schema.ts";
 import {
@@ -88,7 +89,7 @@ export function LeagueForm({
   onSubmit,
   onCancel,
 }: LeagueFormProps) {
-  const [serverError, setServerError] = useState<{ field?: string; message: string } | null>(null);
+  const [serverError, setServerError] = useState<FieldErrorState>(null);
   const [savedNotice, setSavedNotice] = useState(false);
 
   const timezoneItems = useMemo(
@@ -387,7 +388,7 @@ export function LeagueForm({
                     setSavedNotice(false);
                     setServerError(null);
                   }}
-                  error={serverError?.field?.startsWith("fee.") ? serverError : null}
+                  error={isFeeField(serverError?.field) ? serverError : null}
                 />
               )}
             </form.Subscribe>

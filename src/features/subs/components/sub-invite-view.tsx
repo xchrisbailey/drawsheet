@@ -251,7 +251,7 @@ function MatchSummaryBlock({ summary }: { summary: SubInviteMatchSummary }) {
       </div>
 
       {summary.fee ? (
-        <div className="border-t border-border pt-2.5">
+        <div className="border-t border-border pt-3">
           <FeeLine fee={summary.fee} />
         </div>
       ) : null}

@@ -35,7 +35,8 @@ import {
   DialogDescription,
   DialogTitle,
 } from "#/components/ui/dialog.tsx";
-import { Field, FieldDescription, FieldLabel } from "#/components/ui/field.tsx";
+import type { FieldErrorState } from "#/components/ui/field.tsx";
+import { Field, FieldLabel } from "#/components/ui/field.tsx";
 import { Input } from "#/components/ui/input.tsx";
 import {
   SegmentedControl,
@@ -44,8 +45,8 @@ import {
 } from "#/components/ui/segmented-control.tsx";
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from "#/components/ui/tabs.tsx";
 import { Toggle, ToggleGroup } from "#/components/ui/toggle.tsx";
-import { FeeFields } from "#/features/leagues/components/fee-fields.tsx";
-import { formatFee, formatSubPerPlayFee } from "#/features/leagues/fees.ts";
+import { FeeSummary } from "#/features/leagues/components/fee-summary.tsx";
+import { isFeeField } from "#/features/leagues/fees.ts";
 import {
   deleteLeagueDayFn,
   deleteSeasonFn,
@@ -65,6 +66,7 @@ import { SeasonStandingsCard } from "#/features/results/components/season-standi
 import { toAppError } from "#/server/errors.ts";
 import { LeagueDayDialog } from "./league-day-dialog.tsx";
 import { formatRainoutResultNotice, RainoutLeagueDayDialog } from "./rainout-league-day-dialog.tsx";
+import { SeasonFeeOverrideFields } from "./season-fee-override-fields.tsx";
 import { SeasonRosterPanel } from "./season-roster-panel.tsx";
 import { TeamSchedulePanel } from "./team-schedule-panel.tsx";
 
@@ -87,7 +89,7 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
   const [activeTab, setActiveTab] = useState<"days" | "roster" | "schedule" | "standings">("days");
   const [copiedShareLink, setCopiedShareLink] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [feeError, setFeeError] = useState<{ field?: string; message: string } | null>(null);
+  const [feeError, setFeeError] = useState<FieldErrorState>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
   const [dayDialogOpen, setDayDialogOpen] = useState(false);
@@ -129,7 +131,7 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
         await refreshSeason();
       } catch (error) {
         const appError = toAppError(error);
-        if (appError.field?.startsWith("fee.")) {
+        if (isFeeField(appError.field)) {
           setFeeError({ field: appError.field, message: appError.message });
         } else {
           setErrorMessage(appError.message);
@@ -267,17 +269,10 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
                 {season.startDate} to {season.endDate} · {league.timezone}
               </p>
               <div className="flex flex-wrap items-center gap-2 pt-1">
-                <span className="rounded-full bg-bg-subtle px-2.5 py-0.5 text-caption text-text-muted">
+                <span className="rounded-full bg-bg-subtle px-3 py-1 text-caption text-text-muted">
                   {season.fee === null ? "League default Fee" : "Custom Fee"}
                 </span>
-                <span className="font-mono tabular-nums text-callout font-medium text-text">
-                  {formatFee(season.effectiveFee) ?? "No Fee"}
-                </span>
-                {formatSubPerPlayFee(season.effectiveFee) ? (
-                  <span className="font-mono tabular-nums text-caption text-text-muted">
-                    {formatSubPerPlayFee(season.effectiveFee)}
-                  </span>
-                ) : null}
+                <FeeSummary fee={season.effectiveFee} layout="inline" />
               </div>
             </div>
 
@@ -807,44 +802,20 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
               })}
             >
               {({ useCustomFee, fee: feeValue }) => (
-                <div className="flex flex-col gap-3 rounded-md border border-border bg-bg p-3">
-                  <Field name="editFeeOverride">
-                    <FieldLabel>Fee for this Season</FieldLabel>
-                    <SegmentedControl
-                      value={useCustomFee ? "custom" : "default"}
-                      onValueChange={(next) => {
-                        if (next !== "custom" && next !== "default") {
-                          return;
-                        }
-                        editSeasonForm.setFieldValue("useCustomFee", next === "custom");
-                        setFeeError(null);
-                      }}
-                    >
-                      <SegmentedControlIndicator />
-                      <SegmentedControlItem value="default">
-                        Use League default
-                      </SegmentedControlItem>
-                      <SegmentedControlItem value="custom">Custom Fee</SegmentedControlItem>
-                    </SegmentedControl>
-                    <FieldDescription>
-                      {useCustomFee
-                        ? "Overrides the League default for this Season only."
-                        : `${formatFee(league.fee) ?? "No Fee"}. This Season follows later changes to the League default.`}
-                    </FieldDescription>
-                  </Field>
-
-                  {useCustomFee ? (
-                    <FeeFields
-                      context="season"
-                      value={feeValue}
-                      onChange={(next) => {
-                        editSeasonForm.setFieldValue("fee", next);
-                        setFeeError(null);
-                      }}
-                      error={feeError}
-                    />
-                  ) : null}
-                </div>
+                <SeasonFeeOverrideFields
+                  leagueFee={league.fee}
+                  useCustomFee={useCustomFee}
+                  fee={feeValue}
+                  onUseCustomFeeChange={(next) => {
+                    editSeasonForm.setFieldValue("useCustomFee", next);
+                    setFeeError(null);
+                  }}
+                  onFeeChange={(next) => {
+                    editSeasonForm.setFieldValue("fee", next);
+                    setFeeError(null);
+                  }}
+                  error={feeError}
+                />
               )}
             </editSeasonForm.Subscribe>
 

@@ -2,7 +2,12 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { LeagueDayPlayerAvailability } from "#/features/availability/availability.server.ts";
-import type { LeagueDayLineupDetail } from "#/features/lineups/lineups.server.ts";
+import type {
+  LeagueDayLineupDetail,
+  LineupSlot,
+  LineupSlotPlayer,
+} from "#/features/lineups/lineups.server.ts";
+import type { PlayerGender } from "#/server/schema.ts";
 import { LeagueDayLineupWorkspace } from "./components/league-day-lineup-workspace.tsx";
 import {
   PlayerAssignmentCard,
@@ -25,11 +30,13 @@ function makePlayer(
   response: "yes" | "maybe" | "no" | null,
   teamId: string | null = null,
   teamName: string | null = null,
+  gender: PlayerGender = "not_set",
 ): LeagueDayPlayerAvailability {
   return {
     playerId: id,
     name,
     skillLabel: "4.0",
+    gender,
     teamId,
     teamName,
     preferredChannel: "email",
@@ -59,6 +66,7 @@ function buildTeamLineupDetail(overrides?: Partial<LeagueDayLineupDetail>): Leag
       name: "Wednesday Team Doubles",
       discipline: "doubles",
       format: "team",
+      genderCategory: "open",
       timezone: "America/New_York",
       defaultAskDaysBefore: 5,
       defaultReminderDaysBefore: 2,
@@ -137,7 +145,7 @@ function buildTeamLineupDetail(overrides?: Partial<LeagueDayLineupDetail>): Leag
                 position: 1,
                 status: "assigned",
                 isSub: false,
-                player: { id: "p-a1", name: "Alice Alpha", skillLabel: "4.0" },
+                player: { id: "p-a1", name: "Alice Alpha", skillLabel: "4.0", gender: "woman" },
                 availability: "yes",
                 droppedOutPlayer: null,
                 droppedOutAt: null,
@@ -163,7 +171,7 @@ function buildTeamLineupDetail(overrides?: Partial<LeagueDayLineupDetail>): Leag
                 position: 1,
                 status: "assigned",
                 isSub: false,
-                player: { id: "p-b1", name: "Bob Beta", skillLabel: "4.0" },
+                player: { id: "p-b1", name: "Bob Beta", skillLabel: "4.0", gender: "man" },
                 availability: "yes",
                 droppedOutPlayer: null,
                 droppedOutAt: null,
@@ -210,6 +218,7 @@ function buildPoolLineupDetail(overrides?: Partial<LeagueDayLineupDetail>): Leag
       name: "Thursday Pool Singles",
       discipline: "singles",
       format: "pool",
+      genderCategory: "open",
       timezone: "America/New_York",
       defaultAskDaysBefore: 5,
       defaultReminderDaysBefore: 2,
@@ -277,7 +286,7 @@ function buildPoolLineupDetail(overrides?: Partial<LeagueDayLineupDetail>): Leag
             position: 1,
             status: "assigned",
             isSub: false,
-            player: { id: "p-1", name: "Pool One", skillLabel: "4.0" },
+            player: { id: "p-1", name: "Pool One", skillLabel: "4.0", gender: "man" },
             availability: "yes",
             droppedOutPlayer: null,
             droppedOutAt: null,
@@ -291,7 +300,7 @@ function buildPoolLineupDetail(overrides?: Partial<LeagueDayLineupDetail>): Leag
             position: 1,
             status: "assigned",
             isSub: false,
-            player: { id: "p-2", name: "Pool Two", skillLabel: "4.0" },
+            player: { id: "p-2", name: "Pool Two", skillLabel: "4.0", gender: "woman" },
             availability: "yes",
             droppedOutPlayer: null,
             droppedOutAt: null,
@@ -306,6 +315,335 @@ function buildPoolLineupDetail(overrides?: Partial<LeagueDayLineupDetail>): Leag
     ...overrides,
   };
 }
+
+function assignedSlot(
+  slotId: string,
+  side: "a" | "b",
+  position: number,
+  player: LineupSlotPlayer,
+): LineupSlot {
+  return {
+    slotId,
+    side,
+    position,
+    status: "assigned",
+    isSub: false,
+    player,
+    availability: "yes",
+    droppedOutPlayer: null,
+    droppedOutAt: null,
+    pendingInvite: null,
+  };
+}
+
+function emptySlot(slotId: string, side: "a" | "b", position: number): LineupSlot {
+  return {
+    slotId,
+    side,
+    position,
+    status: "empty",
+    isSub: false,
+    player: null,
+    availability: null,
+    droppedOutPlayer: null,
+    droppedOutAt: null,
+    pendingInvite: null,
+  };
+}
+
+const mixedTeamPlayers = [
+  makePlayer("p-adam", "Adam Alpha", "yes", "team-a", "Alpha", "man"),
+  makePlayer("p-alan", "Alan Alpha", "yes", "team-a", "Alpha", "man"),
+  makePlayer("p-bea", "Bea Beta", "yes", "team-b", "Beta", "woman"),
+  makePlayer("p-brie", "Brie Beta", "yes", "team-b", "Beta", "woman"),
+  makePlayer("p-nora", "Nora NotSet", "yes", "team-b", "Beta", "not_set"),
+];
+
+function buildMixedTeamLineupDetail(
+  overrides?: Partial<LeagueDayLineupDetail>,
+): LeagueDayLineupDetail {
+  return {
+    league: {
+      id: "league-mixed-team",
+      name: "Mixed Team Doubles",
+      discipline: "doubles",
+      format: "team",
+      genderCategory: "mixed",
+      timezone: "America/New_York",
+      defaultAskDaysBefore: 5,
+      defaultReminderDaysBefore: 2,
+      defaultVenue: "Oakridge Tennis Center",
+      defaultCourtSlots: [{ court: "Court 1", startTime: "18:30" }],
+      teamLinesPerMatch: 1,
+    },
+    season: {
+      id: "season-mixed",
+      name: "Spring 2026",
+      startDate: "2026-05-06",
+      endDate: "2026-05-27",
+    },
+    leagueDay: {
+      id: "day-mixed",
+      date: "2026-05-06",
+      formattedDate: "Wed, May 6",
+      timezoneAbbr: "EDT",
+      venue: "Oakridge Tennis Center",
+      courtSlots: [{ court: "Court 1", startTime: "18:30", formattedTime: "6:30 PM EDT" }],
+      status: "scheduled",
+      rescheduledFromDate: null,
+      formattedRescheduledFromDate: null,
+      notes: null,
+      askSentAt: null,
+      reminderSentAt: null,
+      autoAskDispatchedAt: null,
+      autoReminderDispatchedAt: null,
+      lineupStatus: "draft",
+      lineupPublishedAt: null,
+      lineupUpdatedAt: null,
+    },
+    availability: {
+      counts: {
+        totalRoster: 5,
+        yes: 5,
+        maybe: 0,
+        no: 0,
+        nonResponder: 0,
+        sent: 5,
+        failed: 0,
+        optedOut: 0,
+      },
+      groups: { yes: mixedTeamPlayers, maybe: [], no: [], nonResponder: [] },
+      players: mixedTeamPlayers,
+    },
+    teamMatches: [
+      {
+        id: "tm-mixed",
+        teamA: { id: "team-a", name: "Alpha" },
+        teamB: { id: "team-b", name: "Beta" },
+        sortOrder: 0,
+        lines: [
+          {
+            matchId: "m-mixed-1",
+            lineNumber: 1,
+            label: "Doubles 1",
+            court: "Court 1",
+            startTime: "18:30",
+            formattedTime: "6:30 PM EDT",
+            sideASlots: [
+              assignedSlot("ms-1", "a", 1, {
+                id: "p-adam",
+                name: "Adam Alpha",
+                skillLabel: "4.0",
+                gender: "man",
+              }),
+              assignedSlot("ms-2", "a", 2, {
+                id: "p-alan",
+                name: "Alan Alpha",
+                skillLabel: "4.0",
+                gender: "man",
+              }),
+            ],
+            sideBSlots: [
+              assignedSlot("ms-3", "b", 1, {
+                id: "p-bea",
+                name: "Bea Beta",
+                skillLabel: "4.0",
+                gender: "woman",
+              }),
+              emptySlot("ms-4", "b", 2),
+            ],
+          },
+        ],
+      },
+    ],
+    teamByes: [],
+    poolMatches: [],
+    poolByes: [],
+    needsSubSlots: [],
+    subCandidates: [],
+    ...overrides,
+  };
+}
+
+const mixedPoolPlayers = [
+  makePlayer("p-adam", "Adam Pool", "yes", null, null, "man"),
+  makePlayer("p-abe", "Abe Pool", "yes", null, null, "man"),
+  makePlayer("p-bea", "Bea Pool", "yes", null, null, "woman"),
+  makePlayer("p-brie", "Brie Pool", "yes", null, null, "woman"),
+  makePlayer("p-nora", "Nora NotSet", "yes", null, null, "not_set"),
+];
+
+function buildMixedPoolLineupDetail(): LeagueDayLineupDetail {
+  return {
+    league: {
+      id: "league-mixed-pool",
+      name: "Mixed Pool Doubles",
+      discipline: "doubles",
+      format: "pool",
+      genderCategory: "mixed",
+      timezone: "America/New_York",
+      defaultAskDaysBefore: 5,
+      defaultReminderDaysBefore: 2,
+      defaultVenue: "Oakridge Tennis Center",
+      defaultCourtSlots: [{ court: "Court 1", startTime: "18:30" }],
+      teamLinesPerMatch: null,
+    },
+    season: {
+      id: "season-mixed-pool",
+      name: "Spring 2026",
+      startDate: "2026-05-07",
+      endDate: "2026-05-28",
+    },
+    leagueDay: {
+      id: "day-mixed-pool",
+      date: "2026-05-07",
+      formattedDate: "Thu, May 7",
+      timezoneAbbr: "EDT",
+      venue: "Oakridge Tennis Center",
+      courtSlots: [{ court: "Court 1", startTime: "18:30", formattedTime: "6:30 PM EDT" }],
+      status: "scheduled",
+      rescheduledFromDate: null,
+      formattedRescheduledFromDate: null,
+      notes: null,
+      askSentAt: null,
+      reminderSentAt: null,
+      autoAskDispatchedAt: null,
+      autoReminderDispatchedAt: null,
+      lineupStatus: "draft",
+      lineupPublishedAt: null,
+      lineupUpdatedAt: null,
+    },
+    availability: {
+      counts: {
+        totalRoster: 5,
+        yes: 5,
+        maybe: 0,
+        no: 0,
+        nonResponder: 0,
+        sent: 5,
+        failed: 0,
+        optedOut: 0,
+      },
+      groups: { yes: mixedPoolPlayers, maybe: [], no: [], nonResponder: [] },
+      players: mixedPoolPlayers,
+    },
+    teamMatches: [],
+    teamByes: [],
+    poolMatches: [
+      {
+        matchId: "pm-mixed-1",
+        sortOrder: 0,
+        court: "Court 1",
+        startTime: "18:30",
+        formattedTime: "6:30 PM EDT",
+        sideASlots: [
+          assignedSlot("mps-1", "a", 1, {
+            id: "p-adam",
+            name: "Adam Pool",
+            skillLabel: "4.0",
+            gender: "man",
+          }),
+          emptySlot("mps-2", "a", 2),
+        ],
+        sideBSlots: [
+          assignedSlot("mps-3", "b", 1, {
+            id: "p-bea",
+            name: "Bea Pool",
+            skillLabel: "4.0",
+            gender: "woman",
+          }),
+          assignedSlot("mps-4", "b", 2, {
+            id: "p-brie",
+            name: "Brie Pool",
+            skillLabel: "4.0",
+            gender: "woman",
+          }),
+        ],
+      },
+    ],
+    poolByes: [],
+    needsSubSlots: [],
+    subCandidates: [],
+  };
+}
+
+describe("Mixed-pairing warnings in the Lineup builder", () => {
+  it("warns inline on a non-mixed Team Line and an open spot, then summarises both without blocking Publish & Notify", async () => {
+    const user = userEvent.setup();
+    render(
+      <LeagueDayLineupWorkspace
+        detail={buildMixedTeamLineupDetail()}
+        onRefresh={vi.fn(async () => {})}
+      />,
+    );
+
+    expect(
+      screen.getByText(/Alpha isn't one Man and one Woman \(Adam Alpha & Alan Alpha\)/i)
+        .isConnected,
+    ).toBe(true);
+    expect(screen.getByText(/Beta needs a Man to complete the mixed pair/i).isConnected).toBe(true);
+
+    await user.click(screen.getByRole("button", { name: "Publish Lineup" }));
+    await waitFor(() => {
+      expect(screen.getByRole("dialog").isConnected).toBe(true);
+    });
+
+    expect(screen.getByText(/Mixed pairing warnings/i).isConnected).toBe(true);
+    expect(
+      screen.getByText(/Alpha vs Beta · Doubles 1: Alpha isn't one Man and one Woman/i).isConnected,
+    ).toBe(true);
+    expect(
+      screen.getByText(/Alpha vs Beta · Doubles 1: Beta needs a Man to complete the mixed pair/i)
+        .isConnected,
+    ).toBe(true);
+    expect(screen.getByText(/Gender Not set, not in a Lineup: Nora NotSet/i).isConnected).toBe(
+      true,
+    );
+
+    const publishButton = screen.getByRole("button", { name: /Publish & Notify/i });
+    expect(publishButton.hasAttribute("disabled")).toBe(false);
+  });
+
+  it("warns inline on a non-mixed Pool Match and an open spot that needs a Woman", () => {
+    render(
+      <LeagueDayLineupWorkspace
+        detail={buildMixedPoolLineupDetail()}
+        onRefresh={vi.fn(async () => {})}
+      />,
+    );
+
+    expect(screen.getByText(/Side A needs a Woman to complete the mixed pair/i).isConnected).toBe(
+      true,
+    );
+    expect(
+      screen.getByText(/Side B isn't one Man and one Woman \(Bea Pool & Brie Pool\)/i).isConnected,
+    ).toBe(true);
+    // The unplaced Not set Player belongs to the publish summary, not a Match card.
+    expect(screen.queryByText(/Gender Not set, not in a Lineup/i)).toBeNull();
+  });
+
+  it("renders no Mixed warnings in an Open League, in the builder or the publish dialog", async () => {
+    const user = userEvent.setup();
+    render(
+      <LeagueDayLineupWorkspace
+        detail={buildMixedTeamLineupDetail({
+          league: { ...buildMixedTeamLineupDetail().league, genderCategory: "open" },
+        })}
+        onRefresh={vi.fn(async () => {})}
+      />,
+    );
+
+    expect(screen.queryByText(/one Man and one Woman/i)).toBeNull();
+    expect(screen.queryByText(/complete the mixed pair/i)).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Publish Lineup" }));
+    await waitFor(() => {
+      expect(screen.getByRole("dialog").isConnected).toBe(true);
+    });
+    expect(screen.queryByText(/Mixed pairing warnings/i)).toBeNull();
+    expect(screen.queryByText(/Gender Not set, not in a Lineup/i)).toBeNull();
+  });
+});
 
 describe("LeagueDayLineupWorkspace & PublishedLineupDisplay UI controls (@ui-sdk/react)", () => {
   it("renders Availability groups alongside Team Match Lines, lets Organizers assign Players and open Publish Dialog with Bye option, and highlights Needs Sub alerts", async () => {
@@ -540,7 +878,7 @@ describe("LeagueDayLineupWorkspace & PublishedLineupDisplay UI controls (@ui-sdk
       position: 2,
       status: "assigned",
       isSub: true,
-      player: { id: "sub-dan", name: "Dan Sub", skillLabel: "3.5" },
+      player: { id: "sub-dan", name: "Dan Sub", skillLabel: "3.5", gender: "man" },
       availability: null,
       droppedOutPlayer: null,
       droppedOutAt: null,

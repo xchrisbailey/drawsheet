@@ -26,6 +26,7 @@ function buildLineupDetail(
       name: "Tuesday Night Doubles",
       discipline: "doubles",
       format: "team",
+      genderCategory: "open",
       timezone: "America/New_York",
       defaultAskDaysBefore: 5,
       defaultReminderDaysBefore: 2,

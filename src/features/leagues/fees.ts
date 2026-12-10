@@ -4,7 +4,6 @@ import type { FeeKind } from "#/server/schema.ts";
 
 export { FEE_KINDS, type FeeKind };
 
-/** A typo guard: four figures is a plausible Fee, five is almost always a stray zero. */
 export const FEE_MAX_CENTS = 1_000_000;
 export const FEE_PAYMENT_NOTE_MAX = 300;
 
@@ -24,7 +23,7 @@ export const NO_FEE: Fee = {
 
 /** Narrows untrusted UI values (SegmentedControl, selects) to a Fee kind. */
 export function isFeeKind(value: string | null): value is FeeKind {
-  return value !== null && (FEE_KINDS as ReadonlyArray<string>).includes(value);
+  return FEE_KINDS.some((kind) => kind === value);
 }
 
 const feeAmountSchema = z

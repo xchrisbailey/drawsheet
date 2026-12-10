@@ -291,7 +291,8 @@ export async function updateLeague(
   const now = clock.now();
   const teamLinesPerMatch = input.format === "team" ? (input.teamLinesPerMatch ?? null) : null;
   const teamStandingsMode = input.format === "team" ? (input.teamStandingsMode ?? null) : null;
-  const fee = normalizeFee(input.fee ?? NO_FEE);
+  // An omitted Fee means "leave it alone"; only an explicit Fee replaces the stored one.
+  const fee = input.fee === undefined ? feeFromRow(existing) : normalizeFee(input.fee);
 
   await db
     .update(league)

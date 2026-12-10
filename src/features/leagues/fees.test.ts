@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import type { Fee } from "#/features/leagues/fees.ts";
 import {
+  formatCents,
   formatFee,
   formatSubPerPlayFee,
   NO_FEE,
@@ -221,6 +222,28 @@ describe("League Fee application seam", () => {
     });
   });
 
+  it("keeps the existing Fee when an update omits it", async () => {
+    harness = createTestHarness({ now: "2026-04-10T14:00:00.000Z" });
+    await harness.signUp({
+      name: "Claire Vance",
+      email: "claire@clubtennis.org",
+      password: "topspin-lob-99",
+    });
+
+    const created = await harness.createLeague({
+      ...baseLeague,
+      fee: fee({ kind: "season", amountCents: 9000, paymentNote: "Pay by week 2" }),
+    });
+
+    const updated = await harness.updateLeague(created.id, {
+      ...baseLeague,
+      name: "Renamed Without Fee Change",
+    });
+
+    expect(updated.name).toBe("Renamed Without Fee Change");
+    expect(updated.fee).toEqual(created.fee);
+  });
+
   it("reads a League created before Fees existed as No Fee", async () => {
     harness = createTestHarness({ now: "2026-04-10T14:00:00.000Z" });
     const { organizer } = await harness.signUp({
@@ -261,6 +284,9 @@ describe("League Fee application seam", () => {
 
 describe("Fee display copy", () => {
   it("formats whole-dollar and cents amounts for each Fee kind", () => {
+    expect(formatCents(1_000_000)).toBe("$10,000");
+    expect(formatCents(1550)).toBe("$15.50");
+    expect(formatCents(12_000)).toBe("$120");
     expect(formatFee(NO_FEE)).toBeNull();
     expect(formatFee(fee({ kind: "season", amountCents: 12_000 }))).toBe("$120 per Season");
     expect(formatFee(fee({ kind: "per_play", amountCents: 1550 }))).toBe(

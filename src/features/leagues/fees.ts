@@ -99,7 +99,13 @@ export function normalizeFee(fee: Fee): Fee {
 
 export function formatCents(amountCents: number): string {
   const dollars = amountCents / 100;
-  return Number.isInteger(dollars) ? `$${dollars}` : `$${dollars.toFixed(2)}`;
+  const fractionDigits = Number.isInteger(dollars) ? 0 : 2;
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits,
+  }).format(dollars);
 }
 
 export function formatFee(fee: Fee): string | null {

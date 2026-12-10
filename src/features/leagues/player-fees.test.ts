@@ -312,7 +312,12 @@ describe("Player portal shows the Fee that applies to the Player", () => {
   });
 });
 
-async function setupInviteScenario(harness: TestHarness, leagueFee: Fee, seasonFee?: Fee) {
+async function setupInviteScenario(
+  harness: TestHarness,
+  leagueFee: Fee,
+  seasonFee?: Fee,
+  options: { inviteRosteredPlayer?: boolean } = {},
+) {
   await signUpOrganizer(harness);
 
   const league = await harness.createLeague(teamLeagueInput({ fee: leagueFee }));
@@ -353,6 +358,14 @@ async function setupInviteScenario(harness: TestHarness, leagueFee: Fee, seasonF
     preferredChannel: "email",
     isSubList: true,
   });
+
+  // An idle regular, on a Team but nowhere in the Lineup, so it can be invited as a Sub.
+  const idleRegular = await harness.createPlayer(league.id, {
+    name: "Rae Rostered",
+    email: "rae.rostered@example.com",
+    preferredChannel: "email",
+  });
+  await harness.assignPlayerToTeam(league.id, season.season.id, teamA.id, idleRegular.id);
 
   const day1 = season.leagueDays[0];
   if (!day1) {
@@ -405,7 +418,7 @@ async function setupInviteScenario(harness: TestHarness, leagueFee: Fee, seasonF
 
   const invite = await harness.sendSubInvite(league.id, season.season.id, day1.id, {
     slotTarget: { kind: "slot_id", slotId },
-    subPlayerId: sub.id,
+    subPlayerId: options.inviteRosteredPlayer ? idleRegular.id : sub.id,
   });
 
   return anon.getSubInviteByToken(invite.token);
@@ -479,6 +492,47 @@ describe("Sub invite page shows the Fee that applies to a Sub", () => {
       throw new Error(`Expected pending invite, got ${view.status}`);
     }
     expect(view.summary.fee).toBeNull();
+  });
+
+  it("shows no Fee to a rostered Player invited as a Sub in a Season Fee League", async () => {
+    harness = createTestHarness({ now: "2026-05-01T14:00:00.000Z" });
+    const view = await setupInviteScenario(
+      harness,
+      fee({
+        kind: "season",
+        amountCents: 12_000,
+        subPerPlayCents: 1500,
+        paymentNote: "Venmo @chris by week 2",
+      }),
+      undefined,
+      { inviteRosteredPlayer: true },
+    );
+
+    if (view.status !== "pending") {
+      throw new Error(`Expected pending invite, got ${view.status}`);
+    }
+    expect(view.summary.candidateName).toBe("Rae Rostered");
+    expect(view.summary.fee).toBeNull();
+  });
+
+  it("still shows the Per-Play Fee to a rostered Player invited as a Sub in a Per-Play Fee League", async () => {
+    harness = createTestHarness({ now: "2026-05-01T14:00:00.000Z" });
+    const view = await setupInviteScenario(
+      harness,
+      fee({ kind: "per_play", amountCents: 2000, paymentNote: "Cash at the desk" }),
+      undefined,
+      { inviteRosteredPlayer: true },
+    );
+
+    if (view.status !== "pending") {
+      throw new Error(`Expected pending invite, got ${view.status}`);
+    }
+    expect(view.summary.fee).toEqual({
+      amountCents: 2000,
+      amount: "$20",
+      label: "per League Day played",
+      paymentNote: "Cash at the desk",
+    });
   });
 });
 

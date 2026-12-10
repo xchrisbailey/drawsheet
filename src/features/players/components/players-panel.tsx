@@ -45,7 +45,10 @@ import {
   setPlayerSubListFn,
 } from "#/features/players/players.functions.ts";
 import { playersKeys } from "#/features/players/players.queries.ts";
+import { formatPlayerGender } from "#/features/players/player-gender.ts";
+import type { PlayerGender } from "#/features/players/player-gender.ts";
 import type { LeaguePlayersResult, OrganizerPlayer } from "#/features/players/players.server.ts";
+import type { GenderCategory } from "#/features/leagues/gender-category.ts";
 import { toAppError } from "#/server/errors.ts";
 import { BulkImportDialog } from "./bulk-import-dialog.tsx";
 import { PlayerFormDialog } from "./player-form-dialog.tsx";
@@ -64,10 +67,12 @@ const CHANNEL_LABELS: Record<OrganizerPlayer["preferredChannel"], string> = {
 export function PlayersPanel({
   leagueId,
   leagueName,
+  genderCategory,
   playersData,
 }: {
   leagueId: string;
   leagueName: string;
+  genderCategory: GenderCategory;
   playersData: LeaguePlayersResult;
 }) {
   const queryClient = useQueryClient();
@@ -281,6 +286,7 @@ export function PlayersPanel({
           <TabsPanel value="roster">
             <PlayerListSection
               players={filteredRoster}
+              highlightNotSet={genderCategory === "mixed"}
               emptyTitle={
                 normalizedQuery
                   ? "No matching regular roster Players"
@@ -308,6 +314,7 @@ export function PlayersPanel({
           <TabsPanel value="sublist">
             <PlayerListSection
               players={filteredSubList}
+              highlightNotSet={genderCategory === "mixed"}
               emptyTitle={
                 normalizedQuery ? "No matching Sub List Players" : "No Sub List Players yet"
               }
@@ -401,6 +408,7 @@ export function PlayersPanel({
 
 function PlayerListSection({
   players,
+  highlightNotSet,
   emptyTitle,
   emptyBody,
   copiedPlayerId,
@@ -413,6 +421,7 @@ function PlayerListSection({
   onRequestConfirm,
 }: {
   players: Array<OrganizerPlayer>;
+  highlightNotSet: boolean;
   emptyTitle: string;
   emptyBody: string;
   copiedPlayerId: string | null;
@@ -454,6 +463,7 @@ function PlayerListSection({
                     {p.skillLabel}
                   </span>
                 ) : null}
+                <PlayerGenderChip gender={p.gender} highlightNotSet={highlightNotSet} />
                 <span className="shrink-0 rounded-full bg-primary-subtle px-2 py-0.5 text-caption font-medium text-primary-text">
                   {CHANNEL_LABELS[p.preferredChannel]}
                 </span>
@@ -572,6 +582,30 @@ function PlayerListSection({
         );
       })}
     </div>
+  );
+}
+
+function PlayerGenderChip({
+  gender,
+  highlightNotSet,
+}: {
+  gender: PlayerGender;
+  highlightNotSet: boolean;
+}) {
+  // In a Mixed League a Player without a gender can't be paired, so the chip
+  // carries the warning tokens and the words "Not set" rather than colour alone.
+  const isMissing = highlightNotSet && gender === "not_set";
+
+  return (
+    <span
+      className={
+        isMissing
+          ? "shrink-0 rounded-full bg-warning-subtle px-2 py-0.5 text-caption font-medium text-warning-text"
+          : "shrink-0 rounded-full bg-bg-subtle px-2 py-0.5 text-caption font-medium text-text-muted"
+      }
+    >
+      {formatPlayerGender(gender)}
+    </span>
   );
 }
 

@@ -18,5 +18,12 @@ function LeaguePlayersPage() {
   const { data: league } = useSuspenseQuery(leagueDetailQueryOptions(leagueId));
   const { data: playersData } = useSuspenseQuery(leaguePlayersQueryOptions(leagueId));
 
-  return <PlayersPanel leagueId={league.id} leagueName={league.name} playersData={playersData} />;
+  return (
+    <PlayersPanel
+      leagueId={league.id}
+      leagueName={league.name}
+      genderCategory={league.genderCategory}
+      playersData={playersData}
+    />
+  );
 }

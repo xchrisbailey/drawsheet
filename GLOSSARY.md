@@ -27,8 +27,8 @@ A person who competes in a **League** and may carry an optional organizer-assign
 _Avoid_: Member, participant, user
 
 **Player gender**:
-A **Player**'s Organizer-set gender — Man, Woman or Not set — used only to pair **Mixed** Leagues and never shown to Players.
-_Avoid_: Sex, sex field, gender preference
+A **Player**'s gender as set by an **Organizer** (Man, Woman or Not set), used only to pair **Leagues** whose **Gender Category** is Mixed, and never shown to **Players**.
+_Avoid_: Sex, sex field
 
 **Team**:
 A fixed roster of **Players** that competes together across a **Season** in a team-format **League**.

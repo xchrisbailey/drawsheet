@@ -69,3 +69,17 @@ _Avoid_: Substitute, spare, ringer, alternate
 **Sub List**:
 The **League**-level roster of **Subs** kept separate from regular **Team** rosters and the **Player Pool**.
 _Avoid_: Reserve pool, backup list
+
+### Fees
+
+**Fee**:
+The amount a **Player** owes to play in a **Season**, set by the **League** as a default and optionally overridden per **Season**; a **League** may have no **Fee**.
+_Avoid_: Dues, cost, price, charge
+
+**Season Fee**:
+A **Fee** paid once, upfront, to play a whole **Season**.
+_Avoid_: Membership, registration fee, upfront cost
+
+**Per-Play Fee**:
+A **Fee** owed for each **League Day** a **Player** actually plays, whether regular or **Sub**; a **Season Fee** **League** may also set one for **Subs**.
+_Avoid_: Drop-in fee, court fee, weekly fee

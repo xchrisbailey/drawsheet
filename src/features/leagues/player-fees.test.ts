@@ -312,7 +312,7 @@ describe("Player portal shows the Fee that applies to the Player", () => {
   });
 });
 
-async function setupInviteScenario(harness: TestHarness, leagueFee: Fee) {
+async function setupInviteScenario(harness: TestHarness, leagueFee: Fee, seasonFee?: Fee) {
   await signUpOrganizer(harness);
 
   const league = await harness.createLeague(teamLeagueInput({ fee: leagueFee }));
@@ -321,6 +321,7 @@ async function setupInviteScenario(harness: TestHarness, leagueFee: Fee) {
     startDate: "2026-05-06",
     endDate: "2026-05-27",
     scheduleGenerator: { weekdays: [3], intervalWeeks: 1 },
+    fee: seasonFee,
   });
   const teamA = await harness.createTeam(league.id, season.season.id, "Alpha");
   const teamB = await harness.createTeam(league.id, season.season.id, "Beta");
@@ -478,5 +479,102 @@ describe("Sub invite page shows the Fee that applies to a Sub", () => {
       throw new Error(`Expected pending invite, got ${view.status}`);
     }
     expect(view.summary.fee).toBeNull();
+  });
+});
+
+describe("A Season Fee override flows to the portal and Sub invite", () => {
+  let harness: TestHarness | undefined;
+
+  afterEach(() => {
+    harness?.close();
+    harness = undefined;
+  });
+
+  const seasonDates = { name: "Spring 2026", startDate: "2026-05-06", endDate: "2026-05-27" };
+
+  it("applies the override on the Player portal and falls back when cleared", async () => {
+    harness = createTestHarness({ now: "2026-04-10T14:00:00.000Z" });
+    await signUpOrganizer(harness);
+
+    const league = await harness.createLeague(
+      teamLeagueInput({
+        fee: fee({
+          kind: "season",
+          amountCents: 12_000,
+          subPerPlayCents: 1500,
+          paymentNote: "Venmo @chris by week 2",
+        }),
+      }),
+    );
+    const season = await harness.createSeason(league.id, {
+      ...seasonDates,
+      fee: fee({
+        kind: "season",
+        amountCents: 9000,
+        subPerPlayCents: 750,
+        paymentNote: "Season special: pay in cash",
+      }),
+    });
+    const team = await harness.createTeam(league.id, season.season.id, "Alpha");
+    const rostered = await harness.createPlayer(league.id, {
+      name: "Riley Rostered",
+      email: "riley@example.com",
+      preferredChannel: "email",
+    });
+    await harness.assignPlayerToTeam(league.id, season.season.id, team.id, rostered.id);
+
+    const anon = harness.createVisitor();
+    const portal = await anon.getPlayerPortalByToken(rostered.magicToken!);
+    if (portal.status !== "valid") {
+      throw new Error("Expected valid portal");
+    }
+    expect(portal.seasons[0]?.fee).toEqual({
+      amountCents: 9000,
+      amount: "$90",
+      label: "per Season",
+      paymentNote: "Season special: pay in cash",
+    });
+
+    await harness.updateSeason(league.id, season.season.id, { ...seasonDates, fee: null });
+
+    const cleared = await anon.getPlayerPortalByToken(rostered.magicToken!);
+    if (cleared.status !== "valid") {
+      throw new Error("Expected valid portal");
+    }
+    expect(cleared.seasons[0]?.fee).toEqual({
+      amountCents: 12_000,
+      amount: "$120",
+      label: "per Season",
+      paymentNote: "Venmo @chris by week 2",
+    });
+  });
+
+  it("shows the override on the Sub invite for a Sub", async () => {
+    harness = createTestHarness({ now: "2026-05-01T14:00:00.000Z" });
+    const view = await setupInviteScenario(
+      harness,
+      fee({
+        kind: "season",
+        amountCents: 12_000,
+        subPerPlayCents: 1500,
+        paymentNote: "League note",
+      }),
+      fee({
+        kind: "season",
+        amountCents: 9000,
+        subPerPlayCents: 750,
+        paymentNote: "Season note",
+      }),
+    );
+
+    if (view.status !== "pending") {
+      throw new Error(`Expected pending invite, got ${view.status}`);
+    }
+    expect(view.summary.fee).toEqual({
+      amountCents: 750,
+      amount: "$7.50",
+      label: "per League Day played",
+      paymentNote: "Season note",
+    });
   });
 });

@@ -2,9 +2,14 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
 import type { PlayerPortalLeagueDay } from "#/features/availability/availability.server.ts";
 import { getPlayerPortalUpcomingLeagueDays } from "#/features/availability/availability.server.ts";
-import type { ApplicableFee, Fee } from "#/features/leagues/fees.ts";
-import { feeForRole, resolveEffectiveFee } from "#/features/leagues/fees.ts";
-import { feeFromRow, requireLeagueAccess } from "#/features/leagues/leagues.server.ts";
+import type { ApplicableFee } from "#/features/leagues/fees.ts";
+import {
+  feeForRole,
+  leagueFeeFromRow,
+  resolveEffectiveFee,
+  seasonFeeOverrideFromRow,
+} from "#/features/leagues/fees.ts";
+import { requireLeagueAccess } from "#/features/leagues/leagues.server.ts";
 import type { PublicSeasonLeagueDay, TeamRef } from "#/features/seasons/seasons.server.ts";
 import { loadPublicSeasonLeagueDays } from "#/features/seasons/seasons.server.ts";
 import type { SeasonStandings } from "#/features/results/results.schema.ts";
@@ -959,14 +964,6 @@ export async function commitBulkImportPlayers(
   });
 }
 
-/**
- * The Season's effective Fee. Season overrides arrive in a follow-up; keeping
- * the resolver call here means wiring one in is a one-line change.
- */
-function effectiveSeasonFee(leagueFee: Fee): Fee {
-  return resolveEffectiveFee(leagueFee, null);
-}
-
 export async function getPlayerPortalByToken(
   db: Db,
   token: string,
@@ -1045,6 +1042,10 @@ export async function getPlayerPortalByToken(
       name: season.name,
       startDate: season.startDate,
       endDate: season.endDate,
+      feeKind: season.feeKind,
+      feeAmountCents: season.feeAmountCents,
+      feeSubPerPlayCents: season.feeSubPerPlayCents,
+      feePaymentNote: season.feePaymentNote,
     })
     .from(season)
     .where(eq(season.leagueId, foundLeague.id))
@@ -1089,7 +1090,7 @@ export async function getPlayerPortalByToken(
     }
   }
 
-  const leagueFee = feeFromRow(foundLeague);
+  const leagueFee = leagueFeeFromRow(foundLeague);
 
   const seasons: Array<PlayerPortalSeason> = seasonRows.map((s) => ({
     id: s.id,
@@ -1098,7 +1099,7 @@ export async function getPlayerPortalByToken(
     endDate: s.endDate,
     playerTeam: playerTeamBySeason.get(s.id) ?? null,
     fee: feeForRole(
-      effectiveSeasonFee(leagueFee),
+      resolveEffectiveFee(leagueFee, seasonFeeOverrideFromRow(s)),
       rosteredSeasonIds.has(s.id) ? "rostered" : "sub",
     ),
     leagueDays: loadPublicSeasonLeagueDays(

@@ -1,5 +1,6 @@
-import { formatPlayerGender } from "#/features/players/player-gender.ts";
 import type { GenderCategory } from "#/features/leagues/gender-category.ts";
+import { isMixedDoubles } from "#/features/leagues/gender-category.ts";
+import { formatPlayerGender } from "#/features/players/player-gender.ts";
 import type { LeagueDiscipline, MatchSide, PlayerGender } from "#/server/schema.ts";
 
 export type GenderNeed = Exclude<PlayerGender, "not_set">;
@@ -78,6 +79,26 @@ export function neededGenderForSlot(
   return null;
 }
 
+type SavedSlotPlayer = { id: string; name: string; gender: PlayerGender };
+
+/**
+ * The gender an open spot needs, from a saved side of Lineup slots. Shared by the
+ * Team Line and Pool Match Sub alerts on the server.
+ */
+export function neededGenderForSavedSide(
+  slots: ReadonlyArray<{ player: SavedSlotPlayer | null }>,
+  position: number,
+): GenderNeed | null {
+  return neededGenderForSlot(
+    slots.map((s) => ({
+      playerId: s.player?.id ?? null,
+      playerName: s.player?.name ?? null,
+      gender: s.player?.gender ?? null,
+    })),
+    position,
+  );
+}
+
 function namesOf(slots: ReadonlyArray<MixedDraftSlot>): string {
   return slots.map((s) => s.playerName ?? "Player").join(" & ");
 }
@@ -139,7 +160,7 @@ function sideWarnings(
  * Returns null outside a Mixed doubles League so callers render nothing.
  */
 export function computeMixedWarnings(input: MixedWarningsInput): MixedLineupWarnings | null {
-  if (input.genderCategory !== "mixed" || input.discipline !== "doubles") {
+  if (!isMixedDoubles(input)) {
     return null;
   }
 

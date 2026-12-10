@@ -1,3 +1,4 @@
+import { isMixedDoubles } from "#/features/leagues/gender-category.ts";
 import type { CourtSlot, GenderCategory, LeagueDiscipline, PlayerGender } from "#/server/schema.ts";
 import type { PoolMatchInput, TeamLineInput } from "./lineups.schema.ts";
 
@@ -104,29 +105,13 @@ function computeSingleMatchCost(
   partnerCounts: ReadonlyMap<string, number>,
   opponentCounts: ReadonlyMap<string, number>,
 ): number {
-  let cost = 0;
-
-  if (matchIndices.sideA.length === 2) {
-    const p1 = players[matchIndices.sideA[0]].playerId;
-    const p2 = players[matchIndices.sideA[1]].playerId;
-    cost += PARTNER_WEIGHT * triangularPenalty(partnerCounts.get(makePlayerPairKey(p1, p2)) ?? 0);
-  }
-  if (matchIndices.sideB.length === 2) {
-    const p1 = players[matchIndices.sideB[0]].playerId;
-    const p2 = players[matchIndices.sideB[1]].playerId;
-    cost += PARTNER_WEIGHT * triangularPenalty(partnerCounts.get(makePlayerPairKey(p1, p2)) ?? 0);
-  }
-
-  for (const idxA of matchIndices.sideA) {
-    const idA = players[idxA].playerId;
-    for (const idxB of matchIndices.sideB) {
-      const idB = players[idxB].playerId;
-      cost +=
-        OPPONENT_WEIGHT * triangularPenalty(opponentCounts.get(makePlayerPairKey(idA, idB)) ?? 0);
-    }
-  }
-
-  return cost;
+  const idsFor = (indices: ReadonlyArray<number>) => indices.map((idx) => players[idx].playerId);
+  return computeMatchCostByIds(
+    idsFor(matchIndices.sideA),
+    idsFor(matchIndices.sideB),
+    partnerCounts,
+    opponentCounts,
+  );
 }
 
 function findOptimalExactMatches(
@@ -438,6 +423,8 @@ function improveMixedMatchesWithLocalSearch(
 ): void {
   const matchCost = (m: PlayerIdMatch) =>
     computeMatchCostByIds(m.sideA, m.sideB, partnerCounts, opponentCounts);
+  const matchesCost = (m1: number, m2: number) =>
+    m1 === m2 ? matchCost(matches[m1]) : matchCost(matches[m1]) + matchCost(matches[m2]);
   const slots: Array<{ matchIdx: number; side: "a" | "b"; slotIdx: number }> = [];
   matches.forEach((match, matchIdx) => {
     match.sideA.forEach((_, slotIdx) => slots.push({ matchIdx, side: "a", slotIdx }));
@@ -466,16 +453,14 @@ function improveMixedMatchesWithLocalSearch(
         }
         const m1 = slots[i].matchIdx;
         const m2 = slots[j].matchIdx;
-        const before =
-          m1 === m2 ? matchCost(matches[m1]) : matchCost(matches[m1]) + matchCost(matches[m2]);
+        const before = matchesCost(m1, m2);
 
         const idI = getId(slots[i]);
         const idJ = getId(slots[j]);
         setId(slots[i], idJ);
         setId(slots[j], idI);
 
-        const after =
-          m1 === m2 ? matchCost(matches[m1]) : matchCost(matches[m1]) + matchCost(matches[m2]);
+        const after = matchesCost(m1, m2);
         if (after < before) {
           improved = true;
         } else {
@@ -606,20 +591,21 @@ function generateMixedPoolLineup(params: AutoSuggestPoolParams): AutoSuggestPool
         : findGreedyMixedMatches(mixedMen, mixedWomen, partnerCounts, opponentCounts);
 
   let freeCourts = courtSlots.length - mixedMatchCount;
+  const spareByKind = { men: spareMen, women: spareWomen };
   const surplusOrder =
     spareMen.length >= spareWomen.length
       ? (["men", "women"] as const)
       : (["women", "men"] as const);
   const courtsBySurplus = { men: 0, women: 0 };
   for (const kind of surplusOrder) {
-    const surplus = kind === "men" ? spareMen : spareWomen;
+    const surplus = spareByKind[kind];
     const allocated = Math.min(freeCourts, Math.floor(surplus.length / 4));
     courtsBySurplus[kind] = allocated;
     freeCourts -= allocated;
   }
 
   for (const kind of surplusOrder) {
-    const surplus = kind === "men" ? spareMen : spareWomen;
+    const surplus = spareByKind[kind];
     const selected = surplus.slice(0, courtsBySurplus[kind] * 4);
     plans.push(...sameGenderMatchPlans(selected, partnerCounts, opponentCounts));
   }
@@ -656,7 +642,7 @@ function generateMixedPoolLineup(params: AutoSuggestPoolParams): AutoSuggestPool
 export function generateAutoSuggestPoolLineup(
   params: AutoSuggestPoolParams,
 ): AutoSuggestPoolResult {
-  if (params.genderCategory === "mixed" && params.discipline === "doubles") {
+  if (isMixedDoubles(params)) {
     return generateMixedPoolLineup(params);
   }
 
@@ -844,7 +830,7 @@ function generateMixedTeamLineup(params: AutoSuggestTeamParams): Array<TeamLineI
  * balancing play counts across the Season and ordering Lines by static skill labels.
  */
 export function generateAutoSuggestTeamLineup(params: AutoSuggestTeamParams): Array<TeamLineInput> {
-  if (params.genderCategory === "mixed" && params.discipline === "doubles") {
+  if (isMixedDoubles(params)) {
     return generateMixedTeamLineup(params);
   }
 

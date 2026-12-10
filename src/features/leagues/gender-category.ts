@@ -1,5 +1,5 @@
 import { GENDER_CATEGORIES } from "#/server/schema.ts";
-import type { GenderCategory } from "#/server/schema.ts";
+import type { GenderCategory, LeagueDiscipline } from "#/server/schema.ts";
 
 export { GENDER_CATEGORIES, type GenderCategory };
 
@@ -21,4 +21,12 @@ export function formatGenderCategory(category: GenderCategory): string | null {
 /** Narrows untrusted UI values (SegmentedControl) to a Gender Category. */
 export function isGenderCategory(value: string | null): value is GenderCategory {
   return GENDER_CATEGORIES.some((category) => category === value);
+}
+
+/** Whether the League pairs one Man with one Woman on each side. */
+export function isMixedDoubles(input: {
+  genderCategory: GenderCategory;
+  discipline: LeagueDiscipline;
+}): boolean {
+  return input.genderCategory === "mixed" && input.discipline === "doubles";
 }

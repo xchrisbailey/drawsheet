@@ -6,6 +6,7 @@ import type {
 } from "#/features/availability/availability.server.ts";
 import { getLeagueDayAvailability } from "#/features/availability/availability.server.ts";
 import { requireLeagueAccess } from "#/features/leagues/leagues.server.ts";
+import { isMixedDoubles } from "#/features/leagues/gender-category.ts";
 import type { GenderCategory } from "#/features/leagues/gender-category.ts";
 import type { TeamRef } from "#/features/seasons/seasons.server.ts";
 import {
@@ -61,7 +62,7 @@ import {
 } from "./auto-suggest.ts";
 import type { AutoSuggestCandidatePlayer } from "./auto-suggest.ts";
 import type { GenderNeed } from "./mixed-warnings.ts";
-import { neededGenderForSlot } from "./mixed-warnings.ts";
+import { neededGenderForSavedSide } from "./mixed-warnings.ts";
 import type { MatchResultSummary } from "#/features/results/results.schema.ts";
 import { loadMatchResultsForMatches } from "#/features/results/results.server.ts";
 
@@ -510,17 +511,9 @@ export async function getLeagueDayLineup(
               droppedOutPlayerName: slot.droppedOutPlayer?.name ?? null,
               droppedOutAt: slot.droppedOutAt,
               pendingInvite: slot.pendingInvite,
-              neededGender:
-                leagueRow.genderCategory === "mixed" && leagueRow.discipline === "doubles"
-                  ? neededGenderForSlot(
-                      sideSlots.map((s) => ({
-                        playerId: s.player?.id ?? null,
-                        playerName: s.player?.name ?? null,
-                        gender: s.player?.gender ?? null,
-                      })),
-                      slot.position,
-                    )
-                  : null,
+              neededGender: isMixedDoubles(leagueRow)
+                ? neededGenderForSavedSide(sideSlots, slot.position)
+                : null,
             });
           }
         }
@@ -633,17 +626,9 @@ export async function getLeagueDayLineup(
               droppedOutPlayerName: slot.droppedOutPlayer?.name ?? null,
               droppedOutAt: slot.droppedOutAt,
               pendingInvite: slot.pendingInvite,
-              neededGender:
-                leagueRow.genderCategory === "mixed" && leagueRow.discipline === "doubles"
-                  ? neededGenderForSlot(
-                      sideSlots.map((s) => ({
-                        playerId: s.player?.id ?? null,
-                        playerName: s.player?.name ?? null,
-                        gender: s.player?.gender ?? null,
-                      })),
-                      slot.position,
-                    )
-                  : null,
+              neededGender: isMixedDoubles(leagueRow)
+                ? neededGenderForSavedSide(sideSlots, slot.position)
+                : null,
             });
           }
         }

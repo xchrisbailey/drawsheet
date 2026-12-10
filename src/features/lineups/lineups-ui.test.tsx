@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { LeagueDayPlayerAvailability } from "#/features/availability/availability.server.ts";
@@ -582,6 +582,10 @@ describe("Mixed-pairing warnings in the Lineup builder", () => {
         .isConnected,
     ).toBe(true);
     expect(screen.getByText(/Beta needs a Man to complete the mixed pair/i).isConnected).toBe(true);
+    // The builder names left-out Not set Players so the Organizer can fix them before publishing.
+    expect(screen.getByText(/Gender Not set, not in a Lineup: Nora NotSet/i).isConnected).toBe(
+      true,
+    );
 
     await user.click(screen.getByRole("button", { name: "Publish Lineup" }));
     await waitFor(() => {
@@ -596,9 +600,10 @@ describe("Mixed-pairing warnings in the Lineup builder", () => {
       screen.getByText(/Alpha vs Beta · Doubles 1: Beta needs a Man to complete the mixed pair/i)
         .isConnected,
     ).toBe(true);
-    expect(screen.getByText(/Gender Not set, not in a Lineup: Nora NotSet/i).isConnected).toBe(
-      true,
-    );
+    expect(
+      within(screen.getByRole("dialog")).getByText(/Gender Not set, not in a Lineup: Nora NotSet/i)
+        .isConnected,
+    ).toBe(true);
 
     const publishButton = screen.getByRole("button", { name: /Publish & Notify/i });
     expect(publishButton.hasAttribute("disabled")).toBe(false);
@@ -618,8 +623,10 @@ describe("Mixed-pairing warnings in the Lineup builder", () => {
     expect(
       screen.getByText(/Side B isn't one Man and one Woman \(Bea Pool & Brie Pool\)/i).isConnected,
     ).toBe(true);
-    // The unplaced Not set Player belongs to the publish summary, not a Match card.
-    expect(screen.queryByText(/Gender Not set, not in a Lineup/i)).toBeNull();
+    // The unplaced Not set Player is a builder-level notice, not a Match card warning.
+    expect(screen.getByText(/Gender Not set, not in a Lineup: Nora NotSet/i).isConnected).toBe(
+      true,
+    );
   });
 
   it("renders no Mixed warnings in an Open League, in the builder or the publish dialog", async () => {

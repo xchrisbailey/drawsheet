@@ -57,6 +57,7 @@ import {
   saveDraftLineupFn,
   updatePublishedLineupFn,
 } from "#/features/lineups/lineups.functions.ts";
+import { isMixedDoubles } from "#/features/leagues/gender-category.ts";
 import type { NotificationScope } from "#/features/lineups/lineups.schema.ts";
 import type {
   LeagueDayLineupDetail,
@@ -302,7 +303,7 @@ export function LeagueDayLineupWorkspace({
 
   const isCancelled = leagueDay.status === "cancelled";
   const isPublished = leagueDay.lineupStatus === "published";
-  const isMixedLeague = league.genderCategory === "mixed";
+  const mixedDoubles = isMixedDoubles(league);
   const slotsPerSide = league.discipline === "singles" ? 1 : 2;
 
   const playerById = useMemo(
@@ -310,16 +311,16 @@ export function LeagueDayLineupWorkspace({
     [availability.players],
   );
 
-  const playerGenderById = useMemo(() => {
-    const map = new Map<string, PlayerGender>();
+  const slotPlayerInfoById = useMemo(() => {
+    const map = new Map<string, { name: string; gender: PlayerGender }>();
     for (const p of availability.players) {
-      map.set(p.playerId, p.gender);
+      map.set(p.playerId, { name: p.name, gender: p.gender });
     }
-    // A Sub filling a slot may not be on the roster, so the saved slot supplies their gender too.
+    // A Sub filling a slot may not be on the roster, so the saved slot supplies their info too.
     const remember = (slots: Array<LineupSlot>) => {
       for (const s of slots) {
         if (s.player) {
-          map.set(s.player.id, s.player.gender);
+          map.set(s.player.id, { name: s.player.name, gender: s.player.gender });
         }
       }
     };
@@ -335,6 +336,11 @@ export function LeagueDayLineupWorkspace({
     }
     return map;
   }, [availability.players, detail.teamMatches, detail.poolMatches]);
+
+  const playerGenderById = useMemo(
+    () => new Map(Array.from(slotPlayerInfoById, ([id, info]) => [id, info.gender])),
+    [slotPlayerInfoById],
+  );
 
   const placementMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -397,34 +403,10 @@ export function LeagueDayLineupWorkspace({
   }, [playerById, scheduledPlayerIds]);
 
   const mixedWarnings = useMemo(() => {
-    const playerInfoById = new Map<string, { name: string; gender: PlayerGender }>();
-    for (const p of availability.players) {
-      playerInfoById.set(p.playerId, { name: p.name, gender: p.gender });
-    }
-    // A Sub filling a slot may not be on the roster, so the saved slot's Player
-    // supplies their gender too.
-    const rememberSlotPlayers = (slots: Array<LineupSlot>) => {
-      for (const s of slots) {
-        if (s.player && !playerInfoById.has(s.player.id)) {
-          playerInfoById.set(s.player.id, { name: s.player.name, gender: s.player.gender });
-        }
-      }
-    };
-    for (const tm of detail.teamMatches) {
-      for (const line of tm.lines) {
-        rememberSlotPlayers(line.sideASlots);
-        rememberSlotPlayers(line.sideBSlots);
-      }
-    }
-    for (const pm of detail.poolMatches) {
-      rememberSlotPlayers(pm.sideASlots);
-      rememberSlotPlayers(pm.sideBSlots);
-    }
-
     const toDraftSlot = (playerId: string | null) => ({
       playerId,
-      playerName: playerId ? (playerInfoById.get(playerId)?.name ?? null) : null,
-      gender: playerId ? (playerInfoById.get(playerId)?.gender ?? null) : null,
+      playerName: playerId ? (slotPlayerInfoById.get(playerId)?.name ?? null) : null,
+      gender: playerId ? (slotPlayerInfoById.get(playerId)?.gender ?? null) : null,
     });
 
     const matches: Array<MixedDraftMatch> =
@@ -469,8 +451,6 @@ export function LeagueDayLineupWorkspace({
     });
   }, [
     availability.groups.yes,
-    availability.players,
-    detail.poolMatches,
     detail.teamMatches,
     league.discipline,
     league.format,
@@ -478,6 +458,7 @@ export function LeagueDayLineupWorkspace({
     league.timezone,
     leagueDay.date,
     poolMatches,
+    slotPlayerInfoById,
     teamLines,
   ]);
 
@@ -1156,7 +1137,7 @@ export function LeagueDayLineupWorkspace({
                         slotTarget: { kind: "slot_id", slotId: alert.slotId },
                         pendingInvite: alert.pendingInvite,
                         droppedOutPlayerName: alert.droppedOutPlayerName,
-                        neededGender: isMixedLeague ? alert.neededGender : null,
+                        neededGender: alert.neededGender,
                       })
                     }
                   >
@@ -1190,6 +1171,11 @@ export function LeagueDayLineupWorkspace({
           </Button>
         </div>
       ) : null}
+
+      <WarningNotice
+        label="Players left out"
+        items={mixedWarnings?.unplaced.map((w) => w.message) ?? []}
+      />
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
         {/* Left column: Availability alongside Lineup */}
@@ -1430,7 +1416,7 @@ export function LeagueDayLineupWorkspace({
                                     slotTarget,
                                     pendingInvite: meta?.pendingInvite ?? null,
                                     droppedOutPlayerName: meta?.droppedOutPlayer?.name ?? null,
-                                    neededGender: isMixedLeague
+                                    neededGender: mixedDoubles
                                       ? neededGenderForSub(
                                           line.sideAPlayerIds,
                                           playerGenderById,
@@ -1470,7 +1456,7 @@ export function LeagueDayLineupWorkspace({
                                     slotTarget,
                                     pendingInvite: meta?.pendingInvite ?? null,
                                     droppedOutPlayerName: meta?.droppedOutPlayer?.name ?? null,
-                                    neededGender: isMixedLeague
+                                    neededGender: mixedDoubles
                                       ? neededGenderForSub(
                                           line.sideBPlayerIds,
                                           playerGenderById,
@@ -1616,7 +1602,7 @@ export function LeagueDayLineupWorkspace({
                               slotTarget,
                               pendingInvite: meta?.pendingInvite ?? null,
                               droppedOutPlayerName: meta?.droppedOutPlayer?.name ?? null,
-                              neededGender: isMixedLeague
+                              neededGender: mixedDoubles
                                 ? neededGenderForSub(
                                     pm.sideAPlayerIds,
                                     playerGenderById,
@@ -1658,7 +1644,7 @@ export function LeagueDayLineupWorkspace({
                               slotTarget,
                               pendingInvite: meta?.pendingInvite ?? null,
                               droppedOutPlayerName: meta?.droppedOutPlayer?.name ?? null,
-                              neededGender: isMixedLeague
+                              neededGender: mixedDoubles
                                 ? neededGenderForSub(
                                     pm.sideBPlayerIds,
                                     playerGenderById,
@@ -1839,30 +1825,19 @@ export function LeagueDayLineupWorkspace({
             </div>
           ) : null}
 
-          {mixedWarnings && mixedWarnings.total > 0 ? (
-            <div
-              role="group"
-              aria-label="Mixed pairing warnings"
-              className="flex flex-col gap-1 rounded-md border border-warning bg-warning-subtle px-3 py-2 text-callout text-warning-text"
-            >
-              <span className="inline-flex items-center gap-1 font-medium">
-                <TriangleAlertIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                Mixed pairing warnings
-              </span>
-              <ul className="flex flex-col gap-1">
-                {Array.from(mixedWarnings.byMatch.values())
-                  .flat()
-                  .map((w, index) => (
-                    <li key={`${w.matchKey}-${w.kind}-${w.side}-${index}`}>
-                      {`${w.matchLabel}: ${w.message}`}
-                    </li>
-                  ))}
-                {mixedWarnings.unplaced.map((w, index) => (
-                  <li key={`${w.kind}-${index}`}>{w.message}</li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
+          <WarningNotice
+            label="Mixed pairing warnings"
+            items={
+              mixedWarnings
+                ? [
+                    ...Array.from(mixedWarnings.byMatch.values())
+                      .flat()
+                      .map((w) => `${w.matchLabel}: ${w.message}`),
+                    ...mixedWarnings.unplaced.map((w) => w.message),
+                  ]
+                : []
+            }
+          />
 
           <label className="flex items-start gap-2.5 rounded-md border border-border bg-bg p-3 text-callout text-text cursor-pointer">
             <Checkbox
@@ -2051,27 +2026,31 @@ export function LeagueDayLineupWorkspace({
   );
 }
 
-function MixedWarningsNotice({ warnings }: { warnings: ReadonlyArray<MixedWarning> }) {
-  if (warnings.length === 0) {
+function WarningNotice({ label, items }: { label: string; items: ReadonlyArray<string> }) {
+  if (items.length === 0) {
     return null;
   }
   return (
     <div
       role="group"
-      aria-label="Mixed pairing"
+      aria-label={label}
       className="flex flex-col gap-1 rounded-md border border-warning bg-warning-subtle px-3 py-2 text-callout text-warning-text"
     >
       <span className="inline-flex items-center gap-1 font-medium">
-        <TriangleAlertIcon className="h-3.5 w-3.5" aria-hidden="true" />
-        Mixed pairing
+        <TriangleAlertIcon className="h-4 w-4" aria-hidden="true" />
+        {label}
       </span>
       <ul className="flex flex-col gap-1">
-        {warnings.map((w, index) => (
-          <li key={`${w.kind}-${w.side}-${index}`}>{w.message}</li>
+        {items.map((item, index) => (
+          <li key={`${item}-${index}`}>{item}</li>
         ))}
       </ul>
     </div>
   );
+}
+
+function MixedWarningsNotice({ warnings }: { warnings: ReadonlyArray<MixedWarning> }) {
+  return <WarningNotice label="Mixed pairing" items={warnings.map((w) => w.message)} />;
 }
 
 function TeamSideSlots({

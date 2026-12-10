@@ -1,0 +1,124 @@
+import { z } from "zod";
+import type { FeeKind } from "#/server/schema.ts";
+
+export type { FeeKind };
+
+/** Upper bound for a Fee amount in cents ($10,000). */
+export const FEE_MAX_CENTS = 1_000_000;
+export const FEE_PAYMENT_NOTE_MAX = 300;
+
+export type Fee = {
+  kind: FeeKind;
+  amountCents: number | null;
+  subPerPlayCents: number | null;
+  paymentNote: string | null;
+};
+
+export const NO_FEE: Fee = {
+  kind: "none",
+  amountCents: null,
+  subPerPlayCents: null,
+  paymentNote: null,
+};
+
+const feeAmountSchema = z
+  .number("Enter an amount in dollars.")
+  .int("Enter an amount in whole cents.")
+  .positive("Amount must be greater than $0.")
+  .max(FEE_MAX_CENTS, "Amount cannot exceed $10,000.");
+
+/**
+ * Fee input for both the League default and a Season override. The transform
+ * normalises stale fields (a No Fee league never carries an amount, and only a
+ * Season Fee can carry a Sub Per-Play Fee) so callers always get a clean `Fee`.
+ */
+export const feeInputSchema = z
+  .object({
+    kind: z.enum(["none", "season", "per_play"]).default("none"),
+    amountCents: feeAmountSchema.nullable().optional(),
+    subPerPlayCents: feeAmountSchema.nullable().optional(),
+    paymentNote: z
+      .string()
+      .trim()
+      .max(FEE_PAYMENT_NOTE_MAX, `Payment note cannot exceed ${FEE_PAYMENT_NOTE_MAX} characters.`)
+      .nullable()
+      .optional(),
+  })
+  .superRefine((input, ctx) => {
+    const subPerPlayCents = input.subPerPlayCents ?? null;
+    if (input.kind !== "season" && subPerPlayCents !== null) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["subPerPlayCents"],
+        message: "A Sub Per-Play Fee is only available with a Season Fee.",
+      });
+    }
+
+    if (input.kind === "none") {
+      if (input.paymentNote) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["paymentNote"],
+          message: "Remove the payment note or choose a Fee.",
+        });
+      }
+      return;
+    }
+
+    if (input.amountCents === null || input.amountCents === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["amountCents"],
+        message: "Enter the Fee amount.",
+      });
+    }
+  })
+  .transform((input): Fee =>
+    normalizeFee({
+      kind: input.kind,
+      amountCents: input.amountCents ?? null,
+      subPerPlayCents: input.subPerPlayCents ?? null,
+      paymentNote: input.paymentNote ?? null,
+    }),
+  );
+
+export function normalizeFee(fee: Fee): Fee {
+  if (fee.kind === "none") {
+    return NO_FEE;
+  }
+
+  const paymentNote = fee.paymentNote?.trim();
+
+  return {
+    kind: fee.kind,
+    amountCents: fee.amountCents ?? null,
+    subPerPlayCents: fee.kind === "season" ? (fee.subPerPlayCents ?? null) : null,
+    paymentNote: paymentNote ? paymentNote : null,
+  };
+}
+
+export function formatCents(amountCents: number): string {
+  const dollars = amountCents / 100;
+  return Number.isInteger(dollars) ? `$${dollars}` : `$${dollars.toFixed(2)}`;
+}
+
+export function formatFee(fee: Fee): string | null {
+  if (fee.kind === "none" || fee.amountCents === null) {
+    return null;
+  }
+
+  const per = fee.kind === "season" ? "Season" : "League Day played";
+  return `${formatCents(fee.amountCents)} per ${per}`;
+}
+
+export function formatSubPerPlayFee(fee: Fee): string | null {
+  if (fee.kind !== "season" || fee.subPerPlayCents === null) {
+    return null;
+  }
+
+  return `${formatCents(fee.subPerPlayCents)} per League Day for Subs`;
+}
+
+export function resolveEffectiveFee(leagueFee: Fee, seasonOverride: Fee | null): Fee {
+  return seasonOverride ?? leagueFee;
+}

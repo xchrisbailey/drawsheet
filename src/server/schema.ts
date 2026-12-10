@@ -45,6 +45,7 @@ export {
   teamMember,
   type AvailabilityResponse,
   type CourtSlot,
+  type FeeKind,
   type LeagueDayStatus,
   type LeagueDiscipline,
   type LeagueFormat,

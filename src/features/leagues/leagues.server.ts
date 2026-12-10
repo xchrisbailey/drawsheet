@@ -11,6 +11,8 @@ import type {
   TeamStandingsMode,
 } from "#/server/schema.ts";
 import { league, leagueInvite, leagueOrganizer, season, user } from "#/server/schema.ts";
+import type { Fee } from "./fees.ts";
+import { NO_FEE, normalizeFee } from "./fees.ts";
 import type { LeagueInput } from "./leagues.schema.ts";
 
 export type LeagueSummary = {
@@ -25,10 +27,22 @@ export type LeagueSummary = {
   teamStandingsMode: TeamStandingsMode | null;
   defaultAskDaysBefore: number;
   defaultReminderDaysBefore: number;
+  fee: Fee;
   organizerCount: number;
   createdAt: Date;
   updatedAt: Date;
 };
+
+type LeagueRow = typeof league.$inferSelect;
+
+function feeFromRow(row: LeagueRow): Fee {
+  return {
+    kind: row.feeKind,
+    amountCents: row.feeAmountCents,
+    subPerPlayCents: row.feeSubPerPlayCents,
+    paymentNote: row.feePaymentNote,
+  };
+}
 
 export type LeagueOrganizerMember = {
   userId: string;
@@ -125,6 +139,7 @@ export async function listOrganizerLeagues(
     teamStandingsMode: row.teamStandingsMode,
     defaultAskDaysBefore: row.defaultAskDaysBefore,
     defaultReminderDaysBefore: row.defaultReminderDaysBefore,
+    fee: feeFromRow(row),
     organizerCount: countMap.get(row.id) ?? 1,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -190,6 +205,7 @@ export async function getLeagueDetail(
     teamStandingsMode: found.teamStandingsMode,
     defaultAskDaysBefore: found.defaultAskDaysBefore,
     defaultReminderDaysBefore: found.defaultReminderDaysBefore,
+    fee: feeFromRow(found),
     organizerCount: organizers.length,
     hasSeasons: Boolean(existingSeason),
     createdAt: found.createdAt,
@@ -210,6 +226,7 @@ export async function createLeague(
 
   const teamLinesPerMatch = input.format === "team" ? (input.teamLinesPerMatch ?? null) : null;
   const teamStandingsMode = input.format === "team" ? (input.teamStandingsMode ?? null) : null;
+  const fee = normalizeFee(input.fee ?? NO_FEE);
 
   db.transaction((tx) => {
     tx.insert(league)
@@ -225,6 +242,10 @@ export async function createLeague(
         teamStandingsMode,
         defaultAskDaysBefore: input.defaultAskDaysBefore,
         defaultReminderDaysBefore: input.defaultReminderDaysBefore,
+        feeKind: fee.kind,
+        feeAmountCents: fee.amountCents,
+        feeSubPerPlayCents: fee.subPerPlayCents,
+        feePaymentNote: fee.paymentNote,
         createdAt: now,
         updatedAt: now,
       })
@@ -270,6 +291,7 @@ export async function updateLeague(
   const now = clock.now();
   const teamLinesPerMatch = input.format === "team" ? (input.teamLinesPerMatch ?? null) : null;
   const teamStandingsMode = input.format === "team" ? (input.teamStandingsMode ?? null) : null;
+  const fee = normalizeFee(input.fee ?? NO_FEE);
 
   await db
     .update(league)
@@ -284,6 +306,10 @@ export async function updateLeague(
       teamStandingsMode,
       defaultAskDaysBefore: input.defaultAskDaysBefore,
       defaultReminderDaysBefore: input.defaultReminderDaysBefore,
+      feeKind: fee.kind,
+      feeAmountCents: fee.amountCents,
+      feeSubPerPlayCents: fee.subPerPlayCents,
+      feePaymentNote: fee.paymentNote,
       updatedAt: now,
     })
     .where(eq(league.id, leagueId));

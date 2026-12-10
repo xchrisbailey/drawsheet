@@ -723,6 +723,35 @@ describe("Gender Category on Leagues application seam", () => {
     expect(backToOpen.genderCategory).toBe("open");
   });
 
+  it("rejects a stored Mixed League updated to singles when the update omits genderCategory", async () => {
+    harness = createTestHarness({ now: "2026-04-10T14:00:00.000Z" });
+    await harness.signUp({
+      name: "Morgan Ellis",
+      email: "morgan@clubtennis.org",
+      password: "drop-shot-winner-1",
+    });
+
+    const created = await harness.createLeague(
+      doublesLeagueInput({ name: "Mixed Doubles", genderCategory: "mixed" }),
+    );
+
+    await expect(
+      harness.updateLeague(
+        created.id,
+        doublesLeagueInput({
+          name: "Mixed Doubles",
+          discipline: "singles",
+          format: "pool",
+          teamLinesPerMatch: null,
+          teamStandingsMode: null,
+        }),
+      ),
+    ).rejects.toSatisfy(
+      (err: unknown) =>
+        toAppError(err).code === "VALIDATION" && toAppError(err).field === "genderCategory",
+    );
+  });
+
   it("exposes the Gender Category on the Player portal and public Season data", async () => {
     harness = createTestHarness({ now: "2026-04-10T14:00:00.000Z" });
     await harness.signUp({

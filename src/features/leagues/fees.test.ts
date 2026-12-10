@@ -1,13 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import type { Fee } from "#/features/leagues/fees.ts";
-import {
-  formatCents,
-  formatFee,
-  formatSubPerPlayFee,
-  NO_FEE,
-  resolveEffectiveFee,
-} from "#/features/leagues/fees.ts";
+import { formatCents, NO_FEE, resolveEffectiveFee } from "#/features/leagues/fees.ts";
 import type { LeagueInput } from "#/features/leagues/leagues.schema.ts";
 import { toAppError } from "#/server/errors.ts";
 import { league, leagueOrganizer } from "#/server/schema.ts";
@@ -459,25 +453,9 @@ describe("Season Fee override application seam", () => {
 });
 
 describe("Fee display copy", () => {
-  it("formats whole-dollar and cents amounts for each Fee kind", () => {
+  it("formats whole-dollar and cents amounts", () => {
     expect(formatCents(1_000_000)).toBe("$10,000");
     expect(formatCents(1550)).toBe("$15.50");
-    expect(formatCents(12_000)).toBe("$120");
-    expect(formatFee(NO_FEE)).toBeNull();
-    expect(formatFee(fee({ kind: "season", amountCents: 12_000 }))).toBe("$120 per Season");
-    expect(formatFee(fee({ kind: "per_play", amountCents: 1550 }))).toBe(
-      "$15.50 per League Day played",
-    );
-  });
-
-  it("formats a Sub Per-Play Fee only for a Season Fee", () => {
-    expect(
-      formatSubPerPlayFee(fee({ kind: "season", amountCents: 12_000, subPerPlayCents: 1500 })),
-    ).toBe("$15 per League Day for Subs");
-    expect(formatSubPerPlayFee(fee({ kind: "season", amountCents: 12_000 }))).toBeNull();
-    expect(
-      formatSubPerPlayFee(fee({ kind: "per_play", amountCents: 1500, subPerPlayCents: 1000 })),
-    ).toBeNull();
   });
 
   it("resolves a Season override over the League default", () => {

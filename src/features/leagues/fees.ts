@@ -1,9 +1,10 @@
 import { z } from "zod";
+import { FEE_KINDS } from "#/server/schema.ts";
 import type { FeeKind } from "#/server/schema.ts";
 
-export type { FeeKind };
+export { FEE_KINDS, type FeeKind };
 
-/** Upper bound for a Fee amount in cents ($10,000). */
+/** A typo guard: four figures is a plausible Fee, five is almost always a stray zero. */
 export const FEE_MAX_CENTS = 1_000_000;
 export const FEE_PAYMENT_NOTE_MAX = 300;
 
@@ -21,11 +22,16 @@ export const NO_FEE: Fee = {
   paymentNote: null,
 };
 
+/** Narrows untrusted UI values (SegmentedControl, selects) to a Fee kind. */
+export function isFeeKind(value: string | null): value is FeeKind {
+  return value !== null && (FEE_KINDS as ReadonlyArray<string>).includes(value);
+}
+
 const feeAmountSchema = z
   .number("Enter an amount in dollars.")
   .int("Enter an amount in whole cents.")
   .positive("Amount must be greater than $0.")
-  .max(FEE_MAX_CENTS, "Amount cannot exceed $10,000.");
+  .max(FEE_MAX_CENTS, `Amount cannot exceed ${formatCents(FEE_MAX_CENTS)}.`);
 
 /**
  * Fee input for both the League default and a Season override. The transform
@@ -34,7 +40,7 @@ const feeAmountSchema = z
  */
 export const feeInputSchema = z
   .object({
-    kind: z.enum(["none", "season", "per_play"]).default("none"),
+    kind: z.enum(FEE_KINDS).default("none"),
     amountCents: feeAmountSchema.nullable().optional(),
     subPerPlayCents: feeAmountSchema.nullable().optional(),
     paymentNote: z
@@ -108,13 +114,29 @@ export function formatCents(amountCents: number): string {
   }).format(dollars);
 }
 
+/**
+ * Every way the UI phrases a Fee. Amount and wording are joined in one place so
+ * the formatted strings and the structured `ApplicableFee` can't drift apart.
+ */
+const FEE_COPY = {
+  perSeason: "per Season",
+  perLeagueDayPlayed: "per League Day played",
+  perLeagueDayForSubs: "per League Day for Subs",
+} as const;
+
+function formatFeeAmount(amountCents: number, copy: string): string {
+  return `${formatCents(amountCents)} ${copy}`;
+}
+
 export function formatFee(fee: Fee): string | null {
   if (fee.kind === "none" || fee.amountCents === null) {
     return null;
   }
 
-  const per = fee.kind === "season" ? "Season" : "League Day played";
-  return `${formatCents(fee.amountCents)} per ${per}`;
+  return formatFeeAmount(
+    fee.amountCents,
+    fee.kind === "season" ? FEE_COPY.perSeason : FEE_COPY.perLeagueDayPlayed,
+  );
 }
 
 export function formatSubPerPlayFee(fee: Fee): string | null {
@@ -122,7 +144,7 @@ export function formatSubPerPlayFee(fee: Fee): string | null {
     return null;
   }
 
-  return `${formatCents(fee.subPerPlayCents)} per League Day for Subs`;
+  return formatFeeAmount(fee.subPerPlayCents, FEE_COPY.perLeagueDayForSubs);
 }
 
 type FeeColumns = {
@@ -158,6 +180,13 @@ export function resolveEffectiveFee(leagueFee: Fee, seasonOverride: Fee | null):
   return seasonOverride ?? leagueFee;
 }
 
+export function effectiveFeeFor(
+  leagueRow: FeeColumns & { feeKind: FeeKind },
+  seasonRow: FeeColumns,
+): Fee {
+  return resolveEffectiveFee(leagueFeeFromRow(leagueRow), seasonFeeOverrideFromRow(seasonRow));
+}
+
 /** How a Player is enrolled in a Season: on a Team or in the Pool, or filling in as a Sub. */
 export type SeasonFeeRole = "rostered" | "sub";
 
@@ -171,10 +200,10 @@ export type ApplicableFee = {
 
 function applicableFee(
   amountCents: number,
-  label: string,
+  copy: string,
   paymentNote: string | null,
 ): ApplicableFee {
-  return { amountCents, amount: formatCents(amountCents), label, paymentNote };
+  return { amountCents, amount: formatCents(amountCents), label: copy, paymentNote };
 }
 
 /**
@@ -192,21 +221,47 @@ export function feeForRole(effectiveFee: Fee, role: SeasonFeeRole): ApplicableFe
         ? null
         : applicableFee(
             effectiveFee.amountCents,
-            "per League Day played",
+            FEE_COPY.perLeagueDayPlayed,
             effectiveFee.paymentNote,
           );
     case "season":
       if (role === "rostered") {
         return effectiveFee.amountCents === null
           ? null
-          : applicableFee(effectiveFee.amountCents, "per Season", effectiveFee.paymentNote);
+          : applicableFee(effectiveFee.amountCents, FEE_COPY.perSeason, effectiveFee.paymentNote);
       }
       return effectiveFee.subPerPlayCents === null
         ? null
         : applicableFee(
             effectiveFee.subPerPlayCents,
-            "per League Day played",
+            FEE_COPY.perLeagueDayPlayed,
             effectiveFee.paymentNote,
           );
   }
+}
+
+/** The Fee a Player owes in the Season, read straight off the League and Season rows. */
+export function applicableFeeFor(
+  leagueRow: FeeColumns & { feeKind: FeeKind },
+  seasonRow: FeeColumns,
+  role: SeasonFeeRole,
+): ApplicableFee | null {
+  return feeForRole(effectiveFeeFor(leagueRow, seasonRow), role);
+}
+
+/**
+ * The Fee a Sub invite shows. A Player already rostered in the Season owes the
+ * Season Fee, so filling an open spot adds nothing to pay; a Per-Play Fee still
+ * applies to everyone who plays.
+ */
+export function feeForSubInvite(effectiveFee: Fee, role: SeasonFeeRole): ApplicableFee | null {
+  if (role === "rostered" && effectiveFee.kind === "season") {
+    return null;
+  }
+  return feeForRole(effectiveFee, role);
+}
+
+/** Fee form errors carry a `fee.` field path; anything else belongs to the page. */
+export function isFeeField(field: string | undefined): boolean {
+  return field?.startsWith("fee.") ?? false;
 }

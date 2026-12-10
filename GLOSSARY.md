@@ -26,6 +26,10 @@ _Avoid_: Session, term, cycle
 A person who competes in a **League** and may carry an optional organizer-assigned skill label.
 _Avoid_: Member, participant, user
 
+**Player gender**:
+A **Player**'s Organizer-set gender — Man, Woman or Not set — used only to pair **Mixed** Leagues and never shown to Players.
+_Avoid_: Sex, sex field, gender preference
+
 **Team**:
 A fixed roster of **Players** that competes together across a **Season** in a team-format **League**.
 _Avoid_: Squad, side, group

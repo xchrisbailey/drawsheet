@@ -28,6 +28,7 @@ import type {
   MatchSlotStatus,
   NotificationTriggerSource,
   PlayerNotificationChannel,
+  PlayerGender,
 } from "#/server/schema.ts";
 import {
   availability,
@@ -124,6 +125,7 @@ export type LeagueDayPlayerAvailability = {
   skillLabel: string | null;
   teamId: string | null;
   teamName: string | null;
+  gender: PlayerGender;
   preferredChannel: PlayerNotificationChannel;
   email: string | null;
   phone: string | null;
@@ -1032,6 +1034,7 @@ export async function getLeagueDayAvailability(
       skillLabel: p.skillLabel,
       teamId: entry.teamId,
       teamName: entry.teamName,
+      gender: p.gender,
       preferredChannel: p.preferredChannel,
       email: p.email,
       phone: p.phone,

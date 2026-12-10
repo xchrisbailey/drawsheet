@@ -1394,6 +1394,7 @@ export async function autoSuggestDraftLineup(
     name: p.name,
     skillLabel: p.skillLabel,
     teamId: p.teamId,
+    gender: p.gender,
     matchesPlayed: matchesPlayedByPlayer.get(p.playerId) ?? 0,
     hadByeOnPreviousDay: hadByeOnPrevDaySet.has(p.playerId),
     totalByes: totalByesByPlayer.get(p.playerId) ?? 0,
@@ -1423,6 +1424,7 @@ export async function autoSuggestDraftLineup(
 
     const suggestion = generateAutoSuggestPoolLineup({
       discipline: leagueRow.discipline,
+      genderCategory: leagueRow.genderCategory,
       courtSlots: effectiveCourtSlots,
       yesPlayers: yesCandidates,
       partnerCounts,
@@ -1468,6 +1470,7 @@ export async function autoSuggestDraftLineup(
 
     const teamLines = generateAutoSuggestTeamLineup({
       discipline: leagueRow.discipline,
+      genderCategory: leagueRow.genderCategory,
       linesPerMatch: leagueRow.teamLinesPerMatch ?? 1,
       teamMatches: tmRows.map((tm) => ({
         teamMatchId: tm.id,

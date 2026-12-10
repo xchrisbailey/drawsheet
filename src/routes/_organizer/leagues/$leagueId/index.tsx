@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { Button } from "#/components/ui/button.tsx";
 import { Card } from "#/components/ui/card.tsx";
+import { formatFee, formatSubPerPlayFee } from "#/features/leagues/fees.ts";
 import { leagueDetailQueryOptions } from "#/features/leagues/leagues.queries.ts";
 import { leaguePlayersQueryOptions } from "#/features/players/players.queries.ts";
 import { leagueSeasonsQueryOptions } from "#/features/seasons/seasons.queries.ts";
@@ -83,6 +84,23 @@ function LeagueOverviewPage() {
           <div className="rounded-md border border-border bg-bg p-3">
             <dt className="text-caption text-text-muted">Format</dt>
             <dd className="mt-0.5 font-medium text-text capitalize">{league.format}</dd>
+          </div>
+
+          <div className="col-span-2 rounded-md border border-border bg-bg p-3">
+            <dt className="text-caption text-text-muted">Fee</dt>
+            <dd className="mt-0.5 font-mono tabular-nums font-medium text-text">
+              {formatFee(league.fee) ?? "No Fee"}
+            </dd>
+            {formatSubPerPlayFee(league.fee) ? (
+              <p className="mt-1 font-mono tabular-nums text-caption text-text-muted">
+                {formatSubPerPlayFee(league.fee)}
+              </p>
+            ) : null}
+            {league.fee.paymentNote ? (
+              <p className="mt-1 wrap-anywhere text-caption text-text-muted">
+                {league.fee.paymentNote}
+              </p>
+            ) : null}
           </div>
 
           {league.format === "team" ? (

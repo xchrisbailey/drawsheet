@@ -22,6 +22,7 @@ import {
   FieldSet,
 } from "#/components/ui/field.tsx";
 import { Input } from "#/components/ui/input.tsx";
+import type { InputProps } from "#/components/ui/input.tsx";
 import {
   NumberInput,
   NumberInputControl,
@@ -34,14 +35,23 @@ import {
   SegmentedControlIndicator,
   SegmentedControlItem,
 } from "#/components/ui/segmented-control.tsx";
+import { Textarea } from "#/components/ui/textarea.tsx";
 import { nextCourtName } from "#/features/leagues/court-slots.ts";
+import type { Fee, FeeKind } from "#/features/leagues/fees.ts";
+import {
+  FEE_PAYMENT_NOTE_MAX,
+  formatFee,
+  formatSubPerPlayFee,
+  NO_FEE,
+  normalizeFee,
+} from "#/features/leagues/fees.ts";
 import type { LeagueInput } from "#/features/leagues/leagues.schema.ts";
 import {
   isValidIanaTimeZone,
   leagueInputSchema,
   SUPPORTED_TIMEZONES,
 } from "#/features/leagues/leagues.schema.ts";
-import { toAppError } from "#/server/errors.ts";
+import { fieldFromIssuePath, toAppError } from "#/server/errors.ts";
 import type { LeagueDiscipline, LeagueFormat, TeamStandingsMode } from "#/server/schema.ts";
 
 export type LeagueFormProps = {
@@ -77,6 +87,68 @@ function addMinutesToTime(hhmm: string, deltaMinutes: number): string {
   return `${nextH}:${nextM}`;
 }
 
+const DOLLAR_TEXT_PATTERN = /^\d*(?:\.\d{0,2})?$/;
+
+function centsToDollarText(cents: number | null): string {
+  if (cents === null) {
+    return "";
+  }
+  return Number.isInteger(cents / 100) ? String(cents / 100) : (cents / 100).toFixed(2);
+}
+
+function dollarTextToCents(text: string): number | null {
+  if (text === "" || !/\d/.test(text)) {
+    return null;
+  }
+  return Math.round(Number(text) * 100);
+}
+
+/** Keeps the raw dollar text so partial input such as "15." survives a keystroke. */
+function DollarsInput({
+  value,
+  onValueChange,
+  ...props
+}: {
+  value: number | null;
+  onValueChange: (cents: number | null) => void;
+} & Omit<InputProps, "value" | "onValueChange">) {
+  const [text, setText] = useState(() => centsToDollarText(value));
+
+  return (
+    <Input
+      {...props}
+      inputMode="decimal"
+      value={text}
+      onValueChange={(next) => {
+        if (!DOLLAR_TEXT_PATTERN.test(next)) {
+          return;
+        }
+        setText(next);
+        onValueChange(dollarTextToCents(next));
+      }}
+    />
+  );
+}
+
+function FeePreview({ fee }: { fee: Fee }) {
+  const formatted = formatFee(fee);
+  const subFormatted = formatSubPerPlayFee(fee);
+
+  return (
+    <div className="rounded-md border border-border bg-bg p-3 text-callout">
+      <p className={formatted ? "font-mono tabular-nums font-medium text-text" : "text-text-muted"}>
+        {formatted ?? (fee.kind === "none" ? "No Fee" : "Enter an amount to preview the Fee.")}
+      </p>
+      {subFormatted ? (
+        <p className="mt-0.5 font-mono tabular-nums text-caption text-text-muted">{subFormatted}</p>
+      ) : null}
+      {fee.paymentNote ? (
+        <p className="mt-1 wrap-anywhere text-caption text-text-muted">{fee.paymentNote}</p>
+      ) : null}
+    </div>
+  );
+}
+
 export function LeagueForm({
   mode,
   initialValues,
@@ -108,6 +180,7 @@ export function LeagueForm({
     teamStandingsMode: "team_match_wins",
     defaultAskDaysBefore: 5,
     defaultReminderDaysBefore: 2,
+    fee: NO_FEE,
   };
 
   const form = useForm({
@@ -133,7 +206,7 @@ export function LeagueForm({
       if (!parsed.success) {
         const issue = parsed.error.issues[0];
         setServerError({
-          field: issue?.path.length ? String(issue.path[0]) : undefined,
+          field: fieldFromIssuePath(issue?.path ?? []),
           message: issue?.message ?? "Check your League settings.",
         });
         return;
@@ -365,6 +438,159 @@ export function LeagueForm({
                   </div>
                 ) : null
               }
+            </form.Subscribe>
+          </FieldGroup>
+        </FieldSet>
+      </Card>
+
+      <Card>
+        <FieldSet>
+          <FieldLegend>Fee</FieldLegend>
+          <FieldGroup>
+            <form.Field name="fee.kind">
+              {(field) => (
+                <Field
+                  name={field.name}
+                  invalid={serverError?.field === "fee.kind" ? true : undefined}
+                >
+                  <FieldLabel>Fee kind</FieldLabel>
+                  <SegmentedControl
+                    value={field.state.value}
+                    onValueChange={(next) => {
+                      if (next !== "none" && next !== "season" && next !== "per_play") {
+                        return;
+                      }
+                      const currentFee = form.getFieldValue("fee") ?? NO_FEE;
+                      form.setFieldValue(
+                        "fee",
+                        normalizeFee({ ...currentFee, kind: next satisfies FeeKind }),
+                      );
+                      setSavedNotice(false);
+                      if (serverError) {
+                        setServerError(null);
+                      }
+                    }}
+                  >
+                    <SegmentedControlIndicator />
+                    <SegmentedControlItem value="none">No Fee</SegmentedControlItem>
+                    <SegmentedControlItem value="season">Season Fee</SegmentedControlItem>
+                    <SegmentedControlItem value="per_play">Per-Play Fee</SegmentedControlItem>
+                  </SegmentedControl>
+                  <FieldDescription>
+                    The default Fee for every Season. Drawsheet only displays the Fee; it never
+                    collects money.
+                  </FieldDescription>
+                  {serverError?.field === "fee.kind" ? (
+                    <FieldError match>{serverError.message}</FieldError>
+                  ) : null}
+                </Field>
+              )}
+            </form.Field>
+
+            <form.Subscribe selector={(state) => state.values.fee?.kind ?? "none"}>
+              {(kind) =>
+                kind === "none" ? null : (
+                  <div className="flex flex-col gap-4">
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <form.Field name="fee.amountCents">
+                        {(field) => (
+                          <Field
+                            name={field.name}
+                            invalid={serverError?.field === "fee.amountCents" ? true : undefined}
+                          >
+                            <FieldLabel>
+                              {kind === "season" ? "Season Fee" : "Per-Play Fee"}
+                            </FieldLabel>
+                            <DollarsInput
+                              placeholder="120.00"
+                              value={field.state.value ?? null}
+                              onValueChange={(cents) => {
+                                field.handleChange(cents);
+                                setSavedNotice(false);
+                                if (serverError) {
+                                  setServerError(null);
+                                }
+                              }}
+                            />
+                            <FieldDescription>
+                              Amount in US dollars, for example 120.00.
+                            </FieldDescription>
+                            {serverError?.field === "fee.amountCents" ? (
+                              <FieldError match>{serverError.message}</FieldError>
+                            ) : null}
+                          </Field>
+                        )}
+                      </form.Field>
+
+                      {kind === "season" ? (
+                        <form.Field name="fee.subPerPlayCents">
+                          {(field) => (
+                            <Field
+                              name={field.name}
+                              invalid={
+                                serverError?.field === "fee.subPerPlayCents" ? true : undefined
+                              }
+                            >
+                              <FieldLabel>Sub Per-Play Fee</FieldLabel>
+                              <DollarsInput
+                                placeholder="15.00"
+                                value={field.state.value ?? null}
+                                onValueChange={(cents) => {
+                                  field.handleChange(cents);
+                                  setSavedNotice(false);
+                                  if (serverError) {
+                                    setServerError(null);
+                                  }
+                                }}
+                              />
+                              <FieldDescription>
+                                Optional. Charged per League Day to Subs instead of the Season Fee.
+                              </FieldDescription>
+                              {serverError?.field === "fee.subPerPlayCents" ? (
+                                <FieldError match>{serverError.message}</FieldError>
+                              ) : null}
+                            </Field>
+                          )}
+                        </form.Field>
+                      ) : null}
+                    </div>
+
+                    <form.Field name="fee.paymentNote">
+                      {(field) => (
+                        <Field
+                          name={field.name}
+                          invalid={serverError?.field === "fee.paymentNote" ? true : undefined}
+                        >
+                          <FieldLabel>Payment note</FieldLabel>
+                          <Textarea
+                            rows={3}
+                            maxLength={FEE_PAYMENT_NOTE_MAX}
+                            placeholder="Venmo @chris by week 2"
+                            value={field.state.value ?? ""}
+                            onValueChange={(next) => {
+                              field.handleChange(next);
+                              setSavedNotice(false);
+                              if (serverError) {
+                                setServerError(null);
+                              }
+                            }}
+                          />
+                          <FieldDescription>
+                            Optional. How and when Players should pay, up to 300 characters.
+                          </FieldDescription>
+                          {serverError?.field === "fee.paymentNote" ? (
+                            <FieldError match>{serverError.message}</FieldError>
+                          ) : null}
+                        </Field>
+                      )}
+                    </form.Field>
+                  </div>
+                )
+              }
+            </form.Subscribe>
+
+            <form.Subscribe selector={(state) => state.values.fee}>
+              {(feeValue) => <FeePreview fee={feeValue ?? NO_FEE} />}
             </form.Subscribe>
           </FieldGroup>
         </FieldSet>

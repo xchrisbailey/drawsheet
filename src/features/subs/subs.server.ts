@@ -1,7 +1,9 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { and, asc, eq, inArray, or } from "drizzle-orm";
 import { getLocalDateInTimezone } from "#/features/availability/availability.schema.ts";
-import { requireLeagueAccess } from "#/features/leagues/leagues.server.ts";
+import type { ApplicableFee, Fee } from "#/features/leagues/fees.ts";
+import { feeForRole, resolveEffectiveFee } from "#/features/leagues/fees.ts";
+import { feeFromRow, requireLeagueAccess } from "#/features/leagues/leagues.server.ts";
 import {
   dispatchPlayerNotification,
   formatLineLabel,
@@ -107,6 +109,8 @@ export type SubInviteMatchSummary = {
   side: MatchSide;
   position: number;
   candidateName: string;
+  /** The Fee the Sub would pay for this League Day, or null when none applies. */
+  fee: ApplicableFee | null;
   partners: Array<SubInvitePublicParticipant>;
   opponents: Array<SubInvitePublicParticipant>;
 };
@@ -1211,6 +1215,14 @@ function isRegularCandidateEnrolled(
   return Boolean(enrolled);
 }
 
+/**
+ * The Season's effective Fee. Season overrides arrive in a follow-up; keeping
+ * the resolver call here means wiring one in is a one-line change.
+ */
+function effectiveSeasonFee(leagueFee: Fee): Fee {
+  return resolveEffectiveFee(leagueFee, null);
+}
+
 export async function getSubInviteByToken(
   db: Db,
   token: string,
@@ -1351,6 +1363,7 @@ export async function getSubInviteByToken(
       side: slotRow.side,
       position: slotRow.position,
       candidateName: candidatePlayer.name,
+      fee: feeForRole(effectiveSeasonFee(feeFromRow(leagueRow)), "sub"),
       partners,
       opponents,
     };

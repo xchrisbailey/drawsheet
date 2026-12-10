@@ -2,7 +2,9 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
 import type { PlayerPortalLeagueDay } from "#/features/availability/availability.server.ts";
 import { getPlayerPortalUpcomingLeagueDays } from "#/features/availability/availability.server.ts";
-import { requireLeagueAccess } from "#/features/leagues/leagues.server.ts";
+import type { ApplicableFee, Fee } from "#/features/leagues/fees.ts";
+import { feeForRole, resolveEffectiveFee } from "#/features/leagues/fees.ts";
+import { feeFromRow, requireLeagueAccess } from "#/features/leagues/leagues.server.ts";
 import type { PublicSeasonLeagueDay, TeamRef } from "#/features/seasons/seasons.server.ts";
 import { loadPublicSeasonLeagueDays } from "#/features/seasons/seasons.server.ts";
 import type { SeasonStandings } from "#/features/results/results.schema.ts";
@@ -111,6 +113,8 @@ export type PlayerPortalSeason = {
   startDate: string;
   endDate: string;
   playerTeam: TeamRef | null;
+  /** The Fee this Player owes in this Season, or null when none applies. */
+  fee: ApplicableFee | null;
   leagueDays: Array<PublicSeasonLeagueDay>;
   standings?: SeasonStandings;
 };
@@ -955,6 +959,14 @@ export async function commitBulkImportPlayers(
   });
 }
 
+/**
+ * The Season's effective Fee. Season overrides arrive in a follow-up; keeping
+ * the resolver call here means wiring one in is a one-line change.
+ */
+function effectiveSeasonFee(leagueFee: Fee): Fee {
+  return resolveEffectiveFee(leagueFee, null);
+}
+
 export async function getPlayerPortalByToken(
   db: Db,
   token: string,
@@ -993,6 +1005,10 @@ export async function getPlayerPortalByToken(
       timezone: league.timezone,
       defaultVenue: league.defaultVenue,
       defaultCourtSlots: league.defaultCourtSlots,
+      feeKind: league.feeKind,
+      feeAmountCents: league.feeAmountCents,
+      feeSubPerPlayCents: league.feeSubPerPlayCents,
+      feePaymentNote: league.feePaymentNote,
     })
     .from(league)
     .where(eq(league.id, foundPlayer.leagueId))
@@ -1035,9 +1051,11 @@ export async function getPlayerPortalByToken(
     .orderBy(desc(season.startDate), desc(season.createdAt))
     .all();
 
+  const seasonIds = seasonRows.map((s) => s.id);
+  const rosteredSeasonIds = new Set<string>();
+
   const playerTeamBySeason = new Map<string, TeamRef>();
   if (foundLeague.format === "team" && seasonRows.length > 0) {
-    const seasonIds = seasonRows.map((s) => s.id);
     const memberships = db
       .select({
         seasonId: teamMember.seasonId,
@@ -1051,8 +1069,27 @@ export async function getPlayerPortalByToken(
 
     for (const m of memberships) {
       playerTeamBySeason.set(m.seasonId, { id: m.teamId, name: m.teamName });
+      rosteredSeasonIds.add(m.seasonId);
     }
   }
+
+  if (seasonIds.length > 0) {
+    const poolMemberships = db
+      .select({ seasonId: seasonPoolMember.seasonId })
+      .from(seasonPoolMember)
+      .where(
+        and(
+          inArray(seasonPoolMember.seasonId, seasonIds),
+          eq(seasonPoolMember.playerId, foundPlayer.id),
+        ),
+      )
+      .all();
+    for (const m of poolMemberships) {
+      rosteredSeasonIds.add(m.seasonId);
+    }
+  }
+
+  const leagueFee = feeFromRow(foundLeague);
 
   const seasons: Array<PlayerPortalSeason> = seasonRows.map((s) => ({
     id: s.id,
@@ -1060,6 +1097,10 @@ export async function getPlayerPortalByToken(
     startDate: s.startDate,
     endDate: s.endDate,
     playerTeam: playerTeamBySeason.get(s.id) ?? null,
+    fee: feeForRole(
+      effectiveSeasonFee(leagueFee),
+      rosteredSeasonIds.has(s.id) ? "rostered" : "sub",
+    ),
     leagueDays: loadPublicSeasonLeagueDays(
       db,
       s.id,
@@ -1080,9 +1121,17 @@ export async function getPlayerPortalByToken(
     isSubList: foundPlayer.isSubList,
   });
 
+  const {
+    feeKind: _feeKind,
+    feeAmountCents: _feeAmountCents,
+    feeSubPerPlayCents: _feeSubPerPlayCents,
+    feePaymentNote: _feePaymentNote,
+    ...leagueView
+  } = foundLeague;
+
   return {
     status: "valid",
-    league: foundLeague,
+    league: leagueView,
     player: {
       id: foundPlayer.id,
       name: foundPlayer.name,

@@ -19,6 +19,7 @@ import { ThemeSwitcher } from "#/components/ui/theme-switcher.tsx";
 import { Toggle, ToggleGroup, ToggleIcon } from "#/components/ui/toggle.tsx";
 import { submitPlayerAvailabilityFn } from "#/features/availability/availability.functions.ts";
 import type { PlayerPortalLeagueDay } from "#/features/availability/availability.server.ts";
+import { FeeLine } from "#/features/leagues/components/fee-line.tsx";
 import {
   PlayerAssignmentCard,
   PublishedLineupDetails,
@@ -489,6 +490,8 @@ function PlayerMagicLinkView({ token, portal }: { token: string; portal: PlayerP
                           </span>
                         ) : null}
                       </div>
+
+                      {season.fee ? <FeeLine fee={season.fee} /> : null}
 
                       {season.leagueDays.length === 0 ? (
                         <p className="text-callout text-text-muted">

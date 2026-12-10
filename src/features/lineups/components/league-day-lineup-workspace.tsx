@@ -64,8 +64,12 @@ import type {
   PoolMatchLineup,
   TeamMatchLineup,
 } from "#/features/lineups/lineups.server.ts";
-import type { MixedDraftMatch, MixedWarning } from "#/features/lineups/mixed-warnings.ts";
-import { computeMixedWarnings } from "#/features/lineups/mixed-warnings.ts";
+import type {
+  GenderNeed,
+  MixedDraftMatch,
+  MixedWarning,
+} from "#/features/lineups/mixed-warnings.ts";
+import { computeMixedWarnings, neededGenderForSlot } from "#/features/lineups/mixed-warnings.ts";
 import {
   formatRainoutResultNotice,
   RainoutLeagueDayDialog,
@@ -87,6 +91,22 @@ import type {
 
 const UNASSIGNED_VALUE = "__unassigned__";
 const DEFAULT_SLOT_VALUE = "__default_slot__";
+
+/** The gender a Sub must be for an open slot, reusing the Mixed-pairing rule. */
+function neededGenderForSub(
+  playerIds: ReadonlyArray<string | null>,
+  playerGenderById: ReadonlyMap<string, PlayerGender>,
+  position: number,
+): GenderNeed | null {
+  return neededGenderForSlot(
+    playerIds.map((playerId) => ({
+      playerId,
+      playerName: null,
+      gender: playerId ? (playerGenderById.get(playerId) ?? null) : null,
+    })),
+    position,
+  );
+}
 
 const CHANNEL_LABELS: Record<PlayerNotificationChannel, string> = {
   email: "Email",
@@ -282,12 +302,39 @@ export function LeagueDayLineupWorkspace({
 
   const isCancelled = leagueDay.status === "cancelled";
   const isPublished = leagueDay.lineupStatus === "published";
+  const isMixedLeague = league.genderCategory === "mixed";
   const slotsPerSide = league.discipline === "singles" ? 1 : 2;
 
   const playerById = useMemo(
     () => new Map(availability.players.map((p) => [p.playerId, p])),
     [availability.players],
   );
+
+  const playerGenderById = useMemo(() => {
+    const map = new Map<string, PlayerGender>();
+    for (const p of availability.players) {
+      map.set(p.playerId, p.gender);
+    }
+    // A Sub filling a slot may not be on the roster, so the saved slot supplies their gender too.
+    const remember = (slots: Array<LineupSlot>) => {
+      for (const s of slots) {
+        if (s.player) {
+          map.set(s.player.id, s.player.gender);
+        }
+      }
+    };
+    for (const tm of detail.teamMatches) {
+      for (const line of tm.lines) {
+        remember(line.sideASlots);
+        remember(line.sideBSlots);
+      }
+    }
+    for (const pm of detail.poolMatches) {
+      remember(pm.sideASlots);
+      remember(pm.sideBSlots);
+    }
+    return map;
+  }, [availability.players, detail.teamMatches, detail.poolMatches]);
 
   const placementMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -1109,6 +1156,7 @@ export function LeagueDayLineupWorkspace({
                         slotTarget: { kind: "slot_id", slotId: alert.slotId },
                         pendingInvite: alert.pendingInvite,
                         droppedOutPlayerName: alert.droppedOutPlayerName,
+                        neededGender: isMixedLeague ? alert.neededGender : null,
                       })
                     }
                   >
@@ -1382,6 +1430,13 @@ export function LeagueDayLineupWorkspace({
                                     slotTarget,
                                     pendingInvite: meta?.pendingInvite ?? null,
                                     droppedOutPlayerName: meta?.droppedOutPlayer?.name ?? null,
+                                    neededGender: isMixedLeague
+                                      ? neededGenderForSub(
+                                          line.sideAPlayerIds,
+                                          playerGenderById,
+                                          posIdx + 1,
+                                        )
+                                      : null,
                                   });
                                 }}
                                 onCancelPendingInvite={(inv) =>
@@ -1415,6 +1470,13 @@ export function LeagueDayLineupWorkspace({
                                     slotTarget,
                                     pendingInvite: meta?.pendingInvite ?? null,
                                     droppedOutPlayerName: meta?.droppedOutPlayer?.name ?? null,
+                                    neededGender: isMixedLeague
+                                      ? neededGenderForSub(
+                                          line.sideBPlayerIds,
+                                          playerGenderById,
+                                          posIdx + 1,
+                                        )
+                                      : null,
                                   });
                                 }}
                                 onCancelPendingInvite={(inv) =>
@@ -1554,6 +1616,13 @@ export function LeagueDayLineupWorkspace({
                               slotTarget,
                               pendingInvite: meta?.pendingInvite ?? null,
                               droppedOutPlayerName: meta?.droppedOutPlayer?.name ?? null,
+                              neededGender: isMixedLeague
+                                ? neededGenderForSub(
+                                    pm.sideAPlayerIds,
+                                    playerGenderById,
+                                    posIdx + 1,
+                                  )
+                                : null,
                             });
                           }}
                           onCancelPendingInvite={(inv) =>
@@ -1589,6 +1658,13 @@ export function LeagueDayLineupWorkspace({
                               slotTarget,
                               pendingInvite: meta?.pendingInvite ?? null,
                               droppedOutPlayerName: meta?.droppedOutPlayer?.name ?? null,
+                              neededGender: isMixedLeague
+                                ? neededGenderForSub(
+                                    pm.sideBPlayerIds,
+                                    playerGenderById,
+                                    posIdx + 1,
+                                  )
+                                : null,
                             });
                           }}
                           onCancelPendingInvite={(inv) =>

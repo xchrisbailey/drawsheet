@@ -23,6 +23,8 @@ import { Input } from "#/components/ui/input.tsx";
 import { Radio, RadioGroup, RadioIndicator } from "#/components/ui/radio.tsx";
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from "#/components/ui/tabs.tsx";
 import type { SlotPendingSubInvite, SubCandidate } from "#/features/lineups/lineups.server.ts";
+import type { GenderNeed } from "#/features/lineups/mixed-warnings.ts";
+import { formatPlayerGender } from "#/features/players/player-gender.ts";
 import {
   assignSubToSlotFn,
   cancelSubInviteFn,
@@ -44,6 +46,8 @@ export type SubSlotContext = {
   slotTarget: SlotTarget;
   pendingInvite: SlotPendingSubInvite | null;
   droppedOutPlayerName: string | null;
+  /** In a Mixed League, the gender the other Player on this side needs beside them. */
+  neededGender: GenderNeed | null;
 };
 
 export type SubWorkflowActions = {
@@ -99,10 +103,15 @@ export function SubWorkflowDialog({
   onSuccess: (message: string) => Promise<void>;
   actions?: SubWorkflowActions;
 }) {
-  const subListCandidates = candidates.filter(
-    (c) => c.source === "sub_list" || c.source === "guest",
+  const neededGender = slotContext?.neededGender ?? null;
+  const subListCandidates = orderCandidatesForNeed(
+    candidates.filter((c) => c.source === "sub_list" || c.source === "guest"),
+    neededGender,
   );
-  const idleRegularCandidates = candidates.filter((c) => c.source === "idle_regular");
+  const idleRegularCandidates = orderCandidatesForNeed(
+    candidates.filter((c) => c.source === "idle_regular"),
+    neededGender,
+  );
 
   const defaultTab =
     subListCandidates.length > 0
@@ -139,6 +148,11 @@ export function SubWorkflowDialog({
     : (activeCandidates[0]?.playerId ?? "");
 
   const selectedCandidate = activeCandidates.find((c) => c.playerId === resolvedSelectedId) ?? null;
+
+  const genderWarning =
+    neededGender && selectedCandidate && selectedCandidate.gender !== neededGender
+      ? `${selectedCandidate.name} ${selectedCandidate.gender === "not_set" ? "has no gender set" : `is a ${formatPlayerGender(selectedCandidate.gender)}`}; this spot needs a ${formatPlayerGender(neededGender)}. You can still assign or invite them.`
+      : null;
 
   async function handleCancelPendingInvite() {
     if (!slotContext?.pendingInvite) {
@@ -382,6 +396,16 @@ export function SubWorkflowDialog({
           </TabsPanel>
         </Tabs>
 
+        {genderWarning ? (
+          <div
+            role="status"
+            className="flex items-center gap-2 rounded-md border border-warning bg-warning-subtle px-3 py-2 text-callout text-warning-text"
+          >
+            <TriangleAlertIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{genderWarning}</span>
+          </div>
+        ) : null}
+
         <Field>
           <FieldLabel>How would you like to fill this spot?</FieldLabel>
           <RadioGroup
@@ -482,6 +506,24 @@ export function SubWorkflowDialog({
       </DialogContent>
     </Dialog>
   );
+}
+
+/**
+ * Stable-sorts candidates of the needed gender ahead of the rest, so the
+ * default selection is the most likely Sub. Outside a Mixed League the
+ * server sends no needed gender and the order is untouched.
+ */
+function orderCandidatesForNeed(
+  candidates: ReadonlyArray<SubCandidate>,
+  neededGender: GenderNeed | null,
+): ReadonlyArray<SubCandidate> {
+  if (!neededGender) {
+    return candidates;
+  }
+  return [
+    ...candidates.filter((c) => c.gender === neededGender),
+    ...candidates.filter((c) => c.gender !== neededGender),
+  ];
 }
 
 function CandidateRadioList({

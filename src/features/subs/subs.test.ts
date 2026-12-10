@@ -86,6 +86,7 @@ async function setupTeamScenario(
     skillLabel: "4.0",
     preferredChannel: "email",
     isSubList: true,
+    gender: "woman",
   });
 
   const subListDan = await harness.createPlayer(league.id, {
@@ -94,6 +95,7 @@ async function setupTeamScenario(
     skillLabel: "3.5",
     preferredChannel: "sms",
     isSubList: true,
+    gender: "man",
   });
 
   const day1 = season.leagueDays[0];
@@ -468,8 +470,17 @@ describe("sub workflows: direct assignment, guest subs & 1-to-1 invites", () => 
       throw new Error(`Expected a pending Sub invite, got ${view.status}`);
     }
     expect(view.summary?.genderCategory).toBe("mixed");
-    // Player gender is Organizer-only; the Sub invite never carries it.
+    // Organizer-side Sub candidates carry gender so the dialog can suggest a needed Sub...
+    expect(needsSub.subCandidates.find((c) => c.playerId === setup.subListEve.id)?.gender).toBe(
+      "woman",
+    );
+    expect(needsSub.subCandidates.find((c) => c.playerId === setup.subListDan.id)?.gender).toBe(
+      "man",
+    );
+    // ...but Player gender stays out of the Sub invite and the Player portal.
     expect(JSON.stringify(view)).not.toContain('"gender":');
+    const portal = await anon.getPlayerPortalByToken(must(setup.playersA[0].magicToken));
+    expect(JSON.stringify(portal)).not.toContain('"gender":');
   });
 
   it("enforces one active pending 1-to-1 Sub invite per slot and atomically cancels superseded invites", async () => {

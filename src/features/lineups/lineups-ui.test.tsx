@@ -660,6 +660,7 @@ describe("LeagueDayLineupWorkspace & PublishedLineupDisplay UI controls (@ui-sdk
           droppedOutPlayerName: "Aria Alpha",
           droppedOutAt: new Date("2026-05-05T15:00:00.000Z"),
           pendingInvite: null,
+          neededGender: null,
         },
       ],
     });
@@ -837,6 +838,7 @@ describe("LeagueDayLineupWorkspace & PublishedLineupDisplay UI controls (@ui-sdk
   it("opens SubWorkflowDialog from open/Needs Sub slots and displays Pending invite and Sub-filled badges", async () => {
     const user = userEvent.setup();
     const detail = buildTeamLineupDetail({
+      league: { ...buildTeamLineupDetail().league, genderCategory: "mixed" },
       subCandidates: [
         {
           playerId: "sub-eve",
@@ -849,6 +851,7 @@ describe("LeagueDayLineupWorkspace & PublishedLineupDisplay UI controls (@ui-sdk
           availability: null,
           preferredChannel: "email",
           hasReachableContact: true,
+          gender: "woman",
         },
       ],
     });
@@ -896,6 +899,8 @@ describe("LeagueDayLineupWorkspace & PublishedLineupDisplay UI controls (@ui-sdk
       expect(screen.getByRole("dialog").isConnected).toBe(true);
     });
     expect(screen.getByText("Fill Spot with Sub").isConnected).toBe(true);
+    // Side A's other Player is a Woman, so the workspace tells the dialog a Man is needed.
+    expect(screen.getByText(/Eve Sub is a Woman; this spot needs a Man/i).isConnected).toBe(true);
   });
 
   it("renders Auto-suggest button in draft mode, triggers keyboard-accessible draft suggestion without publishing, disables when no Yes players, and hides when published", async () => {

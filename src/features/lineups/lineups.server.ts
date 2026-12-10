@@ -6,6 +6,7 @@ import type {
 } from "#/features/availability/availability.server.ts";
 import { getLeagueDayAvailability } from "#/features/availability/availability.server.ts";
 import { requireLeagueAccess } from "#/features/leagues/leagues.server.ts";
+import type { GenderCategory } from "#/features/leagues/gender-category.ts";
 import type { TeamRef } from "#/features/seasons/seasons.server.ts";
 import {
   formatCourtTimeShort,
@@ -25,6 +26,7 @@ import type {
   LineupStatus,
   MatchSide,
   MatchSlotStatus,
+  PlayerGender,
   PlayerNotificationChannel,
   league,
 } from "#/server/schema.ts";
@@ -65,6 +67,7 @@ export type LineupSlotPlayer = {
   id: string;
   name: string;
   skillLabel: string | null;
+  gender: PlayerGender;
 };
 
 export type SlotPendingSubInvite = {
@@ -169,6 +172,7 @@ export type NeedsSubAlert = {
 
 export type LeagueDayLineupDetail = {
   league: LeagueDayAvailabilityDetail["league"] & {
+    genderCategory: GenderCategory;
     defaultVenue: string;
     defaultCourtSlots: Array<CourtSlot>;
     teamLinesPerMatch: number | null;
@@ -238,7 +242,7 @@ function mapSavedSlotsForSide(
   side: MatchSide,
   slotsPerSide: number,
   slotByKey: ReadonlyMap<string, typeof matchSlot.$inferSelect>,
-  playerMap: ReadonlyMap<string, { id: string; name: string; skillLabel: string | null }>,
+  playerMap: ReadonlyMap<string, LineupSlotPlayer>,
   availabilityMap: ReadonlyMap<string, AvailabilityResponse>,
   pendingInviteBySlotId: ReadonlyMap<string, SlotPendingSubInvite>,
 ): Array<LineupSlot> {
@@ -380,6 +384,7 @@ export async function getLeagueDayLineup(
       id: p.playerId,
       name: p.name,
       skillLabel: p.skillLabel,
+      gender: p.gender,
     });
     playerMetaMap.set(p.playerId, { isSubList: false, isGuest: false });
   }
@@ -391,6 +396,7 @@ export async function getLeagueDayLineup(
         id: player.id,
         name: player.name,
         skillLabel: player.skillLabel,
+        gender: player.gender,
         isSubList: player.isSubList,
         isGuest: player.isGuest,
       })
@@ -398,7 +404,7 @@ export async function getLeagueDayLineup(
       .where(inArray(player.id, missingIds))
       .all();
     for (const p of extraPlayers) {
-      playerMap.set(p.id, { id: p.id, name: p.name, skillLabel: p.skillLabel });
+      playerMap.set(p.id, { id: p.id, name: p.name, skillLabel: p.skillLabel, gender: p.gender });
       playerMetaMap.set(p.id, { isSubList: p.isSubList, isGuest: p.isGuest });
     }
   }
@@ -708,6 +714,7 @@ export async function getLeagueDayLineup(
   return {
     league: {
       ...avDetail.league,
+      genderCategory: leagueRow.genderCategory,
       defaultVenue: leagueRow.defaultVenue,
       defaultCourtSlots: leagueRow.defaultCourtSlots,
       teamLinesPerMatch: leagueRow.teamLinesPerMatch,

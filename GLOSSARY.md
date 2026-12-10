@@ -10,6 +10,10 @@ Organizes recurring singles and doubles tennis leagues outside USTA/UTR, turning
 A recurring singles or doubles tennis competition run by one or more **Organizers** in either a **Team** or **Pool** format.
 _Avoid_: Club, group, tournament
 
+**Gender Category**:
+Whether a **League** is Men's, Women's, Mixed, or Open; Mixed applies only to doubles and pairs one man with one woman on each side, while Open has no pairing rule.
+_Avoid_: Division, gender format, league type
+
 **Organizer**:
 A person who creates and administers one or more **Leagues**; multiple **Organizers** share equal authority over a **League**.
 _Avoid_: Admin, coordinator, commissioner

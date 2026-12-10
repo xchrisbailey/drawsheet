@@ -17,6 +17,8 @@ function buildSeasonDetail(overrides?: Partial<SeasonDetail>): SeasonDetail {
       sharePath: "/s/share-token",
       shareUrl: "http://localhost:3000/s/share-token",
       rolledOverFromSeasonId: null,
+      fee: null,
+      effectiveFee: { kind: "none", amountCents: null, subPerPlayCents: null, paymentNote: null },
       leagueDayCount: 2,
       teamCount: 3,
       rosterCount: 0,
@@ -32,6 +34,7 @@ function buildSeasonDetail(overrides?: Partial<SeasonDetail>): SeasonDetail {
       timezone: "America/New_York",
       defaultVenue: "Oakridge Tennis Center",
       defaultCourtSlots: [{ court: "Court 1", startTime: "18:30" }],
+      fee: { kind: "none", amountCents: null, subPerPlayCents: null, paymentNote: null },
     },
     leagueDays: [
       {

@@ -1,5 +1,12 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import type { Fee, FeeKind } from "#/features/leagues/fees.ts";
+import {
+  leagueFeeFromRow,
+  normalizeFee,
+  resolveEffectiveFee,
+  seasonFeeOverrideFromRow,
+} from "#/features/leagues/fees.ts";
 import { requireLeagueAccess } from "#/features/leagues/leagues.server.ts";
 import { normalizeOptionalText } from "#/features/players/players.schema.ts";
 import type {
@@ -73,6 +80,9 @@ export type SeasonSummary = {
   sharePath: string;
   shareUrl: string;
   rolledOverFromSeasonId: string | null;
+  /** The Season's own Fee override, or null when it follows the League default. */
+  fee: Fee | null;
+  effectiveFee: Fee;
   leagueDayCount: number;
   teamCount: number;
   rosterCount: number;
@@ -174,6 +184,7 @@ export type SeasonDetail = {
     timezone: string;
     defaultVenue: string;
     defaultCourtSlots: Array<CourtSlot>;
+    fee: Fee;
   };
   leagueDays: Array<SeasonLeagueDay>;
   teams: Array<SeasonTeam>;
@@ -427,6 +438,7 @@ function buildSeasonSummaries(
   if (seasonRows.length === 0) {
     return [];
   }
+  const leagueFee = leagueFeeFromRow(leagueRow);
   const seasonIds = seasonRows.map((s) => s.id);
 
   const dayCounts = countBySeason(
@@ -496,23 +508,28 @@ function buildSeasonSummaries(
       .all(),
   );
 
-  return seasonRows.map((row) => ({
-    id: row.id,
-    leagueId: row.leagueId,
-    name: row.name,
-    startDate: row.startDate,
-    endDate: row.endDate,
-    shareToken: row.shareToken,
-    sharePath: buildSeasonSharePath(row.shareToken),
-    shareUrl: buildSeasonShareUrl(row.shareToken, baseURL),
-    rolledOverFromSeasonId: row.rolledOverFromSeasonId,
-    leagueDayCount: dayCounts.get(row.id) ?? 0,
-    teamCount: teamCounts.get(row.id) ?? 0,
-    rosterCount: rosterCounts.get(row.id) ?? 0,
-    subListCount: subCounts.get(row.id) ?? 0,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-  }));
+  return seasonRows.map((row) => {
+    const fee = seasonFeeOverrideFromRow(row);
+    return {
+      id: row.id,
+      leagueId: row.leagueId,
+      name: row.name,
+      startDate: row.startDate,
+      endDate: row.endDate,
+      shareToken: row.shareToken,
+      sharePath: buildSeasonSharePath(row.shareToken),
+      shareUrl: buildSeasonShareUrl(row.shareToken, baseURL),
+      rolledOverFromSeasonId: row.rolledOverFromSeasonId,
+      fee,
+      effectiveFee: resolveEffectiveFee(leagueFee, fee),
+      leagueDayCount: dayCounts.get(row.id) ?? 0,
+      teamCount: teamCounts.get(row.id) ?? 0,
+      rosterCount: rosterCounts.get(row.id) ?? 0,
+      subListCount: subCounts.get(row.id) ?? 0,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    };
+  });
 }
 
 export async function listLeagueSeasons(
@@ -776,6 +793,7 @@ export async function getSeasonDetail(
       timezone: leagueRow.timezone,
       defaultVenue: leagueRow.defaultVenue,
       defaultCourtSlots: leagueRow.defaultCourtSlots,
+      fee: leagueFeeFromRow(leagueRow),
     },
     leagueDays: dayRows.map((row) => {
       const bucket = countsByDayId.get(row.id) ?? { yes: 0, maybe: 0, no: 0 };
@@ -805,6 +823,36 @@ export async function getSeasonDetail(
       subListCount: s.subListCount,
     })),
     standings: computeSeasonStandings(db, seasonId),
+  };
+}
+
+type SeasonFeeInput = {
+  kind?: FeeKind;
+  amountCents?: number | null;
+  subPerPlayCents?: number | null;
+  paymentNote?: string | null;
+};
+
+/**
+ * Maps a Season override to its columns. A null or omitted override clears every
+ * fee column, which is what "use the League default" means on the row.
+ */
+function feeOverrideColumns(fee: SeasonFeeInput | null | undefined) {
+  const normalized =
+    fee === null || fee === undefined
+      ? null
+      : normalizeFee({
+          kind: fee.kind ?? "none",
+          amountCents: fee.amountCents ?? null,
+          subPerPlayCents: fee.subPerPlayCents ?? null,
+          paymentNote: fee.paymentNote ?? null,
+        });
+
+  return {
+    feeKind: normalized?.kind ?? null,
+    feeAmountCents: normalized?.amountCents ?? null,
+    feeSubPerPlayCents: normalized?.subPerPlayCents ?? null,
+    feePaymentNote: normalized?.paymentNote ?? null,
   };
 }
 
@@ -872,6 +920,7 @@ export async function createSeason(
         shareToken: token,
         shareTokenHash: tokenHash,
         rolledOverFromSeasonId: rolloverSourceId,
+        ...feeOverrideColumns(input.fee),
         createdAt: now,
         updatedAt: now,
       })
@@ -933,14 +982,19 @@ export async function updateSeason(
   await requireLeagueAccess(db, organizerId, leagueId);
   requireSeasonInLeague(db, leagueId, seasonId);
 
+  const updateValues = {
+    name: input.name,
+    startDate: input.startDate,
+    endDate: input.endDate,
+    updatedAt: clock.now(),
+  };
+  // An omitted Fee leaves the override alone; null clears it back to the League default.
+  const values =
+    input.fee === undefined ? updateValues : { ...updateValues, ...feeOverrideColumns(input.fee) };
+
   await db
     .update(season)
-    .set({
-      name: input.name,
-      startDate: input.startDate,
-      endDate: input.endDate,
-      updatedAt: clock.now(),
-    })
+    .set(values)
     .where(and(eq(season.id, seasonId), eq(season.leagueId, leagueId)));
 
   return getSeasonDetail(db, organizerId, leagueId, seasonId, baseURL);

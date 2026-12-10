@@ -282,6 +282,182 @@ describe("League Fee application seam", () => {
   });
 });
 
+describe("Season Fee override application seam", () => {
+  let harness: TestHarness | undefined;
+
+  afterEach(() => {
+    harness?.close();
+    harness = undefined;
+  });
+
+  async function setup(leagueFee: Fee = fee({ kind: "season", amountCents: 12_000 })) {
+    harness = createTestHarness({ now: "2026-04-10T14:00:00.000Z" });
+    const active = harness;
+    await active.signUp({
+      name: "Claire Vance",
+      email: "claire@clubtennis.org",
+      password: "topspin-lob-99",
+    });
+    const league = await active.createLeague({ ...baseLeague, fee: leagueFee });
+    const season = await active.createSeason(league.id, {
+      name: "Spring 2026",
+      startDate: "2026-04-14",
+      endDate: "2026-05-26",
+    });
+    return { harness: active, league, season };
+  }
+
+  const seasonDates = { name: "Spring 2026", startDate: "2026-04-14", endDate: "2026-05-26" };
+
+  it("reports the League default for a Season with no override and follows later League edits", async () => {
+    const { harness: h, league, season } = await setup();
+
+    expect(season.season.fee).toBeNull();
+    expect(season.season.effectiveFee).toEqual(league.fee);
+    expect(season.league.fee).toEqual(league.fee);
+
+    await h.updateLeague(league.id, {
+      ...baseLeague,
+      fee: fee({ kind: "per_play", amountCents: 1550, paymentNote: "Pay at the desk" }),
+    });
+
+    const reread = await h.getSeasonDetail(league.id, season.season.id);
+    expect(reread.season.fee).toBeNull();
+    expect(reread.season.effectiveFee).toEqual({
+      kind: "per_play",
+      amountCents: 1550,
+      subPerPlayCents: null,
+      paymentNote: "Pay at the desk",
+    });
+  });
+
+  it("sets a Season override on create and replaces, keeps or clears it on update", async () => {
+    const { harness: h, league } = await setup();
+    const created = await h.createSeason(league.id, {
+      ...seasonDates,
+      fee: fee({ kind: "per_play", amountCents: 2000, paymentNote: "Cash at the desk" }),
+    });
+    expect(created.season.fee).toEqual({
+      kind: "per_play",
+      amountCents: 2000,
+      subPerPlayCents: null,
+      paymentNote: "Cash at the desk",
+    });
+    expect(created.season.effectiveFee).toEqual(created.season.fee);
+
+    const replaced = await h.updateSeason(league.id, created.season.id, {
+      ...seasonDates,
+      fee: fee({ kind: "season", amountCents: 9000, subPerPlayCents: 1000 }),
+    });
+    expect(replaced.season.fee).toEqual({
+      kind: "season",
+      amountCents: 9000,
+      subPerPlayCents: 1000,
+      paymentNote: null,
+    });
+
+    // An update that omits the Fee leaves the override untouched.
+    const renamed = await h.updateSeason(league.id, created.season.id, {
+      ...seasonDates,
+      name: "Spring 2026 (renamed)",
+    });
+    expect(renamed.season.name).toBe("Spring 2026 (renamed)");
+    expect(renamed.season.fee).toEqual(replaced.season.fee);
+
+    // `fee: null` is an explicit clear back to the League default.
+    const cleared = await h.updateSeason(league.id, created.season.id, {
+      ...seasonDates,
+      fee: null,
+    });
+    expect(cleared.season.fee).toBeNull();
+    expect(cleared.season.effectiveFee).toEqual(league.fee);
+  });
+
+  it("lets a Season override the League to No Fee", async () => {
+    const { harness: h, league } = await setup();
+
+    const created = await h.createSeason(league.id, {
+      ...seasonDates,
+      fee: fee({ kind: "none" }),
+    });
+    expect(created.season.fee).toEqual(NO_FEE);
+    expect(created.season.effectiveFee).toEqual(NO_FEE);
+  });
+
+  it("rejects invalid override combinations with the League Fee validation fields", async () => {
+    const { harness: h, league } = await setup();
+
+    const cases: Array<{ label: string; value: Fee; field: string }> = [
+      { label: "a missing amount", value: fee({ kind: "season" }), field: "fee.amountCents" },
+      {
+        label: "a zero amount",
+        value: fee({ kind: "season", amountCents: 0 }),
+        field: "fee.amountCents",
+      },
+      {
+        label: "a Sub Per-Play Fee on a Per-Play Fee",
+        value: fee({ kind: "per_play", amountCents: 1500, subPerPlayCents: 1000 }),
+        field: "fee.subPerPlayCents",
+      },
+      {
+        label: "a payment note on No Fee",
+        value: fee({ kind: "none", paymentNote: "Venmo @chris" }),
+        field: "fee.paymentNote",
+      },
+    ];
+
+    for (const testCase of cases) {
+      await expect(
+        h.createSeason(league.id, { ...seasonDates, fee: testCase.value }),
+        testCase.label,
+      ).rejects.toSatisfy((err: unknown) => {
+        const appError = toAppError(err);
+        return appError.code === "VALIDATION" && appError.field === testCase.field;
+      });
+    }
+
+    const created = await h.createSeason(league.id, seasonDates);
+    await expect(
+      h.updateSeason(league.id, created.season.id, {
+        ...seasonDates,
+        fee: fee({ kind: "season", amountCents: 0 }),
+      }),
+    ).rejects.toSatisfy((err: unknown) => {
+      const appError = toAppError(err);
+      return appError.code === "VALIDATION" && appError.field === "fee.amountCents";
+    });
+  });
+
+  it("never copies a Season override through rollover", async () => {
+    const { harness: h, league } = await setup();
+    const source = await h.createSeason(league.id, {
+      name: "Spring 2026",
+      startDate: "2026-04-14",
+      endDate: "2026-05-26",
+      fee: fee({ kind: "season", amountCents: 5000, paymentNote: "Subsidised Season" }),
+    });
+
+    const viaCreate = await h.createSeason(league.id, {
+      name: "Summer 2026",
+      startDate: "2026-06-02",
+      endDate: "2026-07-14",
+      rolloverFromSeasonId: source.season.id,
+    });
+    expect(viaCreate.season.rolledOverFromSeasonId).toBe(source.season.id);
+    expect(viaCreate.season.fee).toBeNull();
+    expect(viaCreate.season.effectiveFee).toEqual(league.fee);
+
+    const target = await h.createSeason(league.id, {
+      name: "Fall 2026",
+      startDate: "2026-09-01",
+      endDate: "2026-10-13",
+    });
+    const rolled = await h.rolloverFromSeason(league.id, target.season.id, source.season.id);
+    expect(rolled.season.season.fee).toBeNull();
+    expect(rolled.season.season.effectiveFee).toEqual(league.fee);
+  });
+});
+
 describe("Fee display copy", () => {
   it("formats whole-dollar and cents amounts for each Fee kind", () => {
     expect(formatCents(1_000_000)).toBe("$10,000");

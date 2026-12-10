@@ -157,6 +157,11 @@ export const season = sqliteTable(
     shareToken: text("share_token").notNull(),
     shareTokenHash: text("share_token_hash").notNull(),
     rolledOverFromSeasonId: text("rolled_over_from_season_id"),
+    // A null Fee kind means "use the League default"; every fee column moves together.
+    feeKind: text("fee_kind", { enum: ["none", "season", "per_play"] }),
+    feeAmountCents: integer("fee_amount_cents"),
+    feeSubPerPlayCents: integer("fee_sub_per_play_cents"),
+    feePaymentNote: text("fee_payment_note"),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
   },

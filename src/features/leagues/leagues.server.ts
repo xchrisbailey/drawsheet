@@ -12,7 +12,7 @@ import type {
 } from "#/server/schema.ts";
 import { league, leagueInvite, leagueOrganizer, season, user } from "#/server/schema.ts";
 import type { Fee } from "./fees.ts";
-import { NO_FEE, normalizeFee } from "./fees.ts";
+import { leagueFeeFromRow, NO_FEE, normalizeFee } from "./fees.ts";
 import type { LeagueInput } from "./leagues.schema.ts";
 
 export type LeagueSummary = {
@@ -32,17 +32,6 @@ export type LeagueSummary = {
   createdAt: Date;
   updatedAt: Date;
 };
-
-type LeagueRow = typeof league.$inferSelect;
-
-function feeFromRow(row: LeagueRow): Fee {
-  return {
-    kind: row.feeKind,
-    amountCents: row.feeAmountCents,
-    subPerPlayCents: row.feeSubPerPlayCents,
-    paymentNote: row.feePaymentNote,
-  };
-}
 
 export type LeagueOrganizerMember = {
   userId: string;
@@ -139,7 +128,7 @@ export async function listOrganizerLeagues(
     teamStandingsMode: row.teamStandingsMode,
     defaultAskDaysBefore: row.defaultAskDaysBefore,
     defaultReminderDaysBefore: row.defaultReminderDaysBefore,
-    fee: feeFromRow(row),
+    fee: leagueFeeFromRow(row),
     organizerCount: countMap.get(row.id) ?? 1,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -205,7 +194,7 @@ export async function getLeagueDetail(
     teamStandingsMode: found.teamStandingsMode,
     defaultAskDaysBefore: found.defaultAskDaysBefore,
     defaultReminderDaysBefore: found.defaultReminderDaysBefore,
-    fee: feeFromRow(found),
+    fee: leagueFeeFromRow(found),
     organizerCount: organizers.length,
     hasSeasons: Boolean(existingSeason),
     createdAt: found.createdAt,
@@ -292,7 +281,7 @@ export async function updateLeague(
   const teamLinesPerMatch = input.format === "team" ? (input.teamLinesPerMatch ?? null) : null;
   const teamStandingsMode = input.format === "team" ? (input.teamStandingsMode ?? null) : null;
   // An omitted Fee means "leave it alone"; only an explicit Fee replaces the stored one.
-  const fee = input.fee === undefined ? feeFromRow(existing) : normalizeFee(input.fee);
+  const fee = input.fee === undefined ? leagueFeeFromRow(existing) : normalizeFee(input.fee);
 
   await db
     .update(league)

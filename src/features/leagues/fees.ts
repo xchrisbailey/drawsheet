@@ -125,6 +125,35 @@ export function formatSubPerPlayFee(fee: Fee): string | null {
   return `${formatCents(fee.subPerPlayCents)} per League Day for Subs`;
 }
 
+type FeeColumns = {
+  feeKind: FeeKind | null;
+  feeAmountCents: number | null;
+  feeSubPerPlayCents: number | null;
+  feePaymentNote: string | null;
+};
+
+function feeFromColumns(columns: FeeColumns, kind: FeeKind): Fee {
+  return {
+    kind,
+    amountCents: columns.feeAmountCents,
+    subPerPlayCents: columns.feeSubPerPlayCents,
+    paymentNote: columns.feePaymentNote,
+  };
+}
+
+/** Reads a League's default Fee; a League always has a Fee kind. */
+export function leagueFeeFromRow(row: FeeColumns & { feeKind: FeeKind }): Fee {
+  return feeFromColumns(row, row.feeKind);
+}
+
+/** Reads a Season's override; a null kind means the Season follows the League default. */
+export function seasonFeeOverrideFromRow(row: FeeColumns): Fee | null {
+  if (row.feeKind === null) {
+    return null;
+  }
+  return feeFromColumns(row, row.feeKind);
+}
+
 export function resolveEffectiveFee(leagueFee: Fee, seasonOverride: Fee | null): Fee {
   return seasonOverride ?? leagueFee;
 }

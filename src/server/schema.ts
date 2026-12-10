@@ -62,6 +62,8 @@ export {
   type NotificationDeliveryLogStatus,
   type NotificationTriggerSource,
   type PlayerNotificationChannel,
+  PLAYER_GENDERS,
+  type PlayerGender,
   type SubInviteCancelReason,
   type SubInviteStatus,
   type TeamStandingsMode,

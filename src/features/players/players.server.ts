@@ -19,6 +19,7 @@ import type {
   GenderCategory,
   LeagueDiscipline,
   LeagueFormat,
+  PlayerGender,
   PlayerNotificationChannel,
 } from "#/server/schema.ts";
 import {
@@ -30,6 +31,7 @@ import {
   team,
   teamMember,
 } from "#/server/schema.ts";
+import { parsePlayerGenderValue } from "./player-gender.ts";
 import type { ParsedPlayerInput } from "./players.schema.ts";
 import {
   isValidEmail,
@@ -47,6 +49,7 @@ export type OrganizerPlayer = {
   phone: string | null;
   preferredChannel: PlayerNotificationChannel;
   skillLabel: string | null;
+  gender: PlayerGender;
   isSubList: boolean;
   active: boolean;
   smsOptedOut: boolean;
@@ -80,6 +83,7 @@ export type BulkImportPreviewRow = {
   email: string | null;
   phone: string | null;
   skillLabel: string | null;
+  gender: PlayerGender;
   preferredChannel: PlayerNotificationChannel | null;
   status: ImportRowStatus;
   message: string | null;
@@ -169,6 +173,7 @@ export function toOrganizerPlayer(
     phone: row.phone,
     preferredChannel: row.preferredChannel,
     skillLabel: row.skillLabel,
+    gender: row.gender,
     isSubList: row.isSubList,
     active: row.active,
     smsOptedOut: row.smsOptedOut,
@@ -325,6 +330,7 @@ export async function createPlayer(
         phoneNormalized,
         preferredChannel: input.preferredChannel,
         skillLabel: input.skillLabel,
+        gender: input.gender ?? "not_set",
         isSubList: input.isSubList,
         active: true,
         smsOptedOut: false,
@@ -365,7 +371,7 @@ export async function updatePlayer(
 
   const updated = db.transaction((tx) => {
     const [existing] = tx
-      .select({ id: player.id })
+      .select({ id: player.id, gender: player.gender })
       .from(player)
       .where(and(eq(player.id, playerId), eq(player.leagueId, leagueId)))
       .limit(1)
@@ -387,6 +393,7 @@ export async function updatePlayer(
         phoneNormalized,
         preferredChannel: input.preferredChannel,
         skillLabel: input.skillLabel,
+        gender: input.gender ?? existing.gender,
         isSubList: input.isSubList,
         updatedAt: now,
       })
@@ -661,6 +668,7 @@ type ColumnMapping = {
   emailIndex: number;
   phoneIndex: number;
   skillIndex: number;
+  genderIndex: number;
   hasHeader: boolean;
 };
 
@@ -673,14 +681,18 @@ function resolveColumnMapping(firstCells: Array<string>): ColumnMapping {
   const emailIdx = findCol(["email", "e-mail", "email address"]);
   const phoneIdx = findCol(["phone", "phone number", "mobile", "cell", "sms"]);
   const skillIdx = findCol(["skill", "skill label", "rating", "level", "ntrp"]);
+  const genderIdx = findCol(["gender", "sex"]);
 
-  const matchedCount = [nameIdx, emailIdx, phoneIdx, skillIdx].filter((i) => i >= 0).length;
+  const matchedCount = [nameIdx, emailIdx, phoneIdx, skillIdx, genderIdx].filter(
+    (i) => i >= 0,
+  ).length;
   if (matchedCount >= 2 || nameIdx >= 0) {
     return {
       nameIndex: nameIdx,
       emailIndex: emailIdx,
       phoneIndex: phoneIdx,
       skillIndex: skillIdx,
+      genderIndex: genderIdx,
       hasHeader: true,
     };
   }
@@ -690,6 +702,7 @@ function resolveColumnMapping(firstCells: Array<string>): ColumnMapping {
     emailIndex: 1,
     phoneIndex: 2,
     skillIndex: 3,
+    genderIndex: 4,
     hasHeader: false,
   };
 }
@@ -765,12 +778,21 @@ function computeImportPreview(db: Db, leagueId: string, rawText: string): BulkIm
     const email = normalizeOptionalText(entry.cells[mapping.emailIndex]);
     const phone = normalizeOptionalText(entry.cells[mapping.phoneIndex]);
     const skillLabel = normalizeOptionalText(entry.cells[mapping.skillIndex]);
+    const rawGender = normalizeOptionalText(entry.cells[mapping.genderIndex]);
+    const parsedGender = parsePlayerGenderValue(rawGender);
+    const gender: PlayerGender = parsedGender ?? "not_set";
 
     const errors: Array<string> = [];
     if (!rawName) {
       errors.push("Name is required.");
     } else if (rawName.length > 100) {
       errors.push("Name must be 100 characters or fewer.");
+    }
+
+    if (parsedGender === null) {
+      errors.push(
+        `Gender "${rawGender ?? ""}" is not recognised. Use M, Man, Male, W, F, Woman, Female, or leave blank.`,
+      );
     }
 
     if (email && !isValidEmail(email)) {
@@ -797,6 +819,7 @@ function computeImportPreview(db: Db, leagueId: string, rawText: string): BulkIm
         email,
         phone,
         skillLabel,
+        gender,
         preferredChannel,
         status: "invalid",
         message: errors.join(" "),
@@ -820,6 +843,7 @@ function computeImportPreview(db: Db, leagueId: string, rawText: string): BulkIm
         email,
         phone,
         skillLabel,
+        gender,
         preferredChannel,
         status: "duplicate_existing",
         message: reason,
@@ -841,6 +865,7 @@ function computeImportPreview(db: Db, leagueId: string, rawText: string): BulkIm
         email,
         phone,
         skillLabel,
+        gender,
         preferredChannel,
         status: "duplicate_in_import",
         message: reason,
@@ -862,6 +887,7 @@ function computeImportPreview(db: Db, leagueId: string, rawText: string): BulkIm
       email,
       phone,
       skillLabel,
+      gender,
       preferredChannel,
       status: "ready",
       message: null,
@@ -934,6 +960,7 @@ export async function commitBulkImportPlayers(
           phoneNormalized: normalizePhoneKey(row.phone),
           preferredChannel: row.preferredChannel,
           skillLabel: row.skillLabel,
+          gender: row.gender,
           isSubList: input.isSubList,
           active: true,
           smsOptedOut: false,

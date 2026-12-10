@@ -468,6 +468,8 @@ describe("sub workflows: direct assignment, guest subs & 1-to-1 invites", () => 
       throw new Error(`Expected a pending Sub invite, got ${view.status}`);
     }
     expect(view.summary?.genderCategory).toBe("mixed");
+    // Player gender is Organizer-only; the Sub invite never carries it.
+    expect(JSON.stringify(view)).not.toContain('"gender":');
   });
 
   it("enforces one active pending 1-to-1 Sub invite per slot and atomically cancels superseded invites", async () => {

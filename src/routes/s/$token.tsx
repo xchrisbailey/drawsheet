@@ -12,6 +12,7 @@ import { PublicPlayerGroup } from "#/components/public-player-group.tsx";
 import { Card } from "#/components/ui/card.tsx";
 import { ThemeSwitcher } from "#/components/ui/theme-switcher.tsx";
 import { PublishedLineupDetails } from "#/features/lineups/components/published-lineup-display.tsx";
+import { GenderCategoryPill } from "#/features/leagues/components/gender-category-pill.tsx";
 import { SeasonStandingsCard } from "#/features/results/components/season-standings-card.tsx";
 import { getPublicSeasonFn } from "#/features/seasons/seasons.functions.ts";
 
@@ -70,6 +71,7 @@ function PublicSeasonPage() {
                 <span className="rounded-full bg-primary-subtle px-3 py-1 text-caption font-medium text-primary-text capitalize">
                   {league.format} format
                 </span>
+                <GenderCategoryPill category={league.genderCategory} size="md" />
               </div>
             </div>
 

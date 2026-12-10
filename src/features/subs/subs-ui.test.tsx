@@ -42,6 +42,7 @@ const SAMPLE_SUMMARY: SubInviteMatchSummary = {
   leagueName: "Wednesday Team Doubles",
   discipline: "doubles",
   format: "team",
+  genderCategory: "mixed",
   seasonName: "Spring 2026",
   leagueDayId: "day-1",
   date: "2026-05-06",

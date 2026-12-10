@@ -52,6 +52,7 @@ function LeagueSettingsPage() {
           name: league.name,
           discipline: league.discipline,
           format: league.format,
+          genderCategory: league.genderCategory,
           timezone: league.timezone,
           defaultVenue: league.defaultVenue,
           defaultCourtSlots: league.defaultCourtSlots,

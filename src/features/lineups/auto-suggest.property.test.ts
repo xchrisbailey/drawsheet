@@ -51,10 +51,17 @@ function shuffleWithSeed<T>(
 
 const poolScenarioArb = fc.record({
   discipline: fc.constantFrom<"singles" | "doubles">("singles", "doubles"),
+  genderCategory: fc.constantFrom<"open" | "mens" | "womens" | "mixed">(
+    "open",
+    "mens",
+    "womens",
+    "mixed",
+  ),
   courtCount: fc.integer({ min: 0, max: 6 }),
   players: fc.array(
     fc.record({
       nameSuffix: fc.integer({ min: 1, max: 40 }),
+      gender: fc.constantFrom<"man" | "woman" | "not_set">("man", "woman", "not_set"),
       matchesPlayed: fc.integer({ min: 0, max: 12 }),
       hadByeOnPreviousDay: fc.boolean(),
       totalByes: fc.integer({ min: 0, max: 6 }),
@@ -77,11 +84,18 @@ const poolScenarioArb = fc.record({
 
 const teamScenarioArb = fc.record({
   discipline: fc.constantFrom<"singles" | "doubles">("singles", "doubles"),
+  genderCategory: fc.constantFrom<"open" | "mens" | "womens" | "mixed">(
+    "open",
+    "mens",
+    "womens",
+    "mixed",
+  ),
   linesPerMatch: fc.integer({ min: 1, max: 4 }),
   teamMatchCount: fc.integer({ min: 1, max: 3 }),
   rosterSpecs: fc.array(
     fc.record({
       sideAssignment: fc.integer({ min: 0, max: 5 }),
+      gender: fc.constantFrom<"man" | "woman" | "not_set">("man", "woman", "not_set"),
       matchesPlayed: fc.integer({ min: 0, max: 10 }),
       skillLabel: fc.constantFrom<string | null>(
         null,
@@ -106,6 +120,7 @@ describe("auto-suggest property invariants", () => {
           name: `Player ${p.nameSuffix}`,
           skillLabel: p.skillLabel,
           teamId: null,
+          gender: p.gender,
           matchesPlayed: p.matchesPlayed,
           hadByeOnPreviousDay: p.hadByeOnPreviousDay,
           totalByes: p.totalByes,
@@ -132,6 +147,7 @@ describe("auto-suggest property invariants", () => {
 
         const result = generateAutoSuggestPoolLineup({
           discipline: scenario.discipline,
+          genderCategory: scenario.genderCategory,
           courtSlots,
           yesPlayers: players,
           partnerCounts,
@@ -140,14 +156,18 @@ describe("auto-suggest property invariants", () => {
 
         const slotsPerSide = scenario.discipline === "singles" ? 1 : 2;
         const playersPerMatch = slotsPerSide * 2;
-        const expectedFullMatches = Math.min(
-          courtSlots.length,
-          Math.floor(players.length / playersPerMatch),
-        );
+        const isMixed = scenario.genderCategory === "mixed" && scenario.discipline === "doubles";
+        const playerById = new Map(players.map((p) => [p.playerId, p]));
+        const genderOf = (id: string) => playerById.get(id)?.gender ?? null;
+        const isMixedSide = (ids: ReadonlyArray<string | null>) => {
+          const genders = ids.flatMap((id) => (id === null ? [] : [genderOf(id)]));
+          return genders.length === 2 && genders.includes("man") && genders.includes("woman");
+        };
 
         expect(result.poolMatches).toHaveLength(courtSlots.length);
 
         const scheduledIds: Array<string> = [];
+        let sawEmptyCourt = false;
         for (let idx = 0; idx < result.poolMatches.length; idx += 1) {
           const match = result.poolMatches[idx];
           expect(match).toBeDefined();
@@ -158,35 +178,112 @@ describe("auto-suggest property invariants", () => {
           expect(match.sideBPlayerIds).toHaveLength(slotsPerSide);
 
           const matchPlayers = [...match.sideAPlayerIds, ...match.sideBPlayerIds];
-          if (idx < expectedFullMatches) {
-            expect(matchPlayers.every((id) => id !== null)).toBe(true);
+          if (matchPlayers.every((id) => id === null)) {
+            sawEmptyCourt = true;
+          } else {
+            expect(sawEmptyCourt).toBe(false);
             for (const id of matchPlayers) {
               if (id !== null) {
                 scheduledIds.push(id);
               }
             }
-          } else {
-            expect(matchPlayers.every((id) => id === null)).toBe(true);
           }
         }
 
-        const allCombined = [...scheduledIds, ...result.poolByePlayerIds];
-        expect(new Set(allCombined).size).toBe(players.length);
-        expect(allCombined).toHaveLength(players.length);
-        expect(new Set(players.map((p) => p.playerId))).toEqual(new Set(allCombined));
+        if (isMixed) {
+          const men = players.filter((p) => p.gender === "man");
+          const women = players.filter((p) => p.gender === "woman");
+          const notSet = players.filter((p) => p.gender === "not_set");
+          const expectedMixed = Math.min(
+            courtSlots.length,
+            Math.floor(men.length / 2),
+            Math.floor(women.length / 2),
+          );
 
-        const playerById = new Map(players.map((p) => [p.playerId, p]));
-        for (const sId of scheduledIds) {
-          const sPlayer = playerById.get(sId);
-          expect(sPlayer).toBeDefined();
-          if (!sPlayer) {
-            continue;
+          let sameGenderMatches = 0;
+          result.poolMatches.forEach((match, idx) => {
+            const filled = [...match.sideAPlayerIds, ...match.sideBPlayerIds].every(
+              (id) => id !== null,
+            );
+            if (!filled) {
+              return;
+            }
+            // Not set Players are never placed in a Mixed draft.
+            for (const id of [...match.sideAPlayerIds, ...match.sideBPlayerIds]) {
+              expect(genderOf(id ?? "")).not.toBe("not_set");
+            }
+            const mixed = isMixedSide(match.sideAPlayerIds) && isMixedSide(match.sideBPlayerIds);
+            // Mixed matches are filled first, up to the number the squad allows.
+            expect(mixed).toBe(idx < expectedMixed);
+            if (!mixed) {
+              sameGenderMatches += 1;
+            }
+          });
+
+          if (sameGenderMatches > 0) {
+            // A same-gender court only appears when a further mixed match no longer fits.
+            expect(
+              courtSlots.length === expectedMixed ||
+                men.length - expectedMixed * 2 < 2 ||
+                women.length - expectedMixed * 2 < 2,
+            ).toBe(true);
           }
-          for (const byeId of result.poolByePlayerIds) {
-            const bPlayer = playerById.get(byeId);
-            expect(bPlayer).toBeDefined();
-            if (bPlayer) {
-              expect(compareExpectedPoolPriority(sPlayer, bPlayer)).toBeLessThan(0);
+
+          const activeIds = [...men, ...women].map((p) => p.playerId);
+          const allCombined = [...scheduledIds, ...result.poolByePlayerIds];
+          expect(new Set(allCombined)).toEqual(new Set(activeIds));
+          expect(allCombined).toHaveLength(activeIds.length);
+          expect(new Set(allCombined).size).toBe(allCombined.length);
+          for (const p of notSet) {
+            expect(allCombined).not.toContain(p.playerId);
+          }
+
+          // Bye rotation stays within each gender's existing priority order.
+          for (const gender of ["man", "woman"] as const) {
+            const placed = scheduledIds.flatMap((id) => {
+              const p = playerById.get(id);
+              return p?.gender === gender ? [p] : [];
+            });
+            const byes = result.poolByePlayerIds.flatMap((id) => {
+              const p = playerById.get(id);
+              return p?.gender === gender ? [p] : [];
+            });
+            for (const sPlayer of placed) {
+              for (const bPlayer of byes) {
+                expect(compareExpectedPoolPriority(sPlayer, bPlayer)).toBeLessThan(0);
+              }
+            }
+          }
+        } else {
+          const expectedFullMatches = Math.min(
+            courtSlots.length,
+            Math.floor(players.length / playersPerMatch),
+          );
+          let filledMatches = 0;
+          for (const match of result.poolMatches) {
+            if ([...match.sideAPlayerIds, ...match.sideBPlayerIds].every((id) => id !== null)) {
+              filledMatches += 1;
+            }
+          }
+          expect(filledMatches).toBe(expectedFullMatches);
+
+          const allCombined = [...scheduledIds, ...result.poolByePlayerIds];
+          expect(new Set(allCombined).size).toBe(players.length);
+          expect(allCombined).toHaveLength(players.length);
+          expect(new Set(players.map((p) => p.playerId))).toEqual(new Set(allCombined));
+
+          for (const sId of scheduledIds) {
+            const sPlayer = playerById.get(sId);
+            expect(sPlayer).toBeDefined();
+            if (!sPlayer) {
+              continue;
+            }
+            for (const byeId of result.poolByePlayerIds) {
+              const bPlayer = playerById.get(byeId);
+              expect(bPlayer).toBeDefined();
+              if (bPlayer) {
+                expect(compareExpectedPoolPriority(sPlayer, bPlayer)).toBeLessThan(0);
+              }
             }
           }
         }
@@ -194,6 +291,7 @@ describe("auto-suggest property invariants", () => {
         const shuffledPlayers = shuffleWithSeed(players, scenario.shuffleWeights);
         const shuffledResult = generateAutoSuggestPoolLineup({
           discipline: scenario.discipline,
+          genderCategory: scenario.genderCategory,
           courtSlots,
           yesPlayers: shuffledPlayers,
           partnerCounts,
@@ -229,6 +327,7 @@ describe("auto-suggest property invariants", () => {
             name: `TeamPlayer ${idx + 1}`,
             skillLabel: spec.skillLabel,
             teamId: `team-${(spec.sideAssignment % activeTeamCount) + 1}`,
+            gender: spec.gender,
             matchesPlayed: spec.matchesPlayed,
             hadByeOnPreviousDay: false,
             totalByes: 0,
@@ -238,12 +337,14 @@ describe("auto-suggest property invariants", () => {
 
         const lines = generateAutoSuggestTeamLineup({
           discipline: scenario.discipline,
+          genderCategory: scenario.genderCategory,
           linesPerMatch: scenario.linesPerMatch,
           teamMatches,
           yesPlayers,
         });
 
         const slotsPerSide = scenario.discipline === "singles" ? 1 : 2;
+        const isMixed = scenario.genderCategory === "mixed" && scenario.discipline === "doubles";
         expect(lines).toHaveLength(scenario.teamMatchCount * scenario.linesPerMatch);
 
         const teamMatchById = new Map(teamMatches.map((tm) => [tm.teamMatchId, tm]));
@@ -260,6 +361,18 @@ describe("auto-suggest property invariants", () => {
 
           expect(line.sideAPlayerIds).toHaveLength(slotsPerSide);
           expect(line.sideBPlayerIds).toHaveLength(slotsPerSide);
+
+          if (isMixed) {
+            // Every Line side is one Man and one Woman at most; Not set Players never appear.
+            for (const side of [line.sideAPlayerIds, line.sideBPlayerIds]) {
+              const genders = side.flatMap((id) =>
+                id === null ? [] : [playerById.get(id)?.gender],
+              );
+              expect(genders).not.toContain("not_set");
+              expect(genders.filter((g) => g === "man").length).toBeLessThanOrEqual(1);
+              expect(genders.filter((g) => g === "woman").length).toBeLessThanOrEqual(1);
+            }
+          }
 
           for (const id of line.sideAPlayerIds) {
             if (id === null) {
@@ -288,26 +401,32 @@ describe("auto-suggest property invariants", () => {
 
         for (const tm of teamMatches) {
           for (const teamId of [tm.teamAId, tm.teamBId]) {
-            const roster = yesPlayers.filter((p) => p.teamId === teamId);
             const selected = selectedByTeam.get(teamId) ?? new Set<string>();
-            let maxSelectedPlayed = -1;
-            let minUnselectedPlayed = Number.POSITIVE_INFINITY;
-            for (const p of roster) {
-              if (selected.has(p.playerId)) {
-                if (p.matchesPlayed > maxSelectedPlayed) {
-                  maxSelectedPlayed = p.matchesPlayed;
+            // Mixed selects each gender separately, so fairness only compares within a gender.
+            for (const gender of isMixed ? (["man", "woman"] as const) : ([null] as const)) {
+              const roster = yesPlayers.filter(
+                (p) => p.teamId === teamId && (gender === null || p.gender === gender),
+              );
+              let maxSelectedPlayed = -1;
+              let minUnselectedPlayed = Number.POSITIVE_INFINITY;
+              for (const p of roster) {
+                if (selected.has(p.playerId)) {
+                  if (p.matchesPlayed > maxSelectedPlayed) {
+                    maxSelectedPlayed = p.matchesPlayed;
+                  }
+                } else if (p.matchesPlayed < minUnselectedPlayed) {
+                  minUnselectedPlayed = p.matchesPlayed;
                 }
-              } else if (p.matchesPlayed < minUnselectedPlayed) {
-                minUnselectedPlayed = p.matchesPlayed;
               }
+              expect(maxSelectedPlayed).toBeLessThanOrEqual(minUnselectedPlayed);
             }
-            expect(maxSelectedPlayed).toBeLessThanOrEqual(minUnselectedPlayed);
           }
         }
 
         const shuffledPlayers = shuffleWithSeed(yesPlayers, scenario.shuffleWeights);
         const shuffledLines = generateAutoSuggestTeamLineup({
           discipline: scenario.discipline,
+          genderCategory: scenario.genderCategory,
           linesPerMatch: scenario.linesPerMatch,
           teamMatches,
           yesPlayers: shuffledPlayers,

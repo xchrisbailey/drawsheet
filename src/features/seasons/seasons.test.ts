@@ -592,11 +592,15 @@ describe("seasons, league days, rosters & season rollover application seam", () 
       return;
     }
 
+    // Player gender is Organizer-only; the public Season view never carries it.
+    expect(JSON.stringify(publicView)).not.toContain('"gender":');
+
     expect(publicView.league).toEqual({
       id: league.id,
       name: "Pacific Coast Doubles",
       discipline: "doubles",
       format: "team",
+      genderCategory: "open",
       timezone: "America/Los_Angeles",
       defaultVenue: "Bayview Club",
     });

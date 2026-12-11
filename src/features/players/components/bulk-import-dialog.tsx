@@ -21,12 +21,13 @@ import {
   previewBulkImportPlayersFn,
 } from "#/features/players/players.functions.ts";
 import type { BulkImportPreview } from "#/features/players/players.server.ts";
+import { formatPlayerGender } from "#/features/players/player-gender.ts";
 import { toAppError } from "#/server/errors.ts";
 
 const SAMPLE_PLACEHOLDER = [
-  "Name, Email, Phone, Skill",
-  "Alice Mercer, alice@example.com, 555-201-0001, 4.0",
-  "Bob Carter, bob@example.com, , 3.5",
+  "Name, Email, Phone, Skill, Gender",
+  "Alice Mercer, alice@example.com, 555-201-0001, 4.0, Woman",
+  "Bob Carter, bob@example.com, , 3.5, ",
 ].join("\n");
 
 export function BulkImportDialog({
@@ -146,8 +147,8 @@ function BulkImportBody({
       <div className="flex flex-col gap-1">
         <DialogTitle>Bulk import Players</DialogTitle>
         <DialogDescription>
-          Paste spreadsheet rows or upload a CSV (Name, Email, Phone, Skill). Preview duplicates and
-          errors before importing.
+          Paste spreadsheet rows or upload a CSV (Name, Email, Phone, Skill, Gender). Preview
+          duplicates and errors before importing.
         </DialogDescription>
       </div>
 
@@ -211,8 +212,9 @@ function BulkImportBody({
           />
           <FieldDescription>
             Comma- or tab-separated columns in{" "}
-            <span className="font-mono">Name, Email, Phone, Skill</span> order (header row
-            optional).
+            <span className="font-mono">Name, Email, Phone, Skill, Gender</span> order (header row
+            optional). Gender accepts M, Man, Male, W, F, Woman or Female; leave it blank for Not
+            set.
           </FieldDescription>
         </Field>
 
@@ -270,6 +272,9 @@ function BulkImportBody({
                           {row.skillLabel}
                         </span>
                       ) : null}
+                      <span className="rounded-full bg-bg-subtle px-2 py-1 text-caption text-text-muted">
+                        {formatPlayerGender(row.gender)}
+                      </span>
                     </div>
 
                     {row.status === "ready" ? (

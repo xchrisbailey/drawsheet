@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { GENDER_CATEGORIES } from "#/server/schema.ts";
 import { feeInputSchema } from "./fees.ts";
 
 const TIMEZONES: ReadonlyArray<string> = (() => {
@@ -38,6 +39,8 @@ export const leagueInputSchema = z
     name: z.string().trim().min(1, "Enter a League name.").max(100, "League name is too long."),
     discipline: z.enum(["singles", "doubles"]),
     format: z.enum(["team", "pool"]),
+    // Optional so existing callers keep defaulting to Open; the server resolves it.
+    genderCategory: z.enum(GENDER_CATEGORIES).optional(),
     timezone: z
       .string()
       .trim()
@@ -90,6 +93,14 @@ export const leagueInputSchema = z
         code: "custom",
         path: ["defaultReminderDaysBefore"],
         message: "Reminder days before cannot exceed ask days before.",
+      });
+    }
+
+    if (data.discipline === "singles" && data.genderCategory === "mixed") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["genderCategory"],
+        message: "Mixed is only available for doubles Leagues.",
       });
     }
 

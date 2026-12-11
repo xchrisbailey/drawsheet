@@ -640,3 +640,359 @@ describe("auto-suggest draft generator & pool bye priority", () => {
     expect(tm2.teamMatches.length).toBeGreaterThanOrEqual(1);
   });
 });
+
+type GenderCategory = "open" | "mens" | "womens" | "mixed";
+type PlayerGender = "man" | "woman" | "not_set";
+
+type GenderPoolSetup = {
+  league: Awaited<ReturnType<TestHarness["createLeague"]>>;
+  season: Awaited<ReturnType<TestHarness["createSeason"]>>;
+  players: Array<{ id: string; name: string; gender: PlayerGender; magicToken: string | null }>;
+  genderById: Map<string, PlayerGender>;
+};
+
+async function setupGenderPoolLeague(
+  harness: TestHarness,
+  leagueName: string,
+  category: GenderCategory,
+  roster: { men: number; women: number; notSet: number },
+  courtCount: number,
+): Promise<GenderPoolSetup> {
+  const courtSlots = Array.from({ length: courtCount }, (_, idx) => ({
+    court: `Court ${idx + 1}`,
+    startTime: "18:30",
+  }));
+
+  const league = await harness.createLeague({
+    name: leagueName,
+    discipline: "doubles",
+    format: "pool",
+    genderCategory: category,
+    timezone: "America/New_York",
+    defaultVenue: "Oakridge Tennis Center",
+    defaultCourtSlots: courtSlots,
+    teamLinesPerMatch: null,
+    teamStandingsMode: null,
+    defaultAskDaysBefore: 5,
+    defaultReminderDaysBefore: 2,
+  });
+
+  const season = await harness.createSeason(league.id, {
+    name: "Spring 2026",
+    startDate: "2026-05-07",
+    endDate: "2026-06-11",
+    scheduleGenerator: { weekdays: [4], intervalWeeks: 1 },
+  });
+
+  const players: Array<{
+    id: string;
+    name: string;
+    gender: PlayerGender;
+    magicToken: string | null;
+  }> = [];
+  const specs: Array<{ prefix: string; gender: PlayerGender; count: number }> = [
+    { prefix: "Man", gender: "man", count: roster.men },
+    { prefix: "Woman", gender: "woman", count: roster.women },
+    { prefix: "Unset", gender: "not_set", count: roster.notSet },
+  ];
+  for (const spec of specs) {
+    for (let i = 1; i <= spec.count; i += 1) {
+      const p = await harness.createPlayer(league.id, {
+        name: `${spec.prefix} ${String(i).padStart(2, "0")}`,
+        email: `${spec.prefix.toLowerCase()}${i}-${league.id}@example.com`,
+        preferredChannel: "email",
+        gender: spec.gender,
+      });
+      players.push({ id: p.id, name: p.name, gender: spec.gender, magicToken: p.magicToken });
+    }
+  }
+
+  await harness.enrollPoolPlayers(
+    league.id,
+    season.season.id,
+    players.map((p) => p.id),
+  );
+
+  return {
+    league,
+    season,
+    players,
+    genderById: new Map(players.map((p) => [p.id, p.gender])),
+  };
+}
+
+function filledMatchSides(
+  draft: Awaited<ReturnType<TestHarness["autoSuggestDraftLineup"]>>,
+): Array<Array<string | null>> {
+  return draft.poolMatches
+    .map((m) => [
+      ...m.sideASlots.map((s) => s.player?.id ?? null),
+      ...m.sideBSlots.map((s) => s.player?.id ?? null),
+    ])
+    .filter((ids) => ids.every((id) => id !== null));
+}
+
+function sideGenders(
+  side: Array<{ player: { id: string } | null }>,
+  genderById: Map<string, PlayerGender>,
+): Array<PlayerGender> {
+  return side.map((s) => must(genderById.get(must(s.player?.id))));
+}
+
+async function signUpOrganizer(h: TestHarness) {
+  await h.signUp({
+    name: "Claire Vance",
+    email: "claire@clubtennis.org",
+    password: "topspin-lob-99",
+  });
+}
+
+describe("auto-suggest Mixed gender rules", () => {
+  let harness: TestHarness | undefined;
+
+  afterEach(() => {
+    harness?.close();
+    harness = undefined;
+  });
+
+  it("drafts one Man and one Woman per side in a balanced Mixed pool", async () => {
+    harness = createTestHarness({ now: "2026-05-01T14:00:00.000Z" });
+    await signUpOrganizer(harness);
+    const setup = await setupGenderPoolLeague(
+      harness,
+      "Mixed Balanced",
+      "mixed",
+      { men: 4, women: 4, notSet: 0 },
+      2,
+    );
+    const day = setup.season.leagueDays[0];
+    const anon = harness.createVisitor();
+    for (const p of setup.players) {
+      await anon.submitPlayerAvailability(must(p.magicToken), day.id, "yes");
+    }
+
+    const draft = await harness.autoSuggestDraftLineup(
+      setup.league.id,
+      setup.season.season.id,
+      day.id,
+    );
+
+    expect(filledMatchSides(draft)).toHaveLength(2);
+    for (const m of draft.poolMatches) {
+      expect(sideGenders(m.sideASlots, setup.genderById).sort()).toEqual(["man", "woman"]);
+      expect(sideGenders(m.sideBSlots, setup.genderById).sort()).toEqual(["man", "woman"]);
+    }
+    expect(draft.poolByes).toHaveLength(0);
+  });
+
+  it("fills a spare court with men's doubles from the larger surplus, and gives the rest Byes, when short of Women", async () => {
+    harness = createTestHarness({ now: "2026-05-01T14:00:00.000Z" });
+    await signUpOrganizer(harness);
+    const setup = await setupGenderPoolLeague(
+      harness,
+      "Mixed Short Women",
+      "mixed",
+      { men: 9, women: 5, notSet: 0 },
+      4,
+    );
+    const day = setup.season.leagueDays[0];
+    const anon = harness.createVisitor();
+    for (const p of setup.players) {
+      await anon.submitPlayerAvailability(must(p.magicToken), day.id, "yes");
+    }
+
+    const draft = await harness.autoSuggestDraftLineup(
+      setup.league.id,
+      setup.season.season.id,
+      day.id,
+    );
+
+    // 9 Men and 5 Women on 4 courts: 2 mixed matches, 1 men's doubles, 1 empty court.
+    expect(filledMatchSides(draft)).toHaveLength(3);
+    const fullyMixed = draft.poolMatches
+      .filter((m) => [...m.sideASlots, ...m.sideBSlots].every((s) => s.player))
+      .filter(
+        (m) =>
+          sideGenders(m.sideASlots, setup.genderById).sort().join() === "man,woman" &&
+          sideGenders(m.sideBSlots, setup.genderById).sort().join() === "man,woman",
+      );
+    expect(fullyMixed).toHaveLength(2);
+
+    const sameGender = filledMatchSides(draft).filter((ids) => {
+      const genders = ids.map((id) => must(setup.genderById.get(must(id))));
+      return genders.every((g) => g === genders[0]);
+    });
+    expect(sameGender).toHaveLength(1);
+    for (const id of sameGender[0]) {
+      expect(setup.genderById.get(must(id))).toBe("man");
+    }
+
+    expect(draft.poolByes).toHaveLength(2);
+    const byeGenders = draft.poolByes.map((b) => must(setup.genderById.get(b.playerId))).sort();
+    expect(byeGenders).toEqual(["man", "woman"]);
+  });
+
+  it("leaves Players whose gender is Not set out of Mixed matches and Byes", async () => {
+    harness = createTestHarness({ now: "2026-05-01T14:00:00.000Z" });
+    await signUpOrganizer(harness);
+    const setup = await setupGenderPoolLeague(
+      harness,
+      "Mixed With Unset",
+      "mixed",
+      { men: 4, women: 4, notSet: 1 },
+      2,
+    );
+    const day = setup.season.leagueDays[0];
+    const anon = harness.createVisitor();
+    for (const p of setup.players) {
+      await anon.submitPlayerAvailability(must(p.magicToken), day.id, "yes");
+    }
+
+    const draft = await harness.autoSuggestDraftLineup(
+      setup.league.id,
+      setup.season.season.id,
+      day.id,
+    );
+
+    const unsetIds = setup.players.filter((p) => p.gender === "not_set").map((p) => p.id);
+    expect(unsetIds).toHaveLength(1);
+    const placedIds = draft.poolMatches.flatMap((m) =>
+      [...m.sideASlots, ...m.sideBSlots].flatMap((s) => (s.player?.id ? [s.player.id] : [])),
+    );
+    for (const id of unsetIds) {
+      expect(placedIds).not.toContain(id);
+      expect(draft.poolByes.map((b) => b.playerId)).not.toContain(id);
+    }
+    expect(placedIds).toHaveLength(8);
+    expect(draft.poolByes).toHaveLength(0);
+  });
+
+  it("leaves an open spot on a Mixed Team Line when a Team is short on Women", async () => {
+    harness = createTestHarness({ now: "2026-05-01T14:00:00.000Z" });
+    await signUpOrganizer(harness);
+
+    const league = await harness.createLeague({
+      name: "Mixed Team",
+      discipline: "doubles",
+      format: "team",
+      genderCategory: "mixed",
+      timezone: "America/New_York",
+      defaultVenue: "Oakridge Tennis Center",
+      defaultCourtSlots: [
+        { court: "Court 1", startTime: "18:30" },
+        { court: "Court 2", startTime: "19:45" },
+      ],
+      teamLinesPerMatch: 2,
+      teamStandingsMode: "team_match_wins",
+      defaultAskDaysBefore: 5,
+      defaultReminderDaysBefore: 2,
+    });
+    const season = await harness.createSeason(league.id, {
+      name: "Spring 2026",
+      startDate: "2026-05-06",
+      endDate: "2026-05-27",
+      scheduleGenerator: { weekdays: [3], intervalWeeks: 1 },
+    });
+    const teamA = await harness.createTeam(league.id, season.season.id, "Alpha");
+    const teamB = await harness.createTeam(league.id, season.season.id, "Beta");
+
+    const create = async (
+      teamId: string,
+      name: string,
+      gender: PlayerGender,
+      skillLabel: string,
+    ) => {
+      const p = await harness!.createPlayer(league.id, {
+        name,
+        email: `${name.toLowerCase().replaceAll(" ", "-")}@example.com`,
+        preferredChannel: "email",
+        skillLabel,
+        gender,
+      });
+      await harness!.assignPlayerToTeam(league.id, season.season.id, teamId, p.id);
+      return p;
+    };
+
+    const aManTop = await create(teamA.id, "Adam Alpha", "man", "4.5");
+    const aManLow = await create(teamA.id, "Ari Alpha", "man", "3.5");
+    const aWoman = await create(teamA.id, "Ava Alpha", "woman", "4.0");
+    const aUnset = await create(teamA.id, "Ash Alpha", "not_set", "5.0");
+    const bManTop = await create(teamB.id, "Bob Beta", "man", "4.0");
+    const bManLow = await create(teamB.id, "Ben Beta", "man", "3.0");
+    const bWomanTop = await create(teamB.id, "Bea Beta", "woman", "4.5");
+    const bWomanLow = await create(teamB.id, "Brie Beta", "woman", "3.5");
+
+    const day = season.leagueDays[0];
+    await harness.createTeamMatch(league.id, season.season.id, {
+      leagueDayId: day.id,
+      teamAId: teamA.id,
+      teamBId: teamB.id,
+    });
+    const anon = harness.createVisitor();
+    for (const p of [aManTop, aManLow, aWoman, aUnset, bManTop, bManLow, bWomanTop, bWomanLow]) {
+      await anon.submitPlayerAvailability(must(p.magicToken), day.id, "yes");
+    }
+
+    const draft = await harness.autoSuggestDraftLineup(league.id, season.season.id, day.id);
+    const lines = must(draft.teamMatches[0]).lines;
+    expect(lines).toHaveLength(2);
+
+    // Skill-ordered, paired index-wise; Alpha is short one Woman, so Line 2 keeps an open spot.
+    expect(lines[0].sideASlots.map((s) => s.player?.id ?? null)).toEqual([aManTop.id, aWoman.id]);
+    expect(lines[1].sideASlots.map((s) => s.player?.id ?? null)).toEqual([aManLow.id, null]);
+    expect(lines[0].sideBSlots.map((s) => s.player?.id ?? null)).toEqual([
+      bManTop.id,
+      bWomanTop.id,
+    ]);
+    expect(lines[1].sideBSlots.map((s) => s.player?.id ?? null)).toEqual([
+      bManLow.id,
+      bWomanLow.id,
+    ]);
+
+    const placedIds = lines.flatMap((l) =>
+      [...l.sideASlots, ...l.sideBSlots].flatMap((s) => (s.player?.id ? [s.player.id] : [])),
+    );
+    expect(placedIds).not.toContain(aUnset.id);
+  });
+
+  it("leaves Open and Women's Leagues unchanged, placing every Yes Player regardless of gender", async () => {
+    harness = createTestHarness({ now: "2026-05-01T14:00:00.000Z" });
+    await signUpOrganizer(harness);
+
+    const run = async (category: GenderCategory) => {
+      const setup = await setupGenderPoolLeague(
+        harness!,
+        `Labels Only ${category}`,
+        category,
+        { men: 2, women: 2, notSet: 0 },
+        1,
+      );
+      const day = setup.season.leagueDays[0];
+      const anon = harness!.createVisitor();
+      for (const p of setup.players) {
+        await anon.submitPlayerAvailability(must(p.magicToken), day.id, "yes");
+      }
+      const draft = await harness!.autoSuggestDraftLineup(
+        setup.league.id,
+        setup.season.season.id,
+        day.id,
+      );
+      const layout = draft.poolMatches.map((m) => [
+        sideGenders(m.sideASlots, setup.genderById),
+        sideGenders(m.sideBSlots, setup.genderById),
+      ]);
+      return { draft, layout };
+    };
+
+    const open = await run("open");
+    const womens = await run("womens");
+
+    for (const { draft } of [open, womens]) {
+      expect(draft.poolByes).toHaveLength(0);
+      expect(filledMatchSides(draft)).toHaveLength(1);
+    }
+    // Gender is never a constraint outside Mixed: a side of two Men is left alone.
+    expect(open.layout[0][0]).toEqual(["man", "man"]);
+    expect(womens.layout).toEqual(open.layout);
+  });
+});

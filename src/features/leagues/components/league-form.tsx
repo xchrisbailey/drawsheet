@@ -38,6 +38,7 @@ import {
 import { nextCourtName } from "#/features/leagues/court-slots.ts";
 import { isFeeField, NO_FEE } from "#/features/leagues/fees.ts";
 import { FeeFields } from "#/features/leagues/components/fee-fields.tsx";
+import { isGenderCategory } from "#/features/leagues/gender-category.ts";
 import type { LeagueInput } from "#/features/leagues/leagues.schema.ts";
 import {
   isValidIanaTimeZone,
@@ -101,6 +102,7 @@ export function LeagueForm({
     name: "",
     discipline: "doubles",
     format: "team",
+    genderCategory: "open",
     timezone: defaultBrowserTimezone(),
     defaultVenue: "",
     defaultCourtSlots: [
@@ -229,6 +231,12 @@ export function LeagueForm({
                         }
                         if (next === "singles" || next === "doubles") {
                           field.handleChange(next satisfies LeagueDiscipline);
+                          if (
+                            next === "singles" &&
+                            form.getFieldValue("genderCategory") === "mixed"
+                          ) {
+                            form.setFieldValue("genderCategory", "open");
+                          }
                           setSavedNotice(false);
                         }
                       }}
@@ -240,7 +248,7 @@ export function LeagueForm({
                     <FieldDescription>
                       {lockStructure
                         ? "Locked once a Season exists for this League."
-                        : "Leagues are strictly singles or doubles—never mixed."}
+                        : "Leagues are strictly singles or doubles."}
                     </FieldDescription>
                     {serverError?.field === "discipline" ? (
                       <FieldError match>{serverError.message}</FieldError>
@@ -295,6 +303,47 @@ export function LeagueForm({
                 )}
               </form.Field>
             </div>
+
+            <form.Subscribe selector={(state) => state.values.discipline}>
+              {(discipline) => (
+                <form.Field name="genderCategory">
+                  {(field) => (
+                    <Field
+                      name={field.name}
+                      invalid={serverError?.field === "genderCategory" ? true : undefined}
+                    >
+                      <FieldLabel>Gender Category</FieldLabel>
+                      <SegmentedControl
+                        value={field.state.value ?? "open"}
+                        onValueChange={(next) => {
+                          if (isGenderCategory(next)) {
+                            field.handleChange(next);
+                            setSavedNotice(false);
+                            if (serverError) {
+                              setServerError(null);
+                            }
+                          }
+                        }}
+                      >
+                        <SegmentedControlIndicator />
+                        <SegmentedControlItem value="open">Open</SegmentedControlItem>
+                        <SegmentedControlItem value="mens">Men&apos;s</SegmentedControlItem>
+                        <SegmentedControlItem value="womens">Women&apos;s</SegmentedControlItem>
+                        {discipline === "doubles" ? (
+                          <SegmentedControlItem value="mixed">Mixed</SegmentedControlItem>
+                        ) : null}
+                      </SegmentedControl>
+                      <FieldDescription>
+                        Mixed pairs one man with one woman on each side. Open has no pairing rule.
+                      </FieldDescription>
+                      {serverError?.field === "genderCategory" ? (
+                        <FieldError match>{serverError.message}</FieldError>
+                      ) : null}
+                    </Field>
+                  )}
+                </form.Field>
+              )}
+            </form.Subscribe>
 
             <form.Subscribe selector={(state) => state.values.format}>
               {(format) =>

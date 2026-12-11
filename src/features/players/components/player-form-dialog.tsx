@@ -17,6 +17,11 @@ import {
   SegmentedControlItem,
 } from "#/components/ui/segmented-control.tsx";
 import { createPlayerFn, updatePlayerFn } from "#/features/players/players.functions.ts";
+import {
+  formatPlayerGender,
+  isPlayerGender,
+  PLAYER_GENDERS,
+} from "#/features/players/player-gender.ts";
 import { playerInputSchema } from "#/features/players/players.schema.ts";
 import type { OrganizerPlayer } from "#/features/players/players.server.ts";
 import { toAppError } from "#/server/errors.ts";
@@ -82,6 +87,7 @@ function PlayerFormBody({
       phone: editingPlayer?.phone ?? "",
       preferredChannel: editingPlayer?.preferredChannel ?? "email",
       skillLabel: editingPlayer?.skillLabel ?? "",
+      gender: editingPlayer?.gender ?? "not_set",
       isSubList: editingPlayer?.isSubList ?? defaultIsSubList,
     },
     onSubmit: async ({ value }) => {
@@ -261,6 +267,33 @@ function PlayerFormBody({
               {fieldErrors.skillLabel ? (
                 <FieldError match>{fieldErrors.skillLabel}</FieldError>
               ) : null}
+            </Field>
+          )}
+        </form.Field>
+
+        <form.Field name="gender">
+          {(field) => (
+            <Field name={field.name}>
+              <FieldLabel>Gender</FieldLabel>
+              <SegmentedControl
+                value={field.state.value}
+                onValueChange={(next) => {
+                  if (isPlayerGender(next)) {
+                    field.handleChange(next);
+                  }
+                }}
+              >
+                <SegmentedControlIndicator />
+                {PLAYER_GENDERS.map((gender) => (
+                  <SegmentedControlItem key={gender} value={gender}>
+                    {formatPlayerGender(gender)}
+                  </SegmentedControlItem>
+                ))}
+              </SegmentedControl>
+              <FieldDescription>
+                Only Organizers see Player gender. Mixed Leagues use it to pair one Man and one
+                Woman on each side.
+              </FieldDescription>
             </Field>
           )}
         </form.Field>

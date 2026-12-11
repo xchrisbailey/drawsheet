@@ -10,7 +10,10 @@ function must<T>(value: T | null | undefined, label = "value"): T {
   return value;
 }
 
-async function setupTeamScenario(harness: TestHarness) {
+async function setupTeamScenario(
+  harness: TestHarness,
+  options: { genderCategory?: "open" | "mens" | "womens" | "mixed" } = {},
+) {
   await harness.signUp({
     name: "Claire Vance",
     email: "claire@clubtennis.org",
@@ -31,6 +34,7 @@ async function setupTeamScenario(harness: TestHarness) {
     teamStandingsMode: "team_match_wins",
     defaultAskDaysBefore: 5,
     defaultReminderDaysBefore: 2,
+    genderCategory: options.genderCategory,
   });
 
   const season = await harness.createSeason(league.id, {
@@ -82,6 +86,7 @@ async function setupTeamScenario(harness: TestHarness) {
     skillLabel: "4.0",
     preferredChannel: "email",
     isSubList: true,
+    gender: "woman",
   });
 
   const subListDan = await harness.createPlayer(league.id, {
@@ -90,6 +95,7 @@ async function setupTeamScenario(harness: TestHarness) {
     skillLabel: "3.5",
     preferredChannel: "sms",
     isSubList: true,
+    gender: "man",
   });
 
   const day1 = season.leagueDays[0];
@@ -406,6 +412,75 @@ describe("sub workflows: direct assignment, guest subs & 1-to-1 invites", () => 
     } finally {
       poolHarness.close();
     }
+  });
+
+  it("shows the League's Gender Category on a Sub invite", async () => {
+    harness = createTestHarness({ now: "2026-05-01T14:00:00.000Z" });
+    const setup = await setupTeamScenario(harness, { genderCategory: "mixed" });
+    const initial = await harness.getLeagueDayLineup(
+      setup.league.id,
+      setup.season.season.id,
+      setup.day1.id,
+    );
+    const tmId = initial.teamMatches[0].id;
+
+    await harness.saveDraftLineup(setup.league.id, setup.season.season.id, setup.day1.id, {
+      teamLines: [
+        {
+          teamMatchId: tmId,
+          lineNumber: 1,
+          court: "Court 1",
+          startTime: "18:30",
+          sideAPlayerIds: [setup.playersA[0].id, setup.playersA[1].id],
+          sideBPlayerIds: [setup.playersB[0].id, setup.playersB[1].id],
+        },
+        {
+          teamMatchId: tmId,
+          lineNumber: 2,
+          court: "Court 2",
+          startTime: "19:45",
+          sideAPlayerIds: [setup.playersA[2].id, setup.playersA[3].id],
+          sideBPlayerIds: [setup.playersB[2].id, setup.playersB[3].id],
+        },
+      ],
+    });
+    await harness.publishLeagueDayLineup(setup.league.id, setup.season.season.id, setup.day1.id);
+
+    const anon = harness.createVisitor();
+    await anon.submitPlayerAvailability(must(setup.playersA[2].magicToken), setup.day1.id, "no");
+
+    const needsSub = await harness.getLeagueDayLineup(
+      setup.league.id,
+      setup.season.season.id,
+      setup.day1.id,
+    );
+    const openSlotId = must(needsSub.needsSubSlots[0]?.slotId);
+    const invite = await harness.sendSubInvite(
+      setup.league.id,
+      setup.season.season.id,
+      setup.day1.id,
+      {
+        slotTarget: { kind: "slot_id", slotId: openSlotId },
+        subPlayerId: setup.subListEve.id,
+      },
+    );
+
+    const view = await anon.getSubInviteByToken(invite.token);
+    if (view.status !== "pending") {
+      throw new Error(`Expected a pending Sub invite, got ${view.status}`);
+    }
+    expect(view.summary?.genderCategory).toBe("mixed");
+    // Organizer-side Sub candidates carry gender so the dialog can suggest a needed Sub...
+    expect(needsSub.subCandidates.find((c) => c.playerId === setup.subListEve.id)?.gender).toBe(
+      "woman",
+    );
+    expect(needsSub.subCandidates.find((c) => c.playerId === setup.subListDan.id)?.gender).toBe(
+      "man",
+    );
+    // ...but Player gender stays out of the Sub invite and the Player portal.
+    expect(JSON.stringify(view)).not.toContain('"gender":');
+    const portal = await anon.getPlayerPortalByToken(must(setup.playersA[0].magicToken));
+    expect(JSON.stringify(portal)).not.toContain('"gender":');
   });
 
   it("enforces one active pending 1-to-1 Sub invite per slot and atomically cancels superseded invites", async () => {

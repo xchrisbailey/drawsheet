@@ -6,6 +6,7 @@ import { AppError } from "#/server/errors.ts";
 import { hashToken } from "#/server/tokens.ts";
 import type {
   CourtSlot,
+  GenderCategory,
   LeagueDiscipline,
   LeagueFormat,
   TeamStandingsMode,
@@ -20,6 +21,7 @@ export type LeagueSummary = {
   name: string;
   discipline: LeagueDiscipline;
   format: LeagueFormat;
+  genderCategory: GenderCategory;
   timezone: string;
   defaultVenue: string;
   defaultCourtSlots: Array<CourtSlot>;
@@ -121,6 +123,7 @@ export async function listOrganizerLeagues(
     name: row.name,
     discipline: row.discipline,
     format: row.format,
+    genderCategory: row.genderCategory,
     timezone: row.timezone,
     defaultVenue: row.defaultVenue,
     defaultCourtSlots: row.defaultCourtSlots,
@@ -187,6 +190,7 @@ export async function getLeagueDetail(
     name: found.name,
     discipline: found.discipline,
     format: found.format,
+    genderCategory: found.genderCategory,
     timezone: found.timezone,
     defaultVenue: found.defaultVenue,
     defaultCourtSlots: found.defaultCourtSlots,
@@ -225,6 +229,7 @@ export async function createLeague(
         name: input.name,
         discipline: input.discipline,
         format: input.format,
+        genderCategory: input.genderCategory ?? "open",
         timezone: input.timezone,
         defaultVenue: input.defaultVenue,
         defaultCourtSlots: input.defaultCourtSlots,
@@ -283,6 +288,15 @@ export async function updateLeague(
   const teamStandingsMode = input.format === "team" ? (input.teamStandingsMode ?? null) : null;
   // An omitted Fee means "leave it alone"; only an explicit Fee replaces the stored one.
   const fee = input.fee === undefined ? leagueFeeFromRow(existing) : input.fee;
+  // Likewise an omitted Gender Category keeps the stored one.
+  const genderCategory = input.genderCategory ?? existing.genderCategory;
+  if (genderCategory === "mixed" && input.discipline === "singles") {
+    throw new AppError(
+      "VALIDATION",
+      "Mixed is only available for doubles Leagues.",
+      "genderCategory",
+    );
+  }
 
   await db
     .update(league)
@@ -290,6 +304,7 @@ export async function updateLeague(
       name: input.name,
       discipline: input.discipline,
       format: input.format,
+      genderCategory,
       timezone: input.timezone,
       defaultVenue: input.defaultVenue,
       defaultCourtSlots: input.defaultCourtSlots,

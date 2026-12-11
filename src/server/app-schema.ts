@@ -11,6 +11,10 @@ import { user } from "./auth-schema.ts";
 
 export type LeagueDiscipline = "singles" | "doubles";
 export type LeagueFormat = "team" | "pool";
+export const GENDER_CATEGORIES = ["open", "mens", "womens", "mixed"] as const;
+export type GenderCategory = (typeof GENDER_CATEGORIES)[number];
+export const PLAYER_GENDERS = ["man", "woman", "not_set"] as const;
+export type PlayerGender = (typeof PLAYER_GENDERS)[number];
 export const FEE_KINDS = ["none", "season", "per_play"] as const;
 export type FeeKind = (typeof FEE_KINDS)[number];
 export type TeamStandingsMode = "team_match_wins" | "total_line_wins";
@@ -48,6 +52,7 @@ export const league = sqliteTable("league", {
   name: text("name").notNull(),
   discipline: text("discipline", { enum: ["singles", "doubles"] }).notNull(),
   format: text("format", { enum: ["team", "pool"] }).notNull(),
+  genderCategory: text("gender_category", { enum: GENDER_CATEGORIES }).notNull().default("open"),
   timezone: text("timezone").notNull(),
   defaultVenue: text("default_venue").notNull(),
   defaultCourtSlots: text("default_court_slots", { mode: "json" })
@@ -122,6 +127,7 @@ export const player = sqliteTable(
       .notNull()
       .default("email"),
     skillLabel: text("skill_label"),
+    gender: text("gender", { enum: PLAYER_GENDERS }).notNull().default("not_set"),
     isSubList: integer("is_sub_list", { mode: "boolean" }).notNull().default(false),
     isGuest: integer("is_guest", { mode: "boolean" }).notNull().default(false),
     active: integer("active", { mode: "boolean" }).notNull().default(true),

@@ -57,6 +57,7 @@ import {
   saveDraftLineupFn,
   updatePublishedLineupFn,
 } from "#/features/lineups/lineups.functions.ts";
+import { isMixedDoubles } from "#/features/leagues/gender-category.ts";
 import type { NotificationScope } from "#/features/lineups/lineups.schema.ts";
 import type {
   LeagueDayLineupDetail,
@@ -64,6 +65,12 @@ import type {
   PoolMatchLineup,
   TeamMatchLineup,
 } from "#/features/lineups/lineups.server.ts";
+import type {
+  GenderNeed,
+  MixedDraftMatch,
+  MixedWarning,
+} from "#/features/lineups/mixed-warnings.ts";
+import { computeMixedWarnings, neededGenderForSlot } from "#/features/lineups/mixed-warnings.ts";
 import {
   formatRainoutResultNotice,
   RainoutLeagueDayDialog,
@@ -77,10 +84,30 @@ import { SubWorkflowDialog } from "#/features/subs/components/sub-workflow-dialo
 import { cancelSubInviteFn } from "#/features/subs/subs.functions.ts";
 import type { SlotTarget } from "#/features/subs/subs.schema.ts";
 import { toAppError } from "#/server/errors.ts";
-import type { AvailabilityResponse, PlayerNotificationChannel } from "#/server/schema.ts";
+import type {
+  AvailabilityResponse,
+  PlayerGender,
+  PlayerNotificationChannel,
+} from "#/server/schema.ts";
 
 const UNASSIGNED_VALUE = "__unassigned__";
 const DEFAULT_SLOT_VALUE = "__default_slot__";
+
+/** The gender a Sub must be for an open slot, reusing the Mixed-pairing rule. */
+function neededGenderForSub(
+  playerIds: ReadonlyArray<string | null>,
+  playerGenderById: ReadonlyMap<string, PlayerGender>,
+  position: number,
+): GenderNeed | null {
+  return neededGenderForSlot(
+    playerIds.map((playerId) => ({
+      playerId,
+      playerName: null,
+      gender: playerId ? (playerGenderById.get(playerId) ?? null) : null,
+    })),
+    position,
+  );
+}
 
 const CHANNEL_LABELS: Record<PlayerNotificationChannel, string> = {
   email: "Email",
@@ -276,11 +303,43 @@ export function LeagueDayLineupWorkspace({
 
   const isCancelled = leagueDay.status === "cancelled";
   const isPublished = leagueDay.lineupStatus === "published";
+  const mixedDoubles = isMixedDoubles(league);
   const slotsPerSide = league.discipline === "singles" ? 1 : 2;
 
   const playerById = useMemo(
     () => new Map(availability.players.map((p) => [p.playerId, p])),
     [availability.players],
+  );
+
+  const slotPlayerInfoById = useMemo(() => {
+    const map = new Map<string, { name: string; gender: PlayerGender }>();
+    for (const p of availability.players) {
+      map.set(p.playerId, { name: p.name, gender: p.gender });
+    }
+    // A Sub filling a slot may not be on the roster, so the saved slot supplies their info too.
+    const remember = (slots: Array<LineupSlot>) => {
+      for (const s of slots) {
+        if (s.player) {
+          map.set(s.player.id, { name: s.player.name, gender: s.player.gender });
+        }
+      }
+    };
+    for (const tm of detail.teamMatches) {
+      for (const line of tm.lines) {
+        remember(line.sideASlots);
+        remember(line.sideBSlots);
+      }
+    }
+    for (const pm of detail.poolMatches) {
+      remember(pm.sideASlots);
+      remember(pm.sideBSlots);
+    }
+    return map;
+  }, [availability.players, detail.teamMatches, detail.poolMatches]);
+
+  const playerGenderById = useMemo(
+    () => new Map(Array.from(slotPlayerInfoById, ([id, info]) => [id, info.gender])),
+    [slotPlayerInfoById],
   );
 
   const placementMap = useMemo(() => {
@@ -342,6 +401,66 @@ export function LeagueDayLineupWorkspace({
       .map((id) => playerById.get(id))
       .filter((p): p is LeagueDayPlayerAvailability => Boolean(p && p.response === "no"));
   }, [playerById, scheduledPlayerIds]);
+
+  const mixedWarnings = useMemo(() => {
+    const toDraftSlot = (playerId: string | null) => ({
+      playerId,
+      playerName: playerId ? (slotPlayerInfoById.get(playerId)?.name ?? null) : null,
+      gender: playerId ? (slotPlayerInfoById.get(playerId)?.gender ?? null) : null,
+    });
+
+    const matches: Array<MixedDraftMatch> =
+      league.format === "team"
+        ? teamLines.map((line) => {
+            const tm = detail.teamMatches.find((m) => m.id === line.teamMatchId);
+            return {
+              key: `team:${line.teamMatchId}:${line.lineNumber}`,
+              label: tm ? `${tm.teamA.name} vs ${tm.teamB.name} · ${line.label}` : line.label,
+              sides: [
+                {
+                  side: "a" as const,
+                  label: tm?.teamA.name ?? "Side A",
+                  slots: line.sideAPlayerIds.map(toDraftSlot),
+                },
+                {
+                  side: "b" as const,
+                  label: tm?.teamB.name ?? "Side B",
+                  slots: line.sideBPlayerIds.map(toDraftSlot),
+                },
+              ],
+            };
+          })
+        : poolMatches.map((pm) => ({
+            key: `pool:${pm.key}`,
+            label: `${pm.court} (${formatCourtTimeShort(leagueDay.date, pm.startTime, league.timezone)})`,
+            sides: [
+              { side: "a" as const, label: "Side A", slots: pm.sideAPlayerIds.map(toDraftSlot) },
+              { side: "b" as const, label: "Side B", slots: pm.sideBPlayerIds.map(toDraftSlot) },
+            ],
+          }));
+
+    return computeMixedWarnings({
+      genderCategory: league.genderCategory,
+      discipline: league.discipline,
+      matches,
+      yesPlayers: availability.groups.yes.map((p) => ({
+        playerId: p.playerId,
+        name: p.name,
+        gender: p.gender,
+      })),
+    });
+  }, [
+    availability.groups.yes,
+    detail.teamMatches,
+    league.discipline,
+    league.format,
+    league.genderCategory,
+    league.timezone,
+    leagueDay.date,
+    poolMatches,
+    slotPlayerInfoById,
+    teamLines,
+  ]);
 
   const courtSlotItems = useMemo(() => {
     const items = [
@@ -1018,6 +1137,7 @@ export function LeagueDayLineupWorkspace({
                         slotTarget: { kind: "slot_id", slotId: alert.slotId },
                         pendingInvite: alert.pendingInvite,
                         droppedOutPlayerName: alert.droppedOutPlayerName,
+                        neededGender: alert.neededGender,
                       })
                     }
                   >
@@ -1051,6 +1171,11 @@ export function LeagueDayLineupWorkspace({
           </Button>
         </div>
       ) : null}
+
+      <WarningNotice
+        label="Players left out"
+        items={mixedWarnings?.unplaced.map((w) => w.message) ?? []}
+      />
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
         {/* Left column: Availability alongside Lineup */}
@@ -1291,6 +1416,13 @@ export function LeagueDayLineupWorkspace({
                                     slotTarget,
                                     pendingInvite: meta?.pendingInvite ?? null,
                                     droppedOutPlayerName: meta?.droppedOutPlayer?.name ?? null,
+                                    neededGender: mixedDoubles
+                                      ? neededGenderForSub(
+                                          line.sideAPlayerIds,
+                                          playerGenderById,
+                                          posIdx + 1,
+                                        )
+                                      : null,
                                   });
                                 }}
                                 onCancelPendingInvite={(inv) =>
@@ -1324,6 +1456,13 @@ export function LeagueDayLineupWorkspace({
                                     slotTarget,
                                     pendingInvite: meta?.pendingInvite ?? null,
                                     droppedOutPlayerName: meta?.droppedOutPlayer?.name ?? null,
+                                    neededGender: mixedDoubles
+                                      ? neededGenderForSub(
+                                          line.sideBPlayerIds,
+                                          playerGenderById,
+                                          posIdx + 1,
+                                        )
+                                      : null,
                                   });
                                 }}
                                 onCancelPendingInvite={(inv) =>
@@ -1331,6 +1470,12 @@ export function LeagueDayLineupWorkspace({
                                 }
                               />
                             </div>
+
+                            <MixedWarningsNotice
+                              warnings={
+                                mixedWarnings?.byMatch.get(`team:${tm.id}:${line.lineNumber}`) ?? []
+                              }
+                            />
 
                             {line.matchId ? (
                               <MatchScoreSummaryBar
@@ -1457,6 +1602,13 @@ export function LeagueDayLineupWorkspace({
                               slotTarget,
                               pendingInvite: meta?.pendingInvite ?? null,
                               droppedOutPlayerName: meta?.droppedOutPlayer?.name ?? null,
+                              neededGender: mixedDoubles
+                                ? neededGenderForSub(
+                                    pm.sideAPlayerIds,
+                                    playerGenderById,
+                                    posIdx + 1,
+                                  )
+                                : null,
                             });
                           }}
                           onCancelPendingInvite={(inv) =>
@@ -1492,6 +1644,13 @@ export function LeagueDayLineupWorkspace({
                               slotTarget,
                               pendingInvite: meta?.pendingInvite ?? null,
                               droppedOutPlayerName: meta?.droppedOutPlayer?.name ?? null,
+                              neededGender: mixedDoubles
+                                ? neededGenderForSub(
+                                    pm.sideBPlayerIds,
+                                    playerGenderById,
+                                    posIdx + 1,
+                                  )
+                                : null,
                             });
                           }}
                           onCancelPendingInvite={(inv) =>
@@ -1499,6 +1658,10 @@ export function LeagueDayLineupWorkspace({
                           }
                         />
                       </div>
+
+                      <MixedWarningsNotice
+                        warnings={mixedWarnings?.byMatch.get(`pool:${pm.key}`) ?? []}
+                      />
 
                       {pm.matchId ? (
                         <MatchScoreSummaryBar
@@ -1661,6 +1824,20 @@ export function LeagueDayLineupWorkspace({
               unconfirmed).
             </div>
           ) : null}
+
+          <WarningNotice
+            label="Mixed pairing warnings"
+            items={
+              mixedWarnings
+                ? [
+                    ...Array.from(mixedWarnings.byMatch.values())
+                      .flat()
+                      .map((w) => `${w.matchLabel}: ${w.message}`),
+                    ...mixedWarnings.unplaced.map((w) => w.message),
+                  ]
+                : []
+            }
+          />
 
           <label className="flex items-start gap-2.5 rounded-md border border-border bg-bg p-3 text-callout text-text cursor-pointer">
             <Checkbox
@@ -1847,6 +2024,33 @@ export function LeagueDayLineupWorkspace({
       />
     </div>
   );
+}
+
+function WarningNotice({ label, items }: { label: string; items: ReadonlyArray<string> }) {
+  if (items.length === 0) {
+    return null;
+  }
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className="flex flex-col gap-1 rounded-md border border-warning bg-warning-subtle px-3 py-2 text-callout text-warning-text"
+    >
+      <span className="inline-flex items-center gap-1 font-medium">
+        <TriangleAlertIcon className="h-4 w-4" aria-hidden="true" />
+        {label}
+      </span>
+      <ul className="flex flex-col gap-1">
+        {items.map((item, index) => (
+          <li key={`${item}-${index}`}>{item}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function MixedWarningsNotice({ warnings }: { warnings: ReadonlyArray<MixedWarning> }) {
+  return <WarningNotice label="Mixed pairing" items={warnings.map((w) => w.message)} />;
 }
 
 function TeamSideSlots({

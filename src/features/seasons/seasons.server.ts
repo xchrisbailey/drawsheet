@@ -25,6 +25,7 @@ import type { NotificationTransport, NotificationType } from "#/server/notificat
 import { buildPlayerMagicUrl, hashToken } from "#/server/tokens.ts";
 import type {
   CourtSlot,
+  GenderCategory,
   LeagueDayStatus,
   LeagueDiscipline,
   LeagueFormat,
@@ -302,6 +303,7 @@ export type PublicSeasonView =
         name: string;
         discipline: LeagueDiscipline;
         format: LeagueFormat;
+        genderCategory: GenderCategory;
         timezone: string;
         defaultVenue: string;
       };
@@ -3510,6 +3512,7 @@ export async function getPublicSeasonByToken(db: Db, token: string): Promise<Pub
       name: leagueRow.name,
       discipline: leagueRow.discipline,
       format: leagueRow.format,
+      genderCategory: leagueRow.genderCategory,
       timezone: leagueRow.timezone,
       defaultVenue: leagueRow.defaultVenue,
     },

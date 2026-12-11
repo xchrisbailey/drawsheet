@@ -6,6 +6,8 @@ import type {
 } from "#/features/availability/availability.server.ts";
 import { getLeagueDayAvailability } from "#/features/availability/availability.server.ts";
 import { requireLeagueAccess } from "#/features/leagues/leagues.server.ts";
+import { isMixedDoubles } from "#/features/leagues/gender-category.ts";
+import type { GenderCategory } from "#/features/leagues/gender-category.ts";
 import type { TeamRef } from "#/features/seasons/seasons.server.ts";
 import {
   formatCourtTimeShort,
@@ -25,6 +27,7 @@ import type {
   LineupStatus,
   MatchSide,
   MatchSlotStatus,
+  PlayerGender,
   PlayerNotificationChannel,
   league,
 } from "#/server/schema.ts";
@@ -58,6 +61,8 @@ import {
   makePlayerPairKey,
 } from "./auto-suggest.ts";
 import type { AutoSuggestCandidatePlayer } from "./auto-suggest.ts";
+import type { GenderNeed } from "./mixed-warnings.ts";
+import { neededGenderForSavedSide } from "./mixed-warnings.ts";
 import type { MatchResultSummary } from "#/features/results/results.schema.ts";
 import { loadMatchResultsForMatches } from "#/features/results/results.server.ts";
 
@@ -65,6 +70,7 @@ export type LineupSlotPlayer = {
   id: string;
   name: string;
   skillLabel: string | null;
+  gender: PlayerGender;
 };
 
 export type SlotPendingSubInvite = {
@@ -90,6 +96,8 @@ export type SubCandidate = {
   availability: AvailabilityResponse | null;
   preferredChannel: PlayerNotificationChannel;
   hasReachableContact: boolean;
+  /** Organizer-only: drives Mixed Sub suggestions. */
+  gender: PlayerGender;
 };
 
 export type LineupSlot = {
@@ -165,10 +173,13 @@ export type NeedsSubAlert = {
   droppedOutPlayerName: string | null;
   droppedOutAt: Date | null;
   pendingInvite: SlotPendingSubInvite | null;
+  /** Organizer-only: the gender an open spot needs to keep its side mixed. */
+  neededGender: GenderNeed | null;
 };
 
 export type LeagueDayLineupDetail = {
   league: LeagueDayAvailabilityDetail["league"] & {
+    genderCategory: GenderCategory;
     defaultVenue: string;
     defaultCourtSlots: Array<CourtSlot>;
     teamLinesPerMatch: number | null;
@@ -238,7 +249,7 @@ function mapSavedSlotsForSide(
   side: MatchSide,
   slotsPerSide: number,
   slotByKey: ReadonlyMap<string, typeof matchSlot.$inferSelect>,
-  playerMap: ReadonlyMap<string, { id: string; name: string; skillLabel: string | null }>,
+  playerMap: ReadonlyMap<string, LineupSlotPlayer>,
   availabilityMap: ReadonlyMap<string, AvailabilityResponse>,
   pendingInviteBySlotId: ReadonlyMap<string, SlotPendingSubInvite>,
 ): Array<LineupSlot> {
@@ -380,6 +391,7 @@ export async function getLeagueDayLineup(
       id: p.playerId,
       name: p.name,
       skillLabel: p.skillLabel,
+      gender: p.gender,
     });
     playerMetaMap.set(p.playerId, { isSubList: false, isGuest: false });
   }
@@ -391,6 +403,7 @@ export async function getLeagueDayLineup(
         id: player.id,
         name: player.name,
         skillLabel: player.skillLabel,
+        gender: player.gender,
         isSubList: player.isSubList,
         isGuest: player.isGuest,
       })
@@ -398,7 +411,7 @@ export async function getLeagueDayLineup(
       .where(inArray(player.id, missingIds))
       .all();
     for (const p of extraPlayers) {
-      playerMap.set(p.id, { id: p.id, name: p.name, skillLabel: p.skillLabel });
+      playerMap.set(p.id, { id: p.id, name: p.name, skillLabel: p.skillLabel, gender: p.gender });
       playerMetaMap.set(p.id, { isSubList: p.isSubList, isGuest: p.isGuest });
     }
   }
@@ -487,6 +500,7 @@ export async function getLeagueDayLineup(
 
         for (const slot of [...sideASlots, ...sideBSlots]) {
           if (slot.status === "needs_sub" && slot.slotId && existingMatch) {
+            const sideSlots = slot.side === "a" ? sideASlots : sideBSlots;
             needsSubSlots.push({
               slotId: slot.slotId,
               matchId: existingMatch.id,
@@ -497,6 +511,9 @@ export async function getLeagueDayLineup(
               droppedOutPlayerName: slot.droppedOutPlayer?.name ?? null,
               droppedOutAt: slot.droppedOutAt,
               pendingInvite: slot.pendingInvite,
+              neededGender: isMixedDoubles(leagueRow)
+                ? neededGenderForSavedSide(sideSlots, slot.position)
+                : null,
             });
           }
         }
@@ -598,6 +615,7 @@ export async function getLeagueDayLineup(
 
         for (const slot of [...sideASlots, ...sideBSlots]) {
           if (slot.status === "needs_sub" && slot.slotId) {
+            const sideSlots = slot.side === "a" ? sideASlots : sideBSlots;
             needsSubSlots.push({
               slotId: slot.slotId,
               matchId: m.id,
@@ -608,6 +626,9 @@ export async function getLeagueDayLineup(
               droppedOutPlayerName: slot.droppedOutPlayer?.name ?? null,
               droppedOutAt: slot.droppedOutAt,
               pendingInvite: slot.pendingInvite,
+              neededGender: isMixedDoubles(leagueRow)
+                ? neededGenderForSavedSide(sideSlots, slot.position)
+                : null,
             });
           }
         }
@@ -680,6 +701,7 @@ export async function getLeagueDayLineup(
       availability: null,
       preferredChannel: sp.preferredChannel,
       hasReachableContact: hasPlayerReachableContact(sp),
+      gender: sp.gender,
     });
   }
 
@@ -702,12 +724,14 @@ export async function getLeagueDayLineup(
       availability: rp.response,
       preferredChannel: rp.preferredChannel,
       hasReachableContact: hasPlayerReachableContact(rp),
+      gender: rp.gender,
     });
   }
 
   return {
     league: {
       ...avDetail.league,
+      genderCategory: leagueRow.genderCategory,
       defaultVenue: leagueRow.defaultVenue,
       defaultCourtSlots: leagueRow.defaultCourtSlots,
       teamLinesPerMatch: leagueRow.teamLinesPerMatch,
@@ -1394,6 +1418,7 @@ export async function autoSuggestDraftLineup(
     name: p.name,
     skillLabel: p.skillLabel,
     teamId: p.teamId,
+    gender: p.gender,
     matchesPlayed: matchesPlayedByPlayer.get(p.playerId) ?? 0,
     hadByeOnPreviousDay: hadByeOnPrevDaySet.has(p.playerId),
     totalByes: totalByesByPlayer.get(p.playerId) ?? 0,
@@ -1423,6 +1448,7 @@ export async function autoSuggestDraftLineup(
 
     const suggestion = generateAutoSuggestPoolLineup({
       discipline: leagueRow.discipline,
+      genderCategory: leagueRow.genderCategory,
       courtSlots: effectiveCourtSlots,
       yesPlayers: yesCandidates,
       partnerCounts,
@@ -1468,6 +1494,7 @@ export async function autoSuggestDraftLineup(
 
     const teamLines = generateAutoSuggestTeamLineup({
       discipline: leagueRow.discipline,
+      genderCategory: leagueRow.genderCategory,
       linesPerMatch: leagueRow.teamLinesPerMatch ?? 1,
       teamMatches: tmRows.map((tm) => ({
         teamMatchId: tm.id,

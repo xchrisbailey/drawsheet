@@ -22,6 +22,7 @@ const SAMPLE_CANDIDATES: Array<SubCandidate> = [
     availability: null,
     preferredChannel: "email",
     hasReachableContact: true,
+    gender: "woman",
   },
   {
     playerId: "reg-gina",
@@ -34,6 +35,51 @@ const SAMPLE_CANDIDATES: Array<SubCandidate> = [
     availability: "yes",
     preferredChannel: "sms",
     hasReachableContact: true,
+    gender: "woman",
+  },
+];
+
+const MIXED_NEED_MAN_CANDIDATES: Array<SubCandidate> = [
+  { ...SAMPLE_CANDIDATES[0], playerId: "sub-eve", name: "Eve Sub", gender: "woman" },
+  {
+    playerId: "sub-dan",
+    name: "Dan Sub",
+    skillLabel: "3.5",
+    source: "sub_list",
+    teamId: null,
+    teamName: null,
+    isOnBye: false,
+    availability: null,
+    preferredChannel: "sms",
+    hasReachableContact: true,
+    gender: "man",
+  },
+  {
+    playerId: "sub-sam",
+    name: "Sam Sub",
+    skillLabel: "3.0",
+    source: "sub_list",
+    teamId: null,
+    teamName: null,
+    isOnBye: false,
+    availability: null,
+    preferredChannel: "email",
+    hasReachableContact: true,
+    gender: "not_set",
+  },
+  { ...SAMPLE_CANDIDATES[1], playerId: "reg-gina", name: "Gina Gamma", gender: "woman" },
+  {
+    playerId: "reg-gary",
+    name: "Gary Gamma",
+    skillLabel: "3.5",
+    source: "idle_regular",
+    teamId: "team-c",
+    teamName: "Gamma",
+    isOnBye: true,
+    availability: "yes",
+    preferredChannel: "sms",
+    hasReachableContact: true,
+    gender: "man",
   },
 ];
 
@@ -42,6 +88,7 @@ const SAMPLE_SUMMARY: SubInviteMatchSummary = {
   leagueName: "Wednesday Team Doubles",
   discipline: "doubles",
   format: "team",
+  genderCategory: "mixed",
   seasonName: "Spring 2026",
   leagueDayId: "day-1",
   date: "2026-05-06",
@@ -102,6 +149,7 @@ describe("SubWorkflowDialog & SubInviteResponseView UI (@ui-sdk/react)", () => {
             createdAt: new Date("2026-05-01T14:00:00.000Z"),
           },
           droppedOutPlayerName: "Ava Alpha",
+          neededGender: null,
         }}
         candidates={SAMPLE_CANDIDATES}
         onSuccess={onSuccess}
@@ -172,6 +220,93 @@ describe("SubWorkflowDialog & SubInviteResponseView UI (@ui-sdk/react)", () => {
       });
       expect(onSuccess).toHaveBeenCalled();
     });
+  });
+
+  it("orders Mixed Sub candidates of the needed gender first and warns inline without blocking an assign", async () => {
+    const user = userEvent.setup();
+    const actions: SubWorkflowActions = {
+      quickAddGuestSub: vi.fn(async (input) => ({ id: "guest-1", name: input.name })),
+      assignSubToSlot: vi.fn(async () => {}),
+      sendSubInvite: vi.fn(async () => ({ inviteUrl: "http://localhost:3000/sub/tok" })),
+      cancelSubInvite: vi.fn(async () => {}),
+    };
+    const onSuccess = vi.fn(async () => {});
+
+    render(
+      <SubWorkflowDialog
+        open
+        onOpenChange={vi.fn()}
+        leagueId="league-1"
+        seasonId="season-1"
+        leagueDayId="day-1"
+        isPublished={false}
+        slotContext={{
+          label: "Alpha vs Beta · Doubles 1 (Alpha Spot 2)",
+          slotTarget: { kind: "slot_id", slotId: "slot-open-1" },
+          pendingInvite: null,
+          droppedOutPlayerName: "Ava Alpha",
+          neededGender: "man",
+        }}
+        candidates={MIXED_NEED_MAN_CANDIDATES}
+        onSuccess={onSuccess}
+        actions={actions}
+      />,
+    );
+    await settle();
+
+    // Men come first in each tab, and the first of those is selected by default.
+    const dan = screen.getByRole("radio", { name: /Dan Sub/i });
+    const eve = screen.getByRole("radio", { name: /Eve Sub/i });
+    expect(dan.getAttribute("aria-checked")).toBe("true");
+    expect(dan.compareDocumentPosition(eve) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+
+    // Choosing the other gender warns inline but doesn't block the assign.
+    await user.click(eve);
+    expect(screen.getByText(/Eve Sub is a Woman; this spot needs a Man/i).isConnected).toBe(true);
+    await user.click(screen.getByRole("button", { name: /Assign Sub/i }));
+    await waitFor(() => {
+      expect(actions.assignSubToSlot).toHaveBeenCalledWith({
+        leagueId: "league-1",
+        seasonId: "season-1",
+        leagueDayId: "day-1",
+        slotTarget: { kind: "slot_id", slotId: "slot-open-1" },
+        subPlayerId: "sub-eve",
+        notifyMatchPlayers: false,
+        notifySub: false,
+      });
+    });
+
+    // A candidate with gender Not set also warns, and invites still go out.
+    const sam = screen.getByRole("radio", { name: /Sam Sub/i });
+    await user.click(sam);
+    expect(screen.getByText(/Sam Sub has no gender set; this spot needs a Man/i).isConnected).toBe(
+      true,
+    );
+    await user.click(
+      screen.getByRole("radio", { name: /Send 1-to-1 Accept \/ Decline invite link/i }),
+    );
+    await user.click(screen.getByRole("button", { name: /Send 1-to-1 Invite/i }));
+    await waitFor(() => {
+      expect(actions.sendSubInvite).toHaveBeenCalledWith({
+        leagueId: "league-1",
+        seasonId: "season-1",
+        leagueDayId: "day-1",
+        slotTarget: { kind: "slot_id", slotId: "slot-open-1" },
+        subPlayerId: "sub-sam",
+        notifyMatchPlayersOnAccept: false,
+      });
+    });
+
+    await user.click(screen.getByRole("tab", { name: /Idle Regular \(2\)/i }));
+    await settle();
+    const gary = screen.getByRole("radio", { name: /Gary Gamma/i });
+    const gina = screen.getByRole("radio", { name: /Gina Gamma/i });
+    expect(gary.getAttribute("aria-checked")).toBe("true");
+    expect(gary.compareDocumentPosition(gina) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
   });
 
   it("renders accountless /sub/$token Accept/Decline actions, expired state, and Sub badge in PublishedLineupDetails", async () => {

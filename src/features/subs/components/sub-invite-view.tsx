@@ -13,6 +13,8 @@ import { Button } from "#/components/ui/button.tsx";
 import { Card } from "#/components/ui/card.tsx";
 import { ThemeSwitcher } from "#/components/ui/theme-switcher.tsx";
 import { FeeLine } from "#/features/leagues/components/fee-line.tsx";
+import { GenderCategoryPill } from "#/features/leagues/components/gender-category-pill.tsx";
+import type { GenderCategory } from "#/features/leagues/gender-category.ts";
 import { respondToSubInviteFn } from "#/features/subs/subs.functions.ts";
 import type { SubInviteDecision } from "#/features/subs/subs.schema.ts";
 import type {
@@ -93,7 +95,7 @@ export function SubInviteResponseView({
 
   return (
     <div className="min-h-dvh bg-bg flex flex-col">
-      <SubInviteHeader leagueName={summary?.leagueName} />
+      <SubInviteHeader leagueName={summary?.leagueName} genderCategory={summary?.genderCategory} />
 
       <main className="mx-auto w-full max-w-lg flex-1 px-4 py-8">
         <div className="flex flex-col gap-4">
@@ -259,7 +261,13 @@ function MatchSummaryBlock({ summary }: { summary: SubInviteMatchSummary }) {
   );
 }
 
-function SubInviteHeader({ leagueName }: { leagueName?: string }) {
+function SubInviteHeader({
+  leagueName,
+  genderCategory,
+}: {
+  leagueName?: string;
+  genderCategory?: GenderCategory;
+}) {
   return (
     <header className="border-b border-border bg-bg-surface">
       <div className="mx-auto flex w-full max-w-4xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
@@ -272,6 +280,7 @@ function SubInviteHeader({ leagueName }: { leagueName?: string }) {
                 /
               </span>
               <span className="truncate text-callout text-text-muted">{leagueName}</span>
+              {genderCategory ? <GenderCategoryPill category={genderCategory} /> : null}
             </>
           ) : null}
         </div>

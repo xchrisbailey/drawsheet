@@ -20,6 +20,7 @@ import { Toggle, ToggleGroup, ToggleIcon } from "#/components/ui/toggle.tsx";
 import { submitPlayerAvailabilityFn } from "#/features/availability/availability.functions.ts";
 import type { PlayerPortalLeagueDay } from "#/features/availability/availability.server.ts";
 import { FeeLine } from "#/features/leagues/components/fee-line.tsx";
+import { GenderCategoryPill } from "#/features/leagues/components/gender-category-pill.tsx";
 import {
   PlayerAssignmentCard,
   PublishedLineupDetails,
@@ -438,9 +439,12 @@ function PlayerMagicLinkView({ token, portal }: { token: string; portal: PlayerP
               </div>
               <div className="flex flex-col gap-1 text-callout">
                 <span className="font-medium text-text">{league.name}</span>
-                <span className="text-text-muted">
-                  <span className="capitalize">{league.discipline}</span> ·{" "}
-                  <span className="capitalize">{league.format}</span> format
+                <span className="flex flex-wrap items-center gap-2 text-text-muted">
+                  <span>
+                    <span className="capitalize">{league.discipline}</span> ·{" "}
+                    <span className="capitalize">{league.format}</span> format
+                  </span>
+                  <GenderCategoryPill category={league.genderCategory} />
                 </span>
                 <span className="text-text-muted">
                   {league.defaultVenue} ({league.timezone})

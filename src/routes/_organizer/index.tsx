@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { Button } from "#/components/ui/button.tsx";
 import { Card } from "#/components/ui/card.tsx";
+import { GenderCategoryPill } from "#/features/leagues/components/gender-category-pill.tsx";
 import { leaguesQueryOptions } from "#/features/leagues/leagues.queries.ts";
 
 export const Route = createFileRoute("/_organizer/")({
@@ -129,6 +130,7 @@ function OrganizerHomePage() {
                   <span className="rounded-full bg-primary-subtle px-2.5 py-0.5 text-caption font-medium text-primary-text capitalize">
                     {item.format}
                   </span>
+                  <GenderCategoryPill category={item.genderCategory} />
                 </div>
               </div>
 

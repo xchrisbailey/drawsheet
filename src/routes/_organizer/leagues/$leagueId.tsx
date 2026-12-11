@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { Button } from "#/components/ui/button.tsx";
 import { Card } from "#/components/ui/card.tsx";
+import { GenderCategoryPill } from "#/features/leagues/components/gender-category-pill.tsx";
 import { leagueDetailQueryOptions } from "#/features/leagues/leagues.queries.ts";
 import { toAppError } from "#/server/errors.ts";
 
@@ -49,6 +50,7 @@ function LeagueLayout() {
             <span className="rounded-full bg-primary-subtle px-3 py-1 text-caption font-medium text-primary-text capitalize">
               {league.format} format
             </span>
+            <GenderCategoryPill category={league.genderCategory} size="md" />
           </div>
         </div>
 

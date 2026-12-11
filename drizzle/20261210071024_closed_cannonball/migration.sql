@@ -1,0 +1,1 @@
+ALTER TABLE `player` ADD `gender` text DEFAULT 'not_set' NOT NULL;

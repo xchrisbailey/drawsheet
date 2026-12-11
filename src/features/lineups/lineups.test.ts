@@ -1136,4 +1136,94 @@ describe("lineup builder, publishing, targeted changes & dropouts application se
       expect(serializedPublic).not.toContain(must(p.magicToken));
     }
   });
+
+  it("gives Organizers every available and slotted Player's gender in a Mixed League, and keeps gender out of Player and public views", async () => {
+    harness = createTestHarness({ now: "2026-05-01T14:00:00.000Z" });
+    await harness.signUp({
+      name: "Claire Vance",
+      email: "claire@clubtennis.org",
+      password: "topspin-lob-99",
+    });
+
+    const league = await harness.createLeague({
+      name: "Mixed Pool Doubles",
+      discipline: "doubles",
+      format: "pool",
+      genderCategory: "mixed",
+      timezone: "America/New_York",
+      defaultVenue: "Oakridge Tennis Center",
+      defaultCourtSlots: [{ court: "Court 1", startTime: "18:30" }],
+      teamLinesPerMatch: null,
+      teamStandingsMode: null,
+      defaultAskDaysBefore: 5,
+      defaultReminderDaysBefore: 2,
+    });
+    const season = await harness.createSeason(league.id, {
+      name: "Spring 2026",
+      startDate: "2026-05-07",
+      endDate: "2026-05-28",
+      scheduleGenerator: { weekdays: [4], intervalWeeks: 1 },
+    });
+
+    const players = [];
+    for (const [index, gender] of (["man", "woman", "man", "woman"] as const).entries()) {
+      players.push(
+        await harness.createPlayer(league.id, {
+          name: `Mixed Player ${index + 1}`,
+          email: `mixed${index + 1}@example.com`,
+          preferredChannel: "email",
+          gender,
+        }),
+      );
+    }
+    await harness.enrollPoolPlayers(
+      league.id,
+      season.season.id,
+      players.map((p) => p.id),
+    );
+
+    const anon = harness.createVisitor();
+    for (const p of players) {
+      await anon.submitPlayerAvailability(must(p.magicToken), season.leagueDays[0].id, "yes");
+    }
+
+    const detail = await harness.getLeagueDayLineup(
+      league.id,
+      season.season.id,
+      season.leagueDays[0].id,
+    );
+    expect(detail.league.genderCategory).toBe("mixed");
+    expect(detail.availability.players.map((p) => [p.name, p.gender])).toEqual([
+      ["Mixed Player 1", "man"],
+      ["Mixed Player 2", "woman"],
+      ["Mixed Player 3", "man"],
+      ["Mixed Player 4", "woman"],
+    ]);
+
+    const saved = await harness.saveDraftLineup(
+      league.id,
+      season.season.id,
+      season.leagueDays[0].id,
+      {
+        poolMatches: [
+          {
+            court: "Court 1",
+            startTime: "18:30",
+            sideAPlayerIds: [players[0].id, players[1].id],
+            sideBPlayerIds: [players[2].id, players[3].id],
+          },
+        ],
+        poolByePlayerIds: [],
+      },
+    );
+    expect(saved.poolMatches[0].sideASlots.map((s) => s.player?.gender)).toEqual(["man", "woman"]);
+    expect(saved.poolMatches[0].sideBSlots.map((s) => s.player?.gender)).toEqual(["man", "woman"]);
+
+    const portal = await anon.getPlayerPortalByToken(must(players[0].magicToken));
+    expect(portal.status).toBe("valid");
+    expect(JSON.stringify(portal)).not.toContain('"gender":');
+    const publicSeason = await anon.getPublicSeasonByToken(season.season.shareToken);
+    expect(publicSeason.status).toBe("valid");
+    expect(JSON.stringify(publicSeason)).not.toContain('"gender":');
+  });
 });

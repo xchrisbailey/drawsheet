@@ -260,6 +260,49 @@ describe("players, sub list, bulk import & personal magic links application seam
     );
   });
 
+  it("records each Player's gender, defaulting to Not set and keeping the stored value on update", async () => {
+    harness = createTestHarness({ now: "2026-04-11T12:00:00.000Z" });
+    const league = await setupOrganizerWithLeague(harness, { leagueName: "Thursday Mixed" });
+
+    const defaulted = await harness.createPlayer(league.id, {
+      name: "Nadia Novak",
+      email: "nadia@example.com",
+      preferredChannel: "email",
+    });
+    expect(defaulted.gender).toBe("not_set");
+
+    const woman = await harness.createPlayer(league.id, {
+      name: "Wendy Walsh",
+      email: "wendy@example.com",
+      preferredChannel: "email",
+      gender: "woman",
+    });
+    expect(woman.gender).toBe("woman");
+
+    // An edit that leaves gender out keeps what the Organizer already recorded.
+    const renamed = await harness.updatePlayer(league.id, woman.id, {
+      name: "Wendy Walsh",
+      email: "wendy@example.com",
+      preferredChannel: "email",
+      skillLabel: "4.0",
+    });
+    expect(renamed.gender).toBe("woman");
+
+    const changed = await harness.updatePlayer(league.id, woman.id, {
+      name: "Wendy Walsh",
+      email: "wendy@example.com",
+      preferredChannel: "email",
+      gender: "man",
+    });
+    expect(changed.gender).toBe("man");
+
+    const listed = await harness.listPlayers(league.id);
+    expect(listed.rosterPlayers.map((p) => [p.name, p.gender])).toEqual([
+      ["Nadia Novak", "not_set"],
+      ["Wendy Walsh", "man"],
+    ]);
+  });
+
   it("parses, validates, previews, and deduplicates bulk CSV and pasted text imports without leaking across Leagues", async () => {
     harness = createTestHarness({ now: "2026-04-12T09:00:00.000Z" });
     const league = await setupOrganizerWithLeague(harness, {
@@ -375,6 +418,53 @@ describe("players, sub list, bulk import & personal magic links application seam
     });
   });
 
+  it("imports Player gender from an aliased header or the fifth positional column and rejects unknown values", async () => {
+    harness = createTestHarness({ now: "2026-04-12T10:00:00.000Z" });
+    const league = await setupOrganizerWithLeague(harness, { leagueName: "Mixed Import" });
+
+    const withHeader = [
+      "Name, E-mail, Phone, Skill, Sex",
+      "Alias Man, aliasman@example.com, , 3.5, M",
+      "Alias Woman, aliaswoman@example.com, , 4.0, Female",
+      "Alias Blank, aliasblank@example.com, , 4.5, ",
+      "Alias Bad, aliasbad@example.com, , 3.0, xyz",
+    ].join("\n");
+
+    const preview = await harness.previewBulkImportPlayers(league.id, {
+      rawText: withHeader,
+      isSubList: false,
+    });
+
+    expect(preview.rows.map((row) => row.status)).toEqual(["ready", "ready", "ready", "invalid"]);
+    expect(preview.rows.map((row) => row.gender)).toEqual(["man", "woman", "not_set", "not_set"]);
+    expect(preview.rows[3]?.message).toContain("Gender");
+    expect(preview.rows[3]?.message).toContain("xyz");
+    expect(preview.summary).toEqual({
+      total: 4,
+      readyCount: 3,
+      duplicateCount: 0,
+      invalidCount: 1,
+    });
+
+    // Without a header the fifth column is Gender, matching the documented order.
+    const positional = [
+      "Pos Man\tposman@example.com\t\t3.5\tm",
+      "Pos Woman\tposwoman@example.com\t\t4.0\tw",
+    ].join("\n");
+
+    const committed = await harness.commitBulkImportPlayers(league.id, {
+      rawText: positional,
+      isSubList: false,
+    });
+    expect(committed.importedPlayers.map((player) => player.gender)).toEqual(["man", "woman"]);
+
+    const listed = await harness.listPlayers(league.id);
+    expect(listed.rosterPlayers.map((player) => [player.name, player.gender])).toEqual([
+      ["Pos Man", "man"],
+      ["Pos Woman", "woman"],
+    ]);
+  });
+
   it("resolves personal magic links without Organizer auth, rotates/revokes tokens immediately, and never exposes other Players' contact info", async () => {
     harness = createTestHarness({ now: "2026-04-13T15:00:00.000Z" });
     const league = await setupOrganizerWithLeague(harness, {
@@ -388,6 +478,7 @@ describe("players, sub list, bulk import & personal magic links application seam
       preferredChannel: "both",
       skillLabel: "4.0",
       isSubList: false,
+      gender: "woman",
     });
 
     const bob = await harness.createPlayer(league.id, {
@@ -397,6 +488,7 @@ describe("players, sub list, bulk import & personal magic links application seam
       preferredChannel: "both",
       skillLabel: "3.5",
       isSubList: false,
+      gender: "man",
     });
 
     const carolSub = await harness.createPlayer(league.id, {
@@ -406,6 +498,7 @@ describe("players, sub list, bulk import & personal magic links application seam
       preferredChannel: "sms",
       skillLabel: "4.5",
       isSubList: true,
+      gender: "woman",
     });
 
     const inactivePlayer = await harness.createPlayer(league.id, {
@@ -415,6 +508,14 @@ describe("players, sub list, bulk import & personal magic links application seam
       preferredChannel: "email",
     });
     await harness.setPlayerActive(league.id, inactivePlayer.id, false);
+
+    // The Organizer view carries gender; the Player-facing portal and roster do not.
+    const organizerList = await harness.listPlayers(league.id);
+    expect(organizerList.rosterPlayers.map((p) => [p.name, p.gender])).toEqual([
+      ["Alice Novak", "woman"],
+      ["Bob Reyes", "man"],
+      ["Inactive Dan", "not_set"],
+    ]);
 
     // Unauthenticated visitor opens Alice's personal magic link.
     const anon = harness.createVisitor();
@@ -462,6 +563,10 @@ describe("players, sub list, bulk import & personal magic links application seam
     expect(serialized).not.toContain("555-801-1111");
     expect(serialized).not.toContain(bob.magicToken!);
     expect(serialized).not.toContain(carolSub.magicToken!);
+    // Player gender stays between the Organizer and the Player: no gender field anywhere.
+    expect(serialized).not.toContain('"gender":');
+    expect(Object.keys(portal.player)).not.toContain("gender");
+    expect(Object.keys(portal.rosterPlayers[0] ?? {})).not.toContain("gender");
 
     // Deactivated Player's link returns inactive without leaking League data.
     const inactivePortal = await anon.getPlayerPortalByToken(inactivePlayer.magicToken!);

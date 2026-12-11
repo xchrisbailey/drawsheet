@@ -35,6 +35,7 @@ import { AppError } from "#/server/errors.ts";
 import { buildPlayerMagicUrl, hashToken } from "#/server/tokens.ts";
 import type { NotificationTransport } from "#/server/notifications.ts";
 import type {
+  GenderCategory,
   LeagueDiscipline,
   LeagueFormat,
   MatchSide,
@@ -96,6 +97,7 @@ export type SubInviteMatchSummary = {
   leagueName: string;
   discipline: LeagueDiscipline;
   format: LeagueFormat;
+  genderCategory: GenderCategory;
   seasonName: string;
   leagueDayId: string;
   date: string;
@@ -1318,6 +1320,7 @@ export async function getSubInviteByToken(
       leagueName: leagueRow.name,
       discipline: leagueRow.discipline,
       format: leagueRow.format,
+      genderCategory: leagueRow.genderCategory,
       seasonName: seasonRow.name,
       leagueDayId: dayRow.id,
       date: dayRow.date,

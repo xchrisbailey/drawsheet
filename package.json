@@ -12,6 +12,7 @@
     "build": "vp build",
     "start": "node .output/server/index.mjs",
     "test": "vp test",
+    "test:tear": "tear test src/features/subs/sub-invites.tear.ts --runs 100",
     "test:e2e": "playwright test",
     "test:fuzz": "node bombadil/run.ts",
     "test:fuzz:mobile": "BOMBADIL_VIEWPORT=mobile node bombadil/run.ts",
@@ -38,6 +39,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@anomaly/tear": "^0.3.0",
     "@antithesishq/bombadil": "^0.8.1",
     "@cloudflare/oxlint-config": "^0.2.0",
     "@playwright/test": "^1.65.2",
@@ -51,7 +53,6 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "drizzle-kit": "1.0.0-rc.5",
-    "fast-check": "^4.11.0",
     "jsdom": "^31.0.1",
     "nitro": "3.0.261103-rc",
     "tailwindcss": "^4.3.5",

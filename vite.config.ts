@@ -33,6 +33,7 @@ export default defineConfig({
       "e2e/**",
       "bombadil/**",
       "bombadil-results/**",
+      ".tear-failures/**",
       "node_modules/**",
       "dist/**",
       ".output/**",
@@ -71,6 +72,7 @@ export default defineConfig({
       ".output/**",
       ".tanstack/**",
       "bombadil-results/**",
+      ".tear-failures/**",
     ],
     options: {
       typeAware: true,

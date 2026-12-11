@@ -25,6 +25,8 @@ jobs:
           node-version: "24"
           cache: true
 
+      - uses: oven-sh/setup-bun@v2
+
       - name: Check Drizzle migrations
         run: vp exec drizzle-kit check
 
@@ -33,6 +35,9 @@ jobs:
 
       - name: Unit and integration tests
         run: vp test
+
+      - name: Model-based tests (Tear)
+        run: vp exec tear test src/features/subs/sub-invites.tear.ts --runs 100
 
       - name: Production build
         run: vp build

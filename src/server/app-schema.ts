@@ -11,6 +11,8 @@ import { user } from "./auth-schema.ts";
 
 export type LeagueDiscipline = "singles" | "doubles";
 export type LeagueFormat = "team" | "pool";
+export const FEE_KINDS = ["none", "season", "per_play"] as const;
+export type FeeKind = (typeof FEE_KINDS)[number];
 export type TeamStandingsMode = "team_match_wins" | "total_line_wins";
 export type PlayerNotificationChannel = "sms" | "email" | "both";
 export type LeagueDayStatus = "scheduled" | "cancelled" | "rescheduled";
@@ -57,6 +59,10 @@ export const league = sqliteTable("league", {
   }),
   defaultAskDaysBefore: integer("default_ask_days_before").notNull(),
   defaultReminderDaysBefore: integer("default_reminder_days_before").notNull(),
+  feeKind: text("fee_kind", { enum: FEE_KINDS }).notNull().default("none"),
+  feeAmountCents: integer("fee_amount_cents"),
+  feeSubPerPlayCents: integer("fee_sub_per_play_cents"),
+  feePaymentNote: text("fee_payment_note"),
   createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
   updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
 });
@@ -150,6 +156,11 @@ export const season = sqliteTable(
     shareToken: text("share_token").notNull(),
     shareTokenHash: text("share_token_hash").notNull(),
     rolledOverFromSeasonId: text("rolled_over_from_season_id"),
+    // A null Fee kind means "use the League default"; every fee column moves together.
+    feeKind: text("fee_kind", { enum: FEE_KINDS }),
+    feeAmountCents: integer("fee_amount_cents"),
+    feeSubPerPlayCents: integer("fee_sub_per_play_cents"),
+    feePaymentNote: text("fee_payment_note"),
     createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull(),
   },

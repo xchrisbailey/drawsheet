@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { feeInputSchema } from "./fees.ts";
 
 const TIMEZONES: ReadonlyArray<string> = (() => {
   try {
@@ -63,6 +64,8 @@ export const leagueInputSchema = z
       .int("Reminder offset must be a whole number of days.")
       .min(0, "Reminder offset cannot be negative.")
       .max(30, "Reminder offset cannot exceed 30 days."),
+    // Optional so existing callers that omit a Fee keep defaulting to No Fee.
+    fee: feeInputSchema.optional(),
   })
   .superRefine((data, ctx) => {
     if (data.format === "team") {

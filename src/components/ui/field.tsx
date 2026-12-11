@@ -9,6 +9,9 @@ import {
 } from "@ui-sdk/react/field";
 import type { ComponentProps } from "react";
 
+/** A field-scoped validation message held in form state, e.g. `fee.amountCents`. */
+export type FieldErrorState = { field?: string; message: string } | null;
+
 export function Field({
   className = "",
   ...props

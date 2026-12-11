@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from "#/components/ui/dialog.tsx";
 import { Field, FieldDescription, FieldError, FieldLabel } from "#/components/ui/field.tsx";
+import type { FieldErrorState } from "#/components/ui/field.tsx";
 import { Input } from "#/components/ui/input.tsx";
 import {
   SegmentedControl,
@@ -25,6 +26,8 @@ import {
   SelectValue,
 } from "#/components/ui/select.tsx";
 import { Toggle, ToggleGroup } from "#/components/ui/toggle.tsx";
+import type { Fee } from "#/features/leagues/fees.ts";
+import { isFeeField } from "#/features/leagues/fees.ts";
 import { createSeasonFn } from "#/features/seasons/seasons.functions.ts";
 import {
   createSeasonSchema,
@@ -35,6 +38,7 @@ import {
 import type { SeasonDetail, SeasonSummary } from "#/features/seasons/seasons.server.ts";
 import { toAppError } from "#/server/errors.ts";
 import type { LeagueFormat } from "#/server/schema.ts";
+import { SeasonFeeOverrideFields } from "./season-fee-override-fields.tsx";
 
 const WEEKDAY_OPTIONS = [
   { value: "0", label: "Sun", fullLabel: "Sunday" },
@@ -53,6 +57,7 @@ export function SeasonCreateDialog({
   onOpenChange,
   leagueId,
   leagueFormat,
+  leagueFee,
   priorSeasons,
   onCreated,
 }: {
@@ -60,6 +65,7 @@ export function SeasonCreateDialog({
   onOpenChange: (open: boolean) => void;
   leagueId: string;
   leagueFormat: LeagueFormat;
+  leagueFee: Fee;
   priorSeasons: Array<SeasonSummary>;
   onCreated: (created: SeasonDetail) => Promise<void>;
 }) {
@@ -71,6 +77,7 @@ export function SeasonCreateDialog({
           <SeasonCreateBody
             leagueId={leagueId}
             leagueFormat={leagueFormat}
+            leagueFee={leagueFee}
             priorSeasons={priorSeasons}
             onClose={() => onOpenChange(false)}
             onCreated={onCreated}
@@ -100,12 +107,14 @@ function defaultDateRange() {
 function SeasonCreateBody({
   leagueId,
   leagueFormat,
+  leagueFee,
   priorSeasons,
   onClose,
   onCreated,
 }: {
   leagueId: string;
   leagueFormat: LeagueFormat;
+  leagueFee: Fee;
   priorSeasons: Array<SeasonSummary>;
   onClose: () => void;
   onCreated: (created: SeasonDetail) => Promise<void>;
@@ -113,6 +122,7 @@ function SeasonCreateBody({
   const initialDates = useMemo(() => defaultDateRange(), []);
 
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const [feeError, setFeeError] = useState<FieldErrorState>(null);
   const [serverError, setServerError] = useState<string | null>(null);
 
   const rolloverItems = useMemo(
@@ -135,9 +145,12 @@ function SeasonCreateBody({
       weekdays: [initialDates.weekday] as Array<string>,
       intervalWeeks: "1" as "1" | "2",
       rolloverFromSeasonId: priorSeasons[0]?.id ?? "none",
+      useCustomFee: false,
+      fee: leagueFee,
     },
     onSubmit: async ({ value }) => {
       setFieldErrors({});
+      setFeeError(null);
       setServerError(null);
 
       const parsedWeekdays = value.weekdays
@@ -166,19 +179,27 @@ function SeasonCreateBody({
           priorSeasons.length > 0 && value.rolloverFromSeasonId !== "none"
             ? value.rolloverFromSeasonId
             : null,
+        fee: value.useCustomFee ? value.fee : undefined,
       };
 
       const parsed = createSeasonSchema.safeParse(payload);
       if (!parsed.success) {
         const nextErrors: FieldErrors = {};
+        let nextFeeError: FieldErrorState = null;
         for (const issue of parsed.error.issues) {
           const key = issue.path[0];
-          if ((key === "name" || key === "startDate" || key === "endDate") && !nextErrors[key]) {
+          if (key === "fee") {
+            nextFeeError ??= { field: issue.path.map(String).join("."), message: issue.message };
+          } else if (
+            (key === "name" || key === "startDate" || key === "endDate") &&
+            !nextErrors[key]
+          ) {
             nextErrors[key] = issue.message;
           }
         }
         setFieldErrors(nextErrors);
-        if (Object.keys(nextErrors).length === 0) {
+        setFeeError(nextFeeError);
+        if (Object.keys(nextErrors).length === 0 && !nextFeeError) {
           setServerError(parsed.error.issues[0]?.message ?? "Check Season details and try again.");
         }
         return;
@@ -190,7 +211,9 @@ function SeasonCreateBody({
         onClose();
       } catch (error) {
         const appError = toAppError(error);
-        if (
+        if (isFeeField(appError.field)) {
+          setFeeError({ field: appError.field, message: appError.message });
+        } else if (
           appError.field === "name" ||
           appError.field === "startDate" ||
           appError.field === "endDate"
@@ -295,6 +318,30 @@ function SeasonCreateBody({
           )}
         </form.Field>
       </div>
+
+      <form.Subscribe
+        selector={(state) => ({
+          useCustomFee: state.values.useCustomFee,
+          fee: state.values.fee,
+        })}
+      >
+        {({ useCustomFee, fee: feeValue }) => (
+          <SeasonFeeOverrideFields
+            leagueFee={leagueFee}
+            useCustomFee={useCustomFee}
+            fee={feeValue}
+            onUseCustomFeeChange={(next) => {
+              form.setFieldValue("useCustomFee", next);
+              setFeeError(null);
+            }}
+            onFeeChange={(next) => {
+              form.setFieldValue("fee", next);
+              setFeeError(null);
+            }}
+            error={feeError}
+          />
+        )}
+      </form.Subscribe>
 
       <form.Subscribe
         selector={(state) => ({

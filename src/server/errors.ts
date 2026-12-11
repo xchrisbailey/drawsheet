@@ -75,6 +75,18 @@ export function toAppError(error: unknown): AppErrorShape {
   return { code: "INTERNAL", message: "Something went wrong. Try again." };
 }
 
+/**
+ * Maps a Zod issue path to the field name the forms use. Fee fields are nested
+ * so the form can address them inline; every other field targets its top-level name.
+ */
+export function fieldFromIssuePath(path: ReadonlyArray<PropertyKey>): string | undefined {
+  const [head] = path;
+  if (head === undefined) {
+    return undefined;
+  }
+  return head === "fee" ? path.map(String).join(".") : String(head);
+}
+
 export function zodValidator<T>(schema: ZodType<T>) {
   return (input: unknown): T => {
     const result = schema.safeParse(input);
@@ -82,7 +94,7 @@ export function zodValidator<T>(schema: ZodType<T>) {
       return result.data;
     }
     const issue = result.error.issues[0];
-    const field = issue?.path.length ? String(issue.path[0]) : undefined;
+    const field = fieldFromIssuePath(issue?.path ?? []);
     throw new AppError("VALIDATION", issue?.message ?? "Invalid input", field);
   };
 }

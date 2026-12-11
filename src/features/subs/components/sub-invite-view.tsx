@@ -12,6 +12,7 @@ import { BrandMark } from "#/components/brand-mark.tsx";
 import { Button } from "#/components/ui/button.tsx";
 import { Card } from "#/components/ui/card.tsx";
 import { ThemeSwitcher } from "#/components/ui/theme-switcher.tsx";
+import { FeeLine } from "#/features/leagues/components/fee-line.tsx";
 import { respondToSubInviteFn } from "#/features/subs/subs.functions.ts";
 import type { SubInviteDecision } from "#/features/subs/subs.schema.ts";
 import type {
@@ -248,6 +249,12 @@ function MatchSummaryBlock({ summary }: { summary: SubInviteMatchSummary }) {
           </span>
         ) : null}
       </div>
+
+      {summary.fee ? (
+        <div className="border-t border-border pt-3">
+          <FeeLine fee={summary.fee} />
+        </div>
+      ) : null}
     </div>
   );
 }

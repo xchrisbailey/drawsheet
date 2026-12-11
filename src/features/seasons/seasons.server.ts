@@ -1,5 +1,11 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import type { Fee, SeasonFeeRole } from "#/features/leagues/fees.ts";
+import {
+  leagueFeeFromRow,
+  resolveEffectiveFee,
+  seasonFeeOverrideFromRow,
+} from "#/features/leagues/fees.ts";
 import { requireLeagueAccess } from "#/features/leagues/leagues.server.ts";
 import { normalizeOptionalText } from "#/features/players/players.schema.ts";
 import type {
@@ -49,11 +55,11 @@ import { generateRoundRobinSchedule } from "./round-robin.ts";
 import type {
   AddLeagueDayInput,
   CancelLeagueDayInput,
-  CreateSeasonInput,
   GenerateLeagueDaysInput,
+  ParsedCreateSeasonInput,
+  ParsedUpdateSeasonInput,
   RescheduleLeagueDayInput,
   UpdateLeagueDayInput,
-  UpdateSeasonInput,
 } from "./seasons.schema.ts";
 import {
   formatCourtTimeShort,
@@ -73,6 +79,9 @@ export type SeasonSummary = {
   sharePath: string;
   shareUrl: string;
   rolledOverFromSeasonId: string | null;
+  /** The Season's own Fee override, or null when it follows the League default. */
+  fee: Fee | null;
+  effectiveFee: Fee;
   leagueDayCount: number;
   teamCount: number;
   rosterCount: number;
@@ -174,6 +183,7 @@ export type SeasonDetail = {
     timezone: string;
     defaultVenue: string;
     defaultCourtSlots: Array<CourtSlot>;
+    fee: Fee;
   };
   leagueDays: Array<SeasonLeagueDay>;
   teams: Array<SeasonTeam>;
@@ -412,6 +422,48 @@ function requireSeasonInLeague(
   return found;
 }
 
+type DbQueryRunner = Db | Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+/**
+ * Whether the Player is on a Team or in the Player Pool for this Season. The one
+ * roster rule behind a Player's Season Fee role, shared by the Player portal and
+ * the Sub invite, so the two can't disagree about who is rostered.
+ */
+export function isPlayerRosteredInSeason(
+  db: DbQueryRunner,
+  format: LeagueFormat,
+  seasonId: string,
+  playerId: string,
+): boolean {
+  if (format === "team") {
+    const [enrolled] = db
+      .select({ playerId: teamMember.playerId })
+      .from(teamMember)
+      .where(and(eq(teamMember.seasonId, seasonId), eq(teamMember.playerId, playerId)))
+      .limit(1)
+      .all();
+    return Boolean(enrolled);
+  }
+
+  const [enrolled] = db
+    .select({ playerId: seasonPoolMember.playerId })
+    .from(seasonPoolMember)
+    .where(and(eq(seasonPoolMember.seasonId, seasonId), eq(seasonPoolMember.playerId, playerId)))
+    .limit(1)
+    .all();
+  return Boolean(enrolled);
+}
+
+/** A rostered Player owes the Season Fee; anyone else filling in is a Sub. */
+export function getSeasonFeeRole(
+  db: DbQueryRunner,
+  format: LeagueFormat,
+  seasonId: string,
+  playerId: string,
+): SeasonFeeRole {
+  return isPlayerRosteredInSeason(db, format, seasonId, playerId) ? "rostered" : "sub";
+}
+
 function countBySeason(
   rows: ReadonlyArray<{ seasonId: string; count: number }>,
 ): Map<string, number> {
@@ -427,6 +479,7 @@ function buildSeasonSummaries(
   if (seasonRows.length === 0) {
     return [];
   }
+  const leagueFee = leagueFeeFromRow(leagueRow);
   const seasonIds = seasonRows.map((s) => s.id);
 
   const dayCounts = countBySeason(
@@ -496,23 +549,28 @@ function buildSeasonSummaries(
       .all(),
   );
 
-  return seasonRows.map((row) => ({
-    id: row.id,
-    leagueId: row.leagueId,
-    name: row.name,
-    startDate: row.startDate,
-    endDate: row.endDate,
-    shareToken: row.shareToken,
-    sharePath: buildSeasonSharePath(row.shareToken),
-    shareUrl: buildSeasonShareUrl(row.shareToken, baseURL),
-    rolledOverFromSeasonId: row.rolledOverFromSeasonId,
-    leagueDayCount: dayCounts.get(row.id) ?? 0,
-    teamCount: teamCounts.get(row.id) ?? 0,
-    rosterCount: rosterCounts.get(row.id) ?? 0,
-    subListCount: subCounts.get(row.id) ?? 0,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-  }));
+  return seasonRows.map((row) => {
+    const fee = seasonFeeOverrideFromRow(row);
+    return {
+      id: row.id,
+      leagueId: row.leagueId,
+      name: row.name,
+      startDate: row.startDate,
+      endDate: row.endDate,
+      shareToken: row.shareToken,
+      sharePath: buildSeasonSharePath(row.shareToken),
+      shareUrl: buildSeasonShareUrl(row.shareToken, baseURL),
+      rolledOverFromSeasonId: row.rolledOverFromSeasonId,
+      fee,
+      effectiveFee: resolveEffectiveFee(leagueFee, fee),
+      leagueDayCount: dayCounts.get(row.id) ?? 0,
+      teamCount: teamCounts.get(row.id) ?? 0,
+      rosterCount: rosterCounts.get(row.id) ?? 0,
+      subListCount: subCounts.get(row.id) ?? 0,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    };
+  });
 }
 
 export async function listLeagueSeasons(
@@ -776,6 +834,7 @@ export async function getSeasonDetail(
       timezone: leagueRow.timezone,
       defaultVenue: leagueRow.defaultVenue,
       defaultCourtSlots: leagueRow.defaultCourtSlots,
+      fee: leagueFeeFromRow(leagueRow),
     },
     leagueDays: dayRows.map((row) => {
       const bucket = countsByDayId.get(row.id) ?? { yes: 0, maybe: 0, no: 0 };
@@ -808,12 +867,25 @@ export async function getSeasonDetail(
   };
 }
 
+/**
+ * Maps a Season override to its columns. A null or omitted override clears every
+ * fee column, which is what "use the League default" means on the row.
+ */
+function feeOverrideColumns(fee: Fee | null | undefined) {
+  return {
+    feeKind: fee?.kind ?? null,
+    feeAmountCents: fee?.amountCents ?? null,
+    feeSubPerPlayCents: fee?.subPerPlayCents ?? null,
+    feePaymentNote: fee?.paymentNote ?? null,
+  };
+}
+
 export async function createSeason(
   db: Db,
   clock: Clock,
   organizerId: string,
   leagueId: string,
-  input: Omit<CreateSeasonInput, "leagueId">,
+  input: Omit<ParsedCreateSeasonInput, "leagueId">,
   baseURL = "http://localhost:3000",
 ): Promise<SeasonDetail> {
   const leagueRow = await requireLeagueAccess(db, organizerId, leagueId);
@@ -872,6 +944,7 @@ export async function createSeason(
         shareToken: token,
         shareTokenHash: tokenHash,
         rolledOverFromSeasonId: rolloverSourceId,
+        ...feeOverrideColumns(input.fee),
         createdAt: now,
         updatedAt: now,
       })
@@ -927,20 +1000,25 @@ export async function updateSeason(
   organizerId: string,
   leagueId: string,
   seasonId: string,
-  input: Omit<UpdateSeasonInput, "leagueId" | "seasonId">,
+  input: Omit<ParsedUpdateSeasonInput, "leagueId" | "seasonId">,
   baseURL = "http://localhost:3000",
 ): Promise<SeasonDetail> {
   await requireLeagueAccess(db, organizerId, leagueId);
   requireSeasonInLeague(db, leagueId, seasonId);
 
+  const updateValues = {
+    name: input.name,
+    startDate: input.startDate,
+    endDate: input.endDate,
+    updatedAt: clock.now(),
+  };
+  // An omitted Fee leaves the override alone; null clears it back to the League default.
+  const values =
+    input.fee === undefined ? updateValues : { ...updateValues, ...feeOverrideColumns(input.fee) };
+
   await db
     .update(season)
-    .set({
-      name: input.name,
-      startDate: input.startDate,
-      endDate: input.endDate,
-      updatedAt: clock.now(),
-    })
+    .set(values)
     .where(and(eq(season.id, seasonId), eq(season.leagueId, leagueId)));
 
   return getSeasonDetail(db, organizerId, leagueId, seasonId, baseURL);

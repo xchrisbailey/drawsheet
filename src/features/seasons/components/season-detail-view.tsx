@@ -35,6 +35,7 @@ import {
   DialogDescription,
   DialogTitle,
 } from "#/components/ui/dialog.tsx";
+import type { FieldErrorState } from "#/components/ui/field.tsx";
 import { Field, FieldLabel } from "#/components/ui/field.tsx";
 import { Input } from "#/components/ui/input.tsx";
 import {
@@ -44,6 +45,8 @@ import {
 } from "#/components/ui/segmented-control.tsx";
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from "#/components/ui/tabs.tsx";
 import { Toggle, ToggleGroup } from "#/components/ui/toggle.tsx";
+import { FeeSummary } from "#/features/leagues/components/fee-summary.tsx";
+import { isFeeField } from "#/features/leagues/fees.ts";
 import {
   deleteLeagueDayFn,
   deleteSeasonFn,
@@ -63,6 +66,7 @@ import { SeasonStandingsCard } from "#/features/results/components/season-standi
 import { toAppError } from "#/server/errors.ts";
 import { LeagueDayDialog } from "./league-day-dialog.tsx";
 import { formatRainoutResultNotice, RainoutLeagueDayDialog } from "./rainout-league-day-dialog.tsx";
+import { SeasonFeeOverrideFields } from "./season-fee-override-fields.tsx";
 import { SeasonRosterPanel } from "./season-roster-panel.tsx";
 import { TeamSchedulePanel } from "./team-schedule-panel.tsx";
 
@@ -85,6 +89,7 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
   const [activeTab, setActiveTab] = useState<"days" | "roster" | "schedule" | "standings">("days");
   const [copiedShareLink, setCopiedShareLink] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [feeError, setFeeError] = useState<FieldErrorState>(null);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
   const [dayDialogOpen, setDayDialogOpen] = useState(false);
@@ -104,9 +109,12 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
       name: season.name,
       startDate: season.startDate,
       endDate: season.endDate,
+      useCustomFee: season.fee !== null,
+      fee: season.fee ?? league.fee,
     },
     onSubmit: async ({ value }) => {
       setErrorMessage(null);
+      setFeeError(null);
       try {
         await updateSeasonFn({
           data: {
@@ -115,12 +123,19 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
             name: value.name,
             startDate: value.startDate,
             endDate: value.endDate,
+            // Choosing the League default clears any override.
+            fee: value.useCustomFee ? value.fee : null,
           },
         });
         setEditSeasonOpen(false);
         await refreshSeason();
       } catch (error) {
-        setErrorMessage(toAppError(error).message);
+        const appError = toAppError(error);
+        if (isFeeField(appError.field)) {
+          setFeeError({ field: appError.field, message: appError.message });
+        } else {
+          setErrorMessage(appError.message);
+        }
       }
     },
   });
@@ -253,6 +268,12 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
               <p className="font-mono tabular-nums text-callout text-text-muted">
                 {season.startDate} to {season.endDate} · {league.timezone}
               </p>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <span className="rounded-full bg-bg-subtle px-3 py-1 text-caption text-text-muted">
+                  {season.fee === null ? "League default Fee" : "Custom Fee"}
+                </span>
+                <FeeSummary fee={season.effectiveFee} layout="inline" />
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -264,7 +285,10 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
                     name: season.name,
                     startDate: season.startDate,
                     endDate: season.endDate,
+                    useCustomFee: season.fee !== null,
+                    fee: season.fee ?? league.fee,
                   });
+                  setFeeError(null);
                   setEditSeasonOpen(true);
                 }}
               >
@@ -770,6 +794,30 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
                 )}
               </editSeasonForm.Field>
             </div>
+
+            <editSeasonForm.Subscribe
+              selector={(state) => ({
+                useCustomFee: state.values.useCustomFee,
+                fee: state.values.fee,
+              })}
+            >
+              {({ useCustomFee, fee: feeValue }) => (
+                <SeasonFeeOverrideFields
+                  leagueFee={league.fee}
+                  useCustomFee={useCustomFee}
+                  fee={feeValue}
+                  onUseCustomFeeChange={(next) => {
+                    editSeasonForm.setFieldValue("useCustomFee", next);
+                    setFeeError(null);
+                  }}
+                  onFeeChange={(next) => {
+                    editSeasonForm.setFieldValue("fee", next);
+                    setFeeError(null);
+                  }}
+                  error={feeError}
+                />
+              )}
+            </editSeasonForm.Subscribe>
 
             <editSeasonForm.Subscribe selector={(state) => state.isSubmitting}>
               {(savingSeason) => (

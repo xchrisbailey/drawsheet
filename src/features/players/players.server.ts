@@ -2,9 +2,11 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
 import type { PlayerPortalLeagueDay } from "#/features/availability/availability.server.ts";
 import { getPlayerPortalUpcomingLeagueDays } from "#/features/availability/availability.server.ts";
+import type { ApplicableFee } from "#/features/leagues/fees.ts";
+import { applicableFeeFor } from "#/features/leagues/fees.ts";
 import { requireLeagueAccess } from "#/features/leagues/leagues.server.ts";
 import type { PublicSeasonLeagueDay, TeamRef } from "#/features/seasons/seasons.server.ts";
-import { loadPublicSeasonLeagueDays } from "#/features/seasons/seasons.server.ts";
+import { getSeasonFeeRole, loadPublicSeasonLeagueDays } from "#/features/seasons/seasons.server.ts";
 import type { SeasonStandings } from "#/features/results/results.schema.ts";
 import { computeSeasonStandings } from "#/features/results/results.server.ts";
 import type { Clock } from "#/server/clock.ts";
@@ -111,6 +113,8 @@ export type PlayerPortalSeason = {
   startDate: string;
   endDate: string;
   playerTeam: TeamRef | null;
+  /** The Fee this Player owes in this Season, or null when none applies. */
+  fee: ApplicableFee | null;
   leagueDays: Array<PublicSeasonLeagueDay>;
   standings?: SeasonStandings;
 };
@@ -993,6 +997,10 @@ export async function getPlayerPortalByToken(
       timezone: league.timezone,
       defaultVenue: league.defaultVenue,
       defaultCourtSlots: league.defaultCourtSlots,
+      feeKind: league.feeKind,
+      feeAmountCents: league.feeAmountCents,
+      feeSubPerPlayCents: league.feeSubPerPlayCents,
+      feePaymentNote: league.feePaymentNote,
     })
     .from(league)
     .where(eq(league.id, foundPlayer.leagueId))
@@ -1029,15 +1037,20 @@ export async function getPlayerPortalByToken(
       name: season.name,
       startDate: season.startDate,
       endDate: season.endDate,
+      feeKind: season.feeKind,
+      feeAmountCents: season.feeAmountCents,
+      feeSubPerPlayCents: season.feeSubPerPlayCents,
+      feePaymentNote: season.feePaymentNote,
     })
     .from(season)
     .where(eq(season.leagueId, foundLeague.id))
     .orderBy(desc(season.startDate), desc(season.createdAt))
     .all();
 
+  const seasonIds = seasonRows.map((s) => s.id);
+
   const playerTeamBySeason = new Map<string, TeamRef>();
   if (foundLeague.format === "team" && seasonRows.length > 0) {
-    const seasonIds = seasonRows.map((s) => s.id);
     const memberships = db
       .select({
         seasonId: teamMember.seasonId,
@@ -1060,6 +1073,11 @@ export async function getPlayerPortalByToken(
     startDate: s.startDate,
     endDate: s.endDate,
     playerTeam: playerTeamBySeason.get(s.id) ?? null,
+    fee: applicableFeeFor(
+      foundLeague,
+      s,
+      getSeasonFeeRole(db, foundLeague.format, s.id, foundPlayer.id),
+    ),
     leagueDays: loadPublicSeasonLeagueDays(
       db,
       s.id,
@@ -1080,9 +1098,19 @@ export async function getPlayerPortalByToken(
     isSubList: foundPlayer.isSubList,
   });
 
+  const leagueView = {
+    id: foundLeague.id,
+    name: foundLeague.name,
+    discipline: foundLeague.discipline,
+    format: foundLeague.format,
+    timezone: foundLeague.timezone,
+    defaultVenue: foundLeague.defaultVenue,
+    defaultCourtSlots: foundLeague.defaultCourtSlots,
+  };
+
   return {
     status: "valid",
-    league: foundLeague,
+    league: leagueView,
     player: {
       id: foundPlayer.id,
       name: foundPlayer.name,

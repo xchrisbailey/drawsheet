@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { feeInputSchema } from "#/features/leagues/fees.ts";
 import { courtSlotSchema } from "#/features/leagues/leagues.schema.ts";
 
 const ISO_DATE_REGEX = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -238,6 +239,8 @@ export const createSeasonSchema = z
     scheduleGenerator: scheduleGeneratorSchema.optional(),
     rolloverFromSeasonId: z.string().min(1).nullable().optional(),
     includeSubList: z.boolean().optional(),
+    // Omitted means "use the League default".
+    fee: feeInputSchema.optional(),
   })
   .superRefine((data, ctx) => {
     if (data.endDate < data.startDate) {
@@ -259,6 +262,8 @@ export const createSeasonSchema = z
   });
 
 export type CreateSeasonInput = z.input<typeof createSeasonSchema>;
+/** What the Season schema hands the server after validation and Fee normalisation. */
+export type ParsedCreateSeasonInput = z.output<typeof createSeasonSchema>;
 
 export const updateSeasonSchema = z
   .object({
@@ -271,6 +276,8 @@ export const updateSeasonSchema = z
       .max(100, "Season name must be 100 characters or fewer."),
     startDate: isoDateSchema,
     endDate: isoDateSchema,
+    // Omitted leaves the existing override; null explicitly clears it.
+    fee: feeInputSchema.nullable().optional(),
   })
   .superRefine((data, ctx) => {
     if (data.endDate < data.startDate) {
@@ -292,6 +299,8 @@ export const updateSeasonSchema = z
   });
 
 export type UpdateSeasonInput = z.input<typeof updateSeasonSchema>;
+/** What the Season schema hands the server after validation and Fee normalisation. */
+export type ParsedUpdateSeasonInput = z.output<typeof updateSeasonSchema>;
 
 export const seasonActionSchema = z.object({
   leagueId: z.string().min(1),

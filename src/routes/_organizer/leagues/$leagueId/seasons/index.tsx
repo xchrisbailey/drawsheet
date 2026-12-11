@@ -186,6 +186,7 @@ function LeagueSeasonsPage() {
         onOpenChange={setCreateOpen}
         leagueId={league.id}
         leagueFormat={league.format}
+        leagueFee={league.fee}
         priorSeasons={seasons}
         onCreated={handleCreated}
       />

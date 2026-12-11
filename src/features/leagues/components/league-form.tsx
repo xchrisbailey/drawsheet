@@ -12,6 +12,7 @@ import {
   ComboboxList,
   ComboboxTrigger,
 } from "#/components/ui/combobox.tsx";
+import type { FieldErrorState } from "#/components/ui/field.tsx";
 import {
   Field,
   FieldDescription,
@@ -35,13 +36,15 @@ import {
   SegmentedControlItem,
 } from "#/components/ui/segmented-control.tsx";
 import { nextCourtName } from "#/features/leagues/court-slots.ts";
+import { isFeeField, NO_FEE } from "#/features/leagues/fees.ts";
+import { FeeFields } from "#/features/leagues/components/fee-fields.tsx";
 import type { LeagueInput } from "#/features/leagues/leagues.schema.ts";
 import {
   isValidIanaTimeZone,
   leagueInputSchema,
   SUPPORTED_TIMEZONES,
 } from "#/features/leagues/leagues.schema.ts";
-import { toAppError } from "#/server/errors.ts";
+import { fieldFromIssuePath, toAppError } from "#/server/errors.ts";
 import type { LeagueDiscipline, LeagueFormat, TeamStandingsMode } from "#/server/schema.ts";
 
 export type LeagueFormProps = {
@@ -86,7 +89,7 @@ export function LeagueForm({
   onSubmit,
   onCancel,
 }: LeagueFormProps) {
-  const [serverError, setServerError] = useState<{ field?: string; message: string } | null>(null);
+  const [serverError, setServerError] = useState<FieldErrorState>(null);
   const [savedNotice, setSavedNotice] = useState(false);
 
   const timezoneItems = useMemo(
@@ -108,6 +111,7 @@ export function LeagueForm({
     teamStandingsMode: "team_match_wins",
     defaultAskDaysBefore: 5,
     defaultReminderDaysBefore: 2,
+    fee: NO_FEE,
   };
 
   const form = useForm({
@@ -133,7 +137,7 @@ export function LeagueForm({
       if (!parsed.success) {
         const issue = parsed.error.issues[0];
         setServerError({
-          field: issue?.path.length ? String(issue.path[0]) : undefined,
+          field: fieldFromIssuePath(issue?.path ?? []),
           message: issue?.message ?? "Check your League settings.",
         });
         return;
@@ -365,6 +369,28 @@ export function LeagueForm({
                   </div>
                 ) : null
               }
+            </form.Subscribe>
+          </FieldGroup>
+        </FieldSet>
+      </Card>
+
+      <Card>
+        <FieldSet>
+          <FieldLegend>Fee</FieldLegend>
+          <FieldGroup>
+            <form.Subscribe selector={(state) => state.values.fee}>
+              {(feeValue) => (
+                <FeeFields
+                  context="league"
+                  value={feeValue ?? NO_FEE}
+                  onChange={(next) => {
+                    form.setFieldValue("fee", next);
+                    setSavedNotice(false);
+                    setServerError(null);
+                  }}
+                  error={isFeeField(serverError?.field) ? serverError : null}
+                />
+              )}
             </form.Subscribe>
           </FieldGroup>
         </FieldSet>

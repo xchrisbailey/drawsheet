@@ -59,6 +59,7 @@ function LeagueSettingsPage() {
           teamStandingsMode: league.teamStandingsMode,
           defaultAskDaysBefore: league.defaultAskDaysBefore,
           defaultReminderDaysBefore: league.defaultReminderDaysBefore,
+          fee: league.fee,
         }}
         submitLabel="Save settings"
         pendingLabel="Saving…"

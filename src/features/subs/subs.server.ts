@@ -1,6 +1,8 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { and, asc, eq, inArray, or } from "drizzle-orm";
 import { getLocalDateInTimezone } from "#/features/availability/availability.schema.ts";
+import type { ApplicableFee } from "#/features/leagues/fees.ts";
+import { effectiveFeeFor, feeForSubInvite } from "#/features/leagues/fees.ts";
 import { requireLeagueAccess } from "#/features/leagues/leagues.server.ts";
 import {
   dispatchPlayerNotification,
@@ -20,6 +22,7 @@ import {
   generateMagicToken,
   toOrganizerPlayer,
 } from "#/features/players/players.server.ts";
+import { getSeasonFeeRole, isPlayerRosteredInSeason } from "#/features/seasons/seasons.server.ts";
 import {
   formatCourtTimeShort,
   formatLeagueDayDate,
@@ -107,6 +110,8 @@ export type SubInviteMatchSummary = {
   side: MatchSide;
   position: number;
   candidateName: string;
+  /** The Fee the Sub would pay for this League Day, or null when none applies. */
+  fee: ApplicableFee | null;
   partners: Array<SubInvitePublicParticipant>;
   opponents: Array<SubInvitePublicParticipant>;
 };
@@ -1187,30 +1192,6 @@ export async function cancelSubInvite(
   return getLeagueDayLineup(db, organizerId, leagueId, seasonId, leagueDayId);
 }
 
-function isRegularCandidateEnrolled(
-  db: Db | DbTx,
-  format: LeagueFormat,
-  seasonId: string,
-  playerId: string,
-): boolean {
-  if (format === "team") {
-    const [enrolled] = db
-      .select({ playerId: teamMember.playerId })
-      .from(teamMember)
-      .where(and(eq(teamMember.seasonId, seasonId), eq(teamMember.playerId, playerId)))
-      .limit(1)
-      .all();
-    return Boolean(enrolled);
-  }
-  const [enrolled] = db
-    .select({ playerId: seasonPoolMember.playerId })
-    .from(seasonPoolMember)
-    .where(and(eq(seasonPoolMember.seasonId, seasonId), eq(seasonPoolMember.playerId, playerId)))
-    .limit(1)
-    .all();
-  return Boolean(enrolled);
-}
-
 export async function getSubInviteByToken(
   db: Db,
   token: string,
@@ -1351,6 +1332,10 @@ export async function getSubInviteByToken(
       side: slotRow.side,
       position: slotRow.position,
       candidateName: candidatePlayer.name,
+      fee: feeForSubInvite(
+        effectiveFeeFor(leagueRow, seasonRow),
+        getSeasonFeeRole(db, leagueRow.format, seasonRow.id, candidatePlayer.id),
+      ),
       partners,
       opponents,
     };
@@ -1383,7 +1368,7 @@ export async function getSubInviteByToken(
   }
   if (
     !candidatePlayer.isSubList &&
-    !isRegularCandidateEnrolled(db, leagueRow.format, seasonRow.id, candidatePlayer.id)
+    !isPlayerRosteredInSeason(db, leagueRow.format, seasonRow.id, candidatePlayer.id)
   ) {
     return {
       status: "expired",
@@ -1495,7 +1480,7 @@ export async function respondToSubInvite(
       if (scoredMatch) {
         throw new AppError("CONFLICT", getExpiredInviteMessage("match_scored"));
       }
-      if (!cand.isSubList && !isRegularCandidateEnrolled(tx, lRow.format, sRow.id, cand.id)) {
+      if (!cand.isSubList && !isPlayerRosteredInSeason(tx, lRow.format, sRow.id, cand.id)) {
         throw new AppError("CONFLICT", getExpiredInviteMessage("not_enrolled"));
       }
 

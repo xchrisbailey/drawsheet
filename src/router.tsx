@@ -1,6 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { createRouter } from "@tanstack/react-router";
 import { setupRouterSsrQueryIntegration } from "@tanstack/react-router-ssr-query";
+import { AppPending } from "#/components/app-pending.tsx";
 import { routeTree } from "./routeTree.gen";
 
 export function getRouter() {
@@ -16,6 +17,11 @@ export function getRouter() {
     scrollRestoration: true,
     defaultPreload: "intent",
     defaultPreloadStaleTime: 0,
+    // Pending route matches suspend the root outlet. Without a pending
+    // component React hides the outgoing page and paints an empty one.
+    defaultPendingComponent: AppPending,
+    // Show it only while the route actually loads, not the router's 500ms floor.
+    defaultPendingMinMs: 0,
   });
 
   setupRouterSsrQueryIntegration({ router, queryClient });

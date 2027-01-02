@@ -168,7 +168,11 @@ export function VolunteersPanel({ leagueId, seasonId }: { leagueId: string; seas
   const [notice, setNotice] = useState<string | null>(null);
 
   async function refresh() {
-    await queryClient.invalidateQueries({ queryKey: ["community"] });
+    await Promise.all(
+      ["community", "lineups", "seasons", "players"].map((key) =>
+        queryClient.invalidateQueries({ queryKey: [key] }),
+      ),
+    );
   }
 
   async function handleApprove(playerId: string) {

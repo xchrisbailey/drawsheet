@@ -129,6 +129,15 @@ describe("recruitment UI (@ui-sdk/react)", () => {
     getRecruitmentSettingsFnMock.mockResolvedValue({ ...SAMPLE_SETTINGS, listed: false });
     closeRecruitmentFnMock.mockResolvedValue({ ...SAMPLE_SETTINGS, listed: false });
 
+    expect(recruitmentKeys.all).toEqual(["community", "recruitment"]);
+    expect(recruitmentKeys.settings("league-1", "season-1")).toEqual([
+      "community",
+      "recruitment",
+      "settings",
+      "league-1",
+      "season-1",
+    ]);
+
     const queryClient = new QueryClient({
       defaultOptions: { queries: { staleTime: Infinity, retry: false } },
     });

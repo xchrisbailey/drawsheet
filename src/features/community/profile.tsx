@@ -1,7 +1,8 @@
+import { useForm } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { UploadIcon, UserRoundIcon } from "lucide-react";
 import { useRef, useState } from "react";
-import type { ChangeEvent, FormEvent } from "react";
+import type { ChangeEvent } from "react";
 import { Button } from "#/components/ui/button.tsx";
 import { Card } from "#/components/ui/card.tsx";
 import { Checkbox, CheckboxIndicator } from "#/components/ui/checkbox.tsx";
@@ -38,8 +39,46 @@ const PROFILE_FIELDS = [
 type ProfileField = (typeof PROFILE_FIELDS)[number];
 type ProfileFieldErrors = Partial<Record<ProfileField, string>>;
 
+type PlayerProfileFormValues = {
+  displayName: string;
+  photo: string | null;
+  location: string;
+  radiusText: string;
+  timezone: string;
+  availability: string;
+  preferences: Array<PlayingPreference>;
+  ntrpText: string;
+  utrText: string;
+  regular: boolean;
+  sub: boolean;
+  discoverable: boolean;
+  paused: boolean;
+  unavailable: boolean;
+  notify: boolean;
+};
+
 function isProfileField(value: unknown): value is ProfileField {
   return PROFILE_FIELDS.some((field) => field === value);
+}
+
+function profileToFormValues(profile: PlayerProfileView): PlayerProfileFormValues {
+  return {
+    displayName: profile.displayName,
+    photo: profile.photo,
+    location: profile.location,
+    radiusText: profile.radius === null ? "" : String(profile.radius),
+    timezone: profile.timezone,
+    availability: profile.availability,
+    preferences: profile.preferences.filter(isPlayingPreference),
+    ntrpText: profile.ntrp === null ? "" : String(profile.ntrp),
+    utrText: profile.utr === null ? "" : String(profile.utr),
+    regular: profile.regular,
+    sub: profile.sub,
+    discoverable: profile.discoverable,
+    paused: profile.paused,
+    unavailable: profile.unavailable,
+    notify: profile.notify,
+  };
 }
 
 function parseOptionalNumber(value: string): number | null | "invalid" {
@@ -142,30 +181,12 @@ function PlayerProfileForm({ profile }: { profile: PlayerProfileView }) {
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const [displayName, setDisplayName] = useState(profile.displayName);
-  const [photo, setPhoto] = useState<string | null>(profile.photo);
-  const [location, setLocation] = useState(profile.location);
-  const [radiusText, setRadiusText] = useState(
-    profile.radius === null ? "" : String(profile.radius),
+  const [defaultValues, setDefaultValues] = useState<PlayerProfileFormValues>(() =>
+    profileToFormValues(profile),
   );
-  const [timezone, setTimezone] = useState(profile.timezone);
-  const [availability, setAvailability] = useState(profile.availability);
-  const [preferences, setPreferences] = useState<Array<PlayingPreference>>(
-    profile.preferences.filter(isPlayingPreference),
-  );
-  const [ntrpText, setNtrpText] = useState(profile.ntrp === null ? "" : String(profile.ntrp));
-  const [utrText, setUtrText] = useState(profile.utr === null ? "" : String(profile.utr));
-  const [regular, setRegular] = useState(profile.regular);
-  const [sub, setSub] = useState(profile.sub);
-  const [discoverable, setDiscoverable] = useState(profile.discoverable);
-  const [paused, setPaused] = useState(profile.paused);
-  const [unavailable, setUnavailable] = useState(profile.unavailable);
-  const [notify, setNotify] = useState(profile.notify);
-
   const [fieldErrors, setFieldErrors] = useState<ProfileFieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
 
   function clearFieldError(field: ProfileField) {
     setFieldErrors((previous) => {
@@ -178,35 +199,89 @@ function PlayerProfileForm({ profile }: { profile: PlayerProfileView }) {
     });
   }
 
-  function applyProfile(next: PlayerProfileView) {
-    setDisplayName(next.displayName);
-    setPhoto(next.photo);
-    setLocation(next.location);
-    setRadiusText(next.radius === null ? "" : String(next.radius));
-    setTimezone(next.timezone);
-    setAvailability(next.availability);
-    setPreferences(next.preferences.filter(isPlayingPreference));
-    setNtrpText(next.ntrp === null ? "" : String(next.ntrp));
-    setUtrText(next.utr === null ? "" : String(next.utr));
-    setRegular(next.regular);
-    setSub(next.sub);
-    setDiscoverable(next.discoverable);
-    setPaused(next.paused);
-    setUnavailable(next.unavailable);
-    setNotify(next.notify);
-  }
+  const form = useForm({
+    defaultValues,
+    onSubmit: async ({ value }) => {
+      setSavedMessage(null);
+      setFormError(null);
 
-  function togglePreference(preference: PlayingPreference, checked: boolean) {
-    setSavedMessage(null);
-    clearFieldError("preferences");
-    setPreferences((previous) =>
-      checked
-        ? previous.includes(preference)
-          ? previous
-          : [...previous, preference]
-        : previous.filter((item) => item !== preference),
-    );
-  }
+      const radius = parseOptionalNumber(value.radiusText);
+      const ntrp = parseOptionalNumber(value.ntrpText);
+      const utr = parseOptionalNumber(value.utrText);
+
+      if (radius === "invalid" || ntrp === "invalid" || utr === "invalid") {
+        const nextErrors: ProfileFieldErrors = {};
+        if (radius === "invalid") {
+          nextErrors.radius = "Enter a valid travel radius in miles.";
+        }
+        if (ntrp === "invalid") {
+          nextErrors.ntrp = "Enter a valid NTRP rating.";
+        }
+        if (utr === "invalid") {
+          nextErrors.utr = "Enter a valid UTR rating.";
+        }
+        setFieldErrors(nextErrors);
+        return;
+      }
+
+      const payload: PlayerProfileInput = {
+        displayName: value.displayName,
+        photo: value.photo,
+        location: value.location,
+        radius,
+        timezone: value.timezone,
+        availability: value.availability,
+        preferences: value.preferences,
+        ntrp,
+        utr,
+        regular: value.regular,
+        sub: value.sub,
+        discoverable: value.discoverable,
+        paused: value.paused,
+        unavailable: value.unavailable,
+        notify: value.notify,
+      };
+
+      const parsed = playerProfileInputSchema.safeParse(payload);
+      if (!parsed.success) {
+        const nextErrors: ProfileFieldErrors = {};
+        let unplacedMessage: string | null = null;
+        for (const issue of parsed.error.issues) {
+          const field = issue.path[0];
+          if (isProfileField(field)) {
+            if (!nextErrors[field]) {
+              nextErrors[field] = issue.message;
+            }
+          } else if (!unplacedMessage) {
+            unplacedMessage = issue.message;
+          }
+        }
+        setFieldErrors(nextErrors);
+        if (Object.keys(nextErrors).length === 0) {
+          setFormError(unplacedMessage ?? "Check the highlighted fields.");
+        }
+        return;
+      }
+
+      setFieldErrors({});
+      try {
+        const saved = await updatePlayerProfileFn({ data: parsed.data });
+        const nextValues = profileToFormValues(saved);
+        setDefaultValues(nextValues);
+        form.reset(nextValues);
+        queryClient.setQueryData(profileKeys.all, saved);
+        await queryClient.invalidateQueries({ queryKey: ["community"] });
+        setSavedMessage("Profile saved. Discovery and invitation changes are live.");
+      } catch (error) {
+        const appError = toAppError(error);
+        if (isProfileField(appError.field)) {
+          setFieldErrors({ [appError.field]: appError.message });
+        } else {
+          setFormError(appError.message);
+        }
+      }
+    },
+  });
 
   async function handlePhotoChange(event: ChangeEvent<HTMLInputElement>) {
     const input = event.currentTarget;
@@ -240,7 +315,7 @@ function PlayerProfileForm({ profile }: { profile: PlayerProfileView }) {
         }));
         return;
       }
-      setPhoto(dataUrl);
+      form.setFieldValue("photo", dataUrl);
     } catch {
       setFieldErrors((previous) => ({
         ...previous,
@@ -249,95 +324,11 @@ function PlayerProfileForm({ profile }: { profile: PlayerProfileView }) {
     }
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setSavedMessage(null);
-    setFormError(null);
-
-    const radius = parseOptionalNumber(radiusText);
-    const ntrp = parseOptionalNumber(ntrpText);
-    const utr = parseOptionalNumber(utrText);
-
-    if (radius === "invalid" || ntrp === "invalid" || utr === "invalid") {
-      const nextErrors: ProfileFieldErrors = {};
-      if (radius === "invalid") {
-        nextErrors.radius = "Enter a valid travel radius in miles.";
-      }
-      if (ntrp === "invalid") {
-        nextErrors.ntrp = "Enter a valid NTRP rating.";
-      }
-      if (utr === "invalid") {
-        nextErrors.utr = "Enter a valid UTR rating.";
-      }
-      setFieldErrors(nextErrors);
-      return;
-    }
-
-    const payload: PlayerProfileInput = {
-      displayName,
-      photo,
-      location,
-      radius,
-      timezone,
-      availability,
-      preferences,
-      ntrp,
-      utr,
-      regular,
-      sub,
-      discoverable,
-      paused,
-      unavailable,
-      notify,
-    };
-
-    const parsed = playerProfileInputSchema.safeParse(payload);
-    if (!parsed.success) {
-      const nextErrors: ProfileFieldErrors = {};
-      let unplacedMessage: string | null = null;
-      for (const issue of parsed.error.issues) {
-        const field = issue.path[0];
-        if (isProfileField(field)) {
-          if (!nextErrors[field]) {
-            nextErrors[field] = issue.message;
-          }
-        } else if (!unplacedMessage) {
-          unplacedMessage = issue.message;
-        }
-      }
-      setFieldErrors(nextErrors);
-      if (Object.keys(nextErrors).length === 0) {
-        setFormError(unplacedMessage ?? "Check the highlighted fields.");
-      }
-      return;
-    }
-
-    setFieldErrors({});
-    setSaving(true);
-    try {
-      const saved = await updatePlayerProfileFn({ data: parsed.data });
-      applyProfile(saved);
-      queryClient.setQueryData(profileKeys.all, saved);
-      await queryClient.invalidateQueries({ queryKey: ["community"] });
-      setSavedMessage("Profile saved. Discovery and invitation changes are live.");
-    } catch (error) {
-      const appError = toAppError(error);
-      if (isProfileField(appError.field)) {
-        setFieldErrors({ [appError.field]: appError.message });
-      } else {
-        setFormError(appError.message);
-      }
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  const renderablePhoto = photo !== null && isValidProfilePhotoDataUrl(photo) ? photo : null;
-
   return (
     <form
       onSubmit={(event) => {
-        void handleSubmit(event);
+        event.preventDefault();
+        void form.handleSubmit();
       }}
       noValidate
       className="flex flex-col gap-6"
@@ -358,343 +349,438 @@ function PlayerProfileForm({ profile }: { profile: PlayerProfileView }) {
         </div>
       ) : null}
 
-      <Card className="flex flex-col gap-4">
-        <div className="flex flex-col gap-1">
-          <h2 className="text-title2 text-text">About you</h2>
-          <p className="text-body text-text-muted">
-            Your name, approximate location and how far you will travel to play.
-          </p>
-        </div>
-
-        <Field name="photo" invalid={fieldErrors.photo ? true : undefined}>
-          <FieldLabel>Profile photo</FieldLabel>
-          <div className="flex flex-wrap items-center gap-4">
-            {renderablePhoto ? (
-              <img
-                src={renderablePhoto}
-                alt="Profile photo preview"
-                className="h-20 w-20 shrink-0 rounded-full border border-border bg-bg-subtle object-cover"
-              />
-            ) : (
-              <div
-                aria-hidden="true"
-                className="flex h-20 w-20 shrink-0 items-center justify-center rounded-full border border-border bg-bg-subtle text-text-muted"
-              >
-                <UserRoundIcon className="h-8 w-8" />
+      <form.Subscribe selector={(state) => state.isSubmitting}>
+        {(saving) => (
+          <>
+            <Card className="flex flex-col gap-4">
+              <div className="flex flex-col gap-1">
+                <h2 className="text-title2 text-text">About you</h2>
+                <p className="text-body text-text-muted">
+                  Your name, approximate location and how far you will travel to play.
+                </p>
               </div>
-            )}
-            <div className="flex min-w-0 flex-1 flex-col gap-2">
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept={PROFILE_PHOTO_ACCEPT}
-                className="sr-only"
-                aria-label="Upload profile photo"
-                onChange={(event) => {
-                  void handlePhotoChange(event);
+
+              <form.Field name="photo">
+                {(field) => {
+                  const photo = field.state.value;
+                  const renderablePhoto =
+                    photo !== null && isValidProfilePhotoDataUrl(photo) ? photo : null;
+                  return (
+                    <Field name="photo" invalid={fieldErrors.photo ? true : undefined}>
+                      <FieldLabel>Profile photo</FieldLabel>
+                      <div className="flex flex-wrap items-center gap-4">
+                        {renderablePhoto ? (
+                          <img
+                            src={renderablePhoto}
+                            alt="Profile photo preview"
+                            className="h-20 w-20 shrink-0 rounded-full border border-border bg-bg-subtle object-cover"
+                          />
+                        ) : (
+                          <div
+                            aria-hidden="true"
+                            className="flex h-20 w-20 shrink-0 items-center justify-center rounded-full border border-border bg-bg-subtle text-text-muted"
+                          >
+                            <UserRoundIcon className="h-8 w-8" />
+                          </div>
+                        )}
+                        <div className="flex min-w-0 flex-1 flex-col gap-2">
+                          <input
+                            ref={fileInputRef}
+                            type="file"
+                            accept={PROFILE_PHOTO_ACCEPT}
+                            className="sr-only"
+                            aria-label="Upload profile photo"
+                            onChange={(event) => {
+                              void handlePhotoChange(event);
+                            }}
+                          />
+                          <div className="flex flex-wrap gap-2">
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              disabled={saving}
+                              onClick={() => fileInputRef.current?.click()}
+                            >
+                              <UploadIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                              {photo ? "Change photo" : "Choose photo"}
+                            </Button>
+                            {photo ? (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                disabled={saving}
+                                onClick={() => {
+                                  field.handleChange(null);
+                                  setSavedMessage(null);
+                                  clearFieldError("photo");
+                                }}
+                              >
+                                Remove photo
+                              </Button>
+                            ) : null}
+                          </div>
+                          <FieldDescription>
+                            PNG, JPEG or WebP up to 1 MB. Stored on Drawsheet only, never loaded
+                            from an external link.
+                          </FieldDescription>
+                        </div>
+                      </div>
+                      {fieldErrors.photo ? (
+                        <FieldError match>{fieldErrors.photo}</FieldError>
+                      ) : null}
+                    </Field>
+                  );
                 }}
-              />
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  disabled={saving}
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  <UploadIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                  {photo ? "Change photo" : "Choose photo"}
-                </Button>
-                {photo ? (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    disabled={saving}
-                    onClick={() => {
-                      setPhoto(null);
-                      setSavedMessage(null);
-                      clearFieldError("photo");
-                    }}
-                  >
-                    Remove photo
-                  </Button>
-                ) : null}
+              </form.Field>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <form.Field name="displayName">
+                  {(field) => (
+                    <Field name="displayName" invalid={fieldErrors.displayName ? true : undefined}>
+                      <FieldLabel>Display name</FieldLabel>
+                      <Input
+                        value={field.state.value}
+                        onValueChange={(next) => {
+                          field.handleChange(next);
+                          clearFieldError("displayName");
+                        }}
+                        maxLength={80}
+                        autoComplete="name"
+                        disabled={saving}
+                      />
+                      {fieldErrors.displayName ? (
+                        <FieldError match>{fieldErrors.displayName}</FieldError>
+                      ) : null}
+                    </Field>
+                  )}
+                </form.Field>
+
+                <form.Field name="location">
+                  {(field) => (
+                    <Field name="location" invalid={fieldErrors.location ? true : undefined}>
+                      <FieldLabel>General location</FieldLabel>
+                      <Input
+                        value={field.state.value}
+                        onValueChange={(next) => {
+                          field.handleChange(next);
+                          clearFieldError("location");
+                        }}
+                        placeholder="Portland, OR"
+                        maxLength={120}
+                        autoComplete="address-level2"
+                        disabled={saving}
+                      />
+                      <FieldDescription>
+                        City or neighborhood, not a street address.
+                      </FieldDescription>
+                      {fieldErrors.location ? (
+                        <FieldError match>{fieldErrors.location}</FieldError>
+                      ) : null}
+                    </Field>
+                  )}
+                </form.Field>
               </div>
-              <FieldDescription>
-                PNG, JPEG or WebP up to 1 MB. Stored on Drawsheet only, never loaded from an
-                external link.
-              </FieldDescription>
+
+              <form.Field name="radiusText">
+                {(field) => (
+                  <Field name="radius" invalid={fieldErrors.radius ? true : undefined}>
+                    <FieldLabel>Travel radius (miles)</FieldLabel>
+                    <Input
+                      value={field.state.value}
+                      onValueChange={(next) => {
+                        field.handleChange(next);
+                        clearFieldError("radius");
+                      }}
+                      inputMode="numeric"
+                      placeholder="25"
+                      autoComplete="off"
+                      disabled={saving}
+                    />
+                    <FieldDescription>
+                      How far you are willing to travel for a League Day. Leave blank to keep it
+                      unset.
+                    </FieldDescription>
+                    {fieldErrors.radius ? (
+                      <FieldError match>{fieldErrors.radius}</FieldError>
+                    ) : null}
+                  </Field>
+                )}
+              </form.Field>
+            </Card>
+
+            <Card className="flex flex-col gap-4">
+              <div className="flex flex-col gap-1">
+                <h2 className="text-title2 text-text">Availability</h2>
+                <p className="text-body text-text-muted">
+                  Share a recurring weekly pattern with the timezone it applies to.
+                </p>
+              </div>
+
+              <form.Field name="timezone">
+                {(field) => (
+                  <Field name="timezone" invalid={fieldErrors.timezone ? true : undefined}>
+                    <FieldLabel>Timezone</FieldLabel>
+                    <Input
+                      value={field.state.value}
+                      onValueChange={(next) => {
+                        field.handleChange(next);
+                        clearFieldError("timezone");
+                      }}
+                      placeholder="America/New_York"
+                      autoComplete="off"
+                      disabled={saving}
+                    />
+                    <FieldDescription>
+                      Use an IANA name such as America/New_York or UTC.
+                    </FieldDescription>
+                    {fieldErrors.timezone ? (
+                      <FieldError match>{fieldErrors.timezone}</FieldError>
+                    ) : null}
+                  </Field>
+                )}
+              </form.Field>
+
+              <form.Field name="availability">
+                {(field) => (
+                  <Field name="availability" invalid={fieldErrors.availability ? true : undefined}>
+                    <FieldLabel>Recurring weekly availability</FieldLabel>
+                    <Textarea
+                      value={field.state.value}
+                      onValueChange={(next) => {
+                        field.handleChange(next);
+                        clearFieldError("availability");
+                      }}
+                      placeholder="Tue & Thu after 6pm; Saturday mornings"
+                      maxLength={1000}
+                      disabled={saving}
+                    />
+                    <FieldDescription>
+                      Describe the days and times you can usually play each week in your timezone.
+                    </FieldDescription>
+                    {fieldErrors.availability ? (
+                      <FieldError match>{fieldErrors.availability}</FieldError>
+                    ) : null}
+                  </Field>
+                )}
+              </form.Field>
+            </Card>
+
+            <Card className="flex flex-col gap-4">
+              <div className="flex flex-col gap-1">
+                <h2 className="text-title2 text-text">Playing preferences and ratings</h2>
+                <p className="text-body text-text-muted">
+                  Tell Leagues what kind of tennis you want and your self-reported level.
+                </p>
+              </div>
+
+              <form.Field name="preferences">
+                {(field) => (
+                  <fieldset className="grid gap-2">
+                    <legend className="text-callout text-text">Playing preferences</legend>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {PLAYING_PREFERENCE_OPTIONS.map((option) => (
+                        <CheckOption
+                          key={option.value}
+                          label={option.label}
+                          description={option.description}
+                          checked={field.state.value.includes(option.value)}
+                          disabled={saving}
+                          onCheckedChange={(checked) => {
+                            setSavedMessage(null);
+                            clearFieldError("preferences");
+                            const previous = field.state.value;
+                            field.handleChange(
+                              checked
+                                ? previous.includes(option.value)
+                                  ? previous
+                                  : [...previous, option.value]
+                                : previous.filter((item) => item !== option.value),
+                            );
+                          }}
+                        />
+                      ))}
+                    </div>
+                    {fieldErrors.preferences ? (
+                      <p role="alert" className="text-caption text-danger-text">
+                        {fieldErrors.preferences}
+                      </p>
+                    ) : null}
+                  </fieldset>
+                )}
+              </form.Field>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <form.Field name="ntrpText">
+                  {(field) => (
+                    <Field name="ntrp" invalid={fieldErrors.ntrp ? true : undefined}>
+                      <FieldLabel>NTRP rating (self-reported)</FieldLabel>
+                      <Input
+                        value={field.state.value}
+                        onValueChange={(next) => {
+                          field.handleChange(next);
+                          clearFieldError("ntrp");
+                        }}
+                        inputMode="decimal"
+                        placeholder="4.0"
+                        autoComplete="off"
+                        disabled={saving}
+                      />
+                      <FieldDescription>Optional. Enter 1.0 to 7.0 in 0.5 steps.</FieldDescription>
+                      {fieldErrors.ntrp ? <FieldError match>{fieldErrors.ntrp}</FieldError> : null}
+                    </Field>
+                  )}
+                </form.Field>
+
+                <form.Field name="utrText">
+                  {(field) => (
+                    <Field name="utr" invalid={fieldErrors.utr ? true : undefined}>
+                      <FieldLabel>UTR rating (self-reported)</FieldLabel>
+                      <Input
+                        value={field.state.value}
+                        onValueChange={(next) => {
+                          field.handleChange(next);
+                          clearFieldError("utr");
+                        }}
+                        inputMode="decimal"
+                        placeholder="6.25"
+                        autoComplete="off"
+                        disabled={saving}
+                      />
+                      <FieldDescription>Optional. Enter 1.00 to 16.50.</FieldDescription>
+                      {fieldErrors.utr ? <FieldError match>{fieldErrors.utr}</FieldError> : null}
+                    </Field>
+                  )}
+                </form.Field>
+              </div>
+            </Card>
+
+            <Card className="flex flex-col gap-4">
+              <div className="flex flex-col gap-1">
+                <h2 className="text-title2 text-text">Recruitment and discovery</h2>
+                <p className="text-body text-text-muted">
+                  Discovery is off until you turn it on. You can pause invitations or step away at
+                  any time.
+                </p>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <p className="text-callout font-medium text-text">What you are looking for</p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <form.Field name="regular">
+                    {(field) => (
+                      <CheckOption
+                        label="Looking for a regular league spot"
+                        checked={field.state.value}
+                        disabled={saving}
+                        onCheckedChange={(checked) => {
+                          field.handleChange(checked);
+                          setSavedMessage(null);
+                        }}
+                      />
+                    )}
+                  </form.Field>
+                  <form.Field name="sub">
+                    {(field) => (
+                      <CheckOption
+                        label="Available as a substitute"
+                        checked={field.state.value}
+                        disabled={saving}
+                        onCheckedChange={(checked) => {
+                          field.handleChange(checked);
+                          setSavedMessage(null);
+                        }}
+                      />
+                    )}
+                  </form.Field>
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <p className="text-callout font-medium text-text">Visibility</p>
+                <div className="flex flex-col gap-2">
+                  <form.Field name="discoverable">
+                    {(field) => (
+                      <CheckOption
+                        label="Show my profile in player search"
+                        description="Lets Organizers find you for Leagues that match your preferences."
+                        checked={field.state.value}
+                        disabled={saving}
+                        onCheckedChange={(checked) => {
+                          field.handleChange(checked);
+                          setSavedMessage(null);
+                        }}
+                      />
+                    )}
+                  </form.Field>
+                  <form.Field name="paused">
+                    {(field) => (
+                      <CheckOption
+                        label="Pause recruitment invitations"
+                        description={
+                          field.state.value
+                            ? "Invitations are paused. Turn off search above to hide your profile."
+                            : "New invitations are delivered in the app while this is unchecked."
+                        }
+                        checked={field.state.value}
+                        disabled={saving}
+                        onCheckedChange={(checked) => {
+                          field.handleChange(checked);
+                          setSavedMessage(null);
+                        }}
+                      />
+                    )}
+                  </form.Field>
+                  <form.Field name="unavailable">
+                    {(field) => (
+                      <CheckOption
+                        label="Temporarily unavailable"
+                        description={
+                          field.state.value
+                            ? "You are marked unavailable for now. Uncheck when you are available again."
+                            : "Mark yourself unavailable without hiding your profile details."
+                        }
+                        checked={field.state.value}
+                        disabled={saving}
+                        onCheckedChange={(checked) => {
+                          field.handleChange(checked);
+                          setSavedMessage(null);
+                        }}
+                      />
+                    )}
+                  </form.Field>
+                  <form.Field name="notify">
+                    {(field) => (
+                      <CheckOption
+                        label="In-app alerts"
+                        description="Get in-app notifications for invitations and recruitment updates."
+                        checked={field.state.value}
+                        disabled={saving}
+                        onCheckedChange={(checked) => {
+                          field.handleChange(checked);
+                          setSavedMessage(null);
+                        }}
+                      />
+                    )}
+                  </form.Field>
+                </div>
+              </div>
+            </Card>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <Button type="submit" disabled={saving}>
+                {saving ? "Saving profile…" : "Save profile"}
+              </Button>
+              {savedMessage ? (
+                <p role="status" className="text-callout text-success-text">
+                  {savedMessage}
+                </p>
+              ) : null}
             </div>
-          </div>
-          {fieldErrors.photo ? <FieldError match>{fieldErrors.photo}</FieldError> : null}
-        </Field>
-
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field name="displayName" invalid={fieldErrors.displayName ? true : undefined}>
-            <FieldLabel>Display name</FieldLabel>
-            <Input
-              value={displayName}
-              onValueChange={(next) => {
-                setDisplayName(next);
-                clearFieldError("displayName");
-              }}
-              maxLength={80}
-              autoComplete="name"
-              disabled={saving}
-            />
-            {fieldErrors.displayName ? (
-              <FieldError match>{fieldErrors.displayName}</FieldError>
-            ) : null}
-          </Field>
-
-          <Field name="location" invalid={fieldErrors.location ? true : undefined}>
-            <FieldLabel>General location</FieldLabel>
-            <Input
-              value={location}
-              onValueChange={(next) => {
-                setLocation(next);
-                clearFieldError("location");
-              }}
-              placeholder="Portland, OR"
-              maxLength={120}
-              autoComplete="address-level2"
-              disabled={saving}
-            />
-            <FieldDescription>City or neighborhood, not a street address.</FieldDescription>
-            {fieldErrors.location ? <FieldError match>{fieldErrors.location}</FieldError> : null}
-          </Field>
-        </div>
-
-        <Field name="radius" invalid={fieldErrors.radius ? true : undefined}>
-          <FieldLabel>Travel radius (miles)</FieldLabel>
-          <Input
-            value={radiusText}
-            onValueChange={(next) => {
-              setRadiusText(next);
-              clearFieldError("radius");
-            }}
-            inputMode="numeric"
-            placeholder="25"
-            autoComplete="off"
-            disabled={saving}
-          />
-          <FieldDescription>
-            How far you are willing to travel for a League Day. Leave blank to keep it unset.
-          </FieldDescription>
-          {fieldErrors.radius ? <FieldError match>{fieldErrors.radius}</FieldError> : null}
-        </Field>
-      </Card>
-
-      <Card className="flex flex-col gap-4">
-        <div className="flex flex-col gap-1">
-          <h2 className="text-title2 text-text">Availability</h2>
-          <p className="text-body text-text-muted">
-            Share a recurring weekly pattern with the timezone it applies to.
-          </p>
-        </div>
-
-        <Field name="timezone" invalid={fieldErrors.timezone ? true : undefined}>
-          <FieldLabel>Timezone</FieldLabel>
-          <Input
-            value={timezone}
-            onValueChange={(next) => {
-              setTimezone(next);
-              clearFieldError("timezone");
-            }}
-            placeholder="America/New_York"
-            autoComplete="off"
-            disabled={saving}
-          />
-          <FieldDescription>Use an IANA name such as America/New_York or UTC.</FieldDescription>
-          {fieldErrors.timezone ? <FieldError match>{fieldErrors.timezone}</FieldError> : null}
-        </Field>
-
-        <Field name="availability" invalid={fieldErrors.availability ? true : undefined}>
-          <FieldLabel>Recurring weekly availability</FieldLabel>
-          <Textarea
-            value={availability}
-            onValueChange={(next) => {
-              setAvailability(next);
-              clearFieldError("availability");
-            }}
-            placeholder="Tue & Thu after 6pm; Saturday mornings"
-            maxLength={1000}
-            disabled={saving}
-          />
-          <FieldDescription>
-            Describe the days and times you can usually play each week in your timezone.
-          </FieldDescription>
-          {fieldErrors.availability ? (
-            <FieldError match>{fieldErrors.availability}</FieldError>
-          ) : null}
-        </Field>
-      </Card>
-
-      <Card className="flex flex-col gap-4">
-        <div className="flex flex-col gap-1">
-          <h2 className="text-title2 text-text">Playing preferences and ratings</h2>
-          <p className="text-body text-text-muted">
-            Tell Leagues what kind of tennis you want and your self-reported level.
-          </p>
-        </div>
-
-        <fieldset className="grid gap-2">
-          <legend className="text-callout text-text">Playing preferences</legend>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {PLAYING_PREFERENCE_OPTIONS.map((option) => (
-              <CheckOption
-                key={option.value}
-                label={option.label}
-                description={option.description}
-                checked={preferences.includes(option.value)}
-                disabled={saving}
-                onCheckedChange={(checked) => togglePreference(option.value, checked)}
-              />
-            ))}
-          </div>
-          {fieldErrors.preferences ? (
-            <p role="alert" className="text-caption text-danger-text">
-              {fieldErrors.preferences}
-            </p>
-          ) : null}
-        </fieldset>
-
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field name="ntrp" invalid={fieldErrors.ntrp ? true : undefined}>
-            <FieldLabel>NTRP rating (self-reported)</FieldLabel>
-            <Input
-              value={ntrpText}
-              onValueChange={(next) => {
-                setNtrpText(next);
-                clearFieldError("ntrp");
-              }}
-              inputMode="decimal"
-              placeholder="4.0"
-              autoComplete="off"
-              disabled={saving}
-            />
-            <FieldDescription>Optional. Enter 1.0 to 7.0 in 0.5 steps.</FieldDescription>
-            {fieldErrors.ntrp ? <FieldError match>{fieldErrors.ntrp}</FieldError> : null}
-          </Field>
-
-          <Field name="utr" invalid={fieldErrors.utr ? true : undefined}>
-            <FieldLabel>UTR rating (self-reported)</FieldLabel>
-            <Input
-              value={utrText}
-              onValueChange={(next) => {
-                setUtrText(next);
-                clearFieldError("utr");
-              }}
-              inputMode="decimal"
-              placeholder="6.25"
-              autoComplete="off"
-              disabled={saving}
-            />
-            <FieldDescription>Optional. Enter 1.00 to 16.50.</FieldDescription>
-            {fieldErrors.utr ? <FieldError match>{fieldErrors.utr}</FieldError> : null}
-          </Field>
-        </div>
-      </Card>
-
-      <Card className="flex flex-col gap-4">
-        <div className="flex flex-col gap-1">
-          <h2 className="text-title2 text-text">Recruitment and discovery</h2>
-          <p className="text-body text-text-muted">
-            Discovery is off until you turn it on. You can pause invitations or step away at any
-            time.
-          </p>
-        </div>
-
-        <div className="flex flex-col gap-2">
-          <p className="text-callout font-medium text-text">What you are looking for</p>
-          <div className="grid gap-2 sm:grid-cols-2">
-            <CheckOption
-              label="Looking for a regular league spot"
-              checked={regular}
-              disabled={saving}
-              onCheckedChange={(checked) => {
-                setRegular(checked);
-                setSavedMessage(null);
-              }}
-            />
-            <CheckOption
-              label="Available as a substitute"
-              checked={sub}
-              disabled={saving}
-              onCheckedChange={(checked) => {
-                setSub(checked);
-                setSavedMessage(null);
-              }}
-            />
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-2">
-          <p className="text-callout font-medium text-text">Visibility</p>
-          <div className="flex flex-col gap-2">
-            <CheckOption
-              label="Show my profile in player search"
-              description="Lets Organizers find you for Leagues that match your preferences."
-              checked={discoverable}
-              disabled={saving}
-              onCheckedChange={(checked) => {
-                setDiscoverable(checked);
-                setSavedMessage(null);
-              }}
-            />
-            <CheckOption
-              label="Pause recruitment invitations"
-              description={
-                paused
-                  ? "Invitations are paused. Turn off search above to hide your profile."
-                  : "New invitations are delivered in the app while this is unchecked."
-              }
-              checked={paused}
-              disabled={saving}
-              onCheckedChange={(checked) => {
-                setPaused(checked);
-                setSavedMessage(null);
-              }}
-            />
-            <CheckOption
-              label="Temporarily unavailable"
-              description={
-                unavailable
-                  ? "You are marked unavailable for now. Uncheck when you are available again."
-                  : "Mark yourself unavailable without hiding your profile details."
-              }
-              checked={unavailable}
-              disabled={saving}
-              onCheckedChange={(checked) => {
-                setUnavailable(checked);
-                setSavedMessage(null);
-              }}
-            />
-            <CheckOption
-              label="In-app alerts"
-              description="Get in-app notifications for invitations and recruitment updates."
-              checked={notify}
-              disabled={saving}
-              onCheckedChange={(checked) => {
-                setNotify(checked);
-                setSavedMessage(null);
-              }}
-            />
-          </div>
-        </div>
-      </Card>
-
-      <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" disabled={saving}>
-          {saving ? "Saving profile…" : "Save profile"}
-        </Button>
-        {savedMessage ? (
-          <p role="status" className="text-callout text-success-text">
-            {savedMessage}
-          </p>
-        ) : null}
-      </div>
+          </>
+        )}
+      </form.Subscribe>
     </form>
   );
 }

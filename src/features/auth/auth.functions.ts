@@ -16,11 +16,9 @@ import {
   activatePlayerProfile,
   addOrganizerRole,
   getSessionAccount,
-  getSessionOrganizer,
   requestOrganizerPasswordReset,
   resetOrganizerPassword,
   signInAccount,
-  signInOrganizer,
   signOutAccount,
   signUpOrganizer,
   signUpPlayer,
@@ -28,10 +26,6 @@ import {
 
 export const getSessionAccountFn = createServerFn({ method: "GET" }).handler(async () => {
   return getSessionAccount(getAuth(), getRequestHeaders());
-});
-
-export const getSessionOrganizerFn = createServerFn({ method: "GET" }).handler(async () => {
-  return getSessionOrganizer(getAuth(), getRequestHeaders());
 });
 
 export const signUpOrganizerFn = createServerFn({ method: "POST" })
@@ -61,21 +55,7 @@ export const signInAccountFn = createServerFn({ method: "POST" })
     return { account: result.account };
   });
 
-export const signInOrganizerFn = createServerFn({ method: "POST" })
-  .validator(zodValidator(signInSchema))
-  .handler(async ({ data }) => {
-    const headers = getRequestHeaders();
-    enforceAuthRateLimit(getAuthRateLimiter(), "sign_in", headers, data.email);
-    const result = await signInOrganizer(getAuth(), data, headers);
-    return { organizer: result.organizer, account: result.account };
-  });
-
 export const signOutAccountFn = createServerFn({ method: "POST" }).handler(async () => {
-  await signOutAccount(getAuth(), getRequestHeaders());
-  return { ok: true as const };
-});
-
-export const signOutOrganizerFn = createServerFn({ method: "POST" }).handler(async () => {
   await signOutAccount(getAuth(), getRequestHeaders());
   return { ok: true as const };
 });

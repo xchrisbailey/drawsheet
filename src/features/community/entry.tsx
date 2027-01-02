@@ -124,7 +124,7 @@ export function DiscoverLeagues() {
 
   async function refresh() {
     await Promise.all(
-      ["community", "seasons", "recruitment", "players"].map((key) =>
+      ["community", "seasons", "players"].map((key) =>
         queryClient.invalidateQueries({ queryKey: [key] }),
       ),
     );
@@ -497,7 +497,7 @@ export function ApplicationsPanel({ leagueId, seasonId }: { leagueId: string; se
 
   async function refresh() {
     await Promise.all(
-      ["community", "seasons", "recruitment", "players"].map((key) =>
+      ["community", "seasons", "players"].map((key) =>
         queryClient.invalidateQueries({ queryKey: [key] }),
       ),
     );

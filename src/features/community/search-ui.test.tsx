@@ -98,6 +98,7 @@ describe("community PlayerSearch UI (@ui-sdk/react)", () => {
     ).toBeTruthy();
     expect(screen.getByText("Blake Rivera")).toBeTruthy();
     expect(screen.getByText(/NTRP 4 · UTR 6.25/)).toBeTruthy();
+    expect(screen.getAllByText("(Self-reported)")).toHaveLength(2);
     expect(screen.getAllByText(/Tue and Thu after 6pm/)[0]).toBeTruthy();
     expect(screen.getByText("Singles")).toBeTruthy();
     expect(screen.getByText("Competitive")).toBeTruthy();
@@ -156,6 +157,16 @@ describe("community PlayerSearch UI (@ui-sdk/react)", () => {
     expect(
       await screen.findByText("An active invitation already exists for this Player."),
     ).toBeTruthy();
+  });
+
+  it("shows 'No ratings shared' without the self-reported badge when ratings are absent", async () => {
+    searchPlayersFnMock.mockResolvedValue([{ ...AVERY, ntrp: null, utr: null }]);
+    listSeasonInvitationsFnMock.mockResolvedValue([]);
+
+    renderSearch();
+
+    expect(await screen.findByText("No ratings shared")).toBeTruthy();
+    expect(screen.queryByText("(Self-reported)")).toBeNull();
   });
 
   it("shows the empty state and list errors without crashing", async () => {

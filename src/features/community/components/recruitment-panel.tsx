@@ -1,7 +1,7 @@
+import { useForm } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { MegaphoneIcon, PencilIcon } from "lucide-react";
 import { useState } from "react";
-import type { FormEvent } from "react";
 import { Button } from "#/components/ui/button.tsx";
 import { Card } from "#/components/ui/card.tsx";
 import { Checkbox, CheckboxIndicator } from "#/components/ui/checkbox.tsx";
@@ -24,7 +24,7 @@ import { FeeSummary } from "#/features/leagues/components/fee-summary.tsx";
 import type { SeasonDetail } from "#/features/seasons/seasons.server.ts";
 import { toAppError } from "#/server/errors.ts";
 import { closeRecruitmentFn, updateRecruitmentSettingsFn } from "../recruitment.functions.ts";
-import { recruitmentKeys, recruitmentSettingsQueryOptions } from "../recruitment.queries.ts";
+import { recruitmentSettingsQueryOptions } from "../recruitment.queries.ts";
 import type { RecruitmentEntryMode } from "../recruitment.schema.ts";
 import type { RecruitmentSettings } from "../recruitment.server.ts";
 
@@ -68,16 +68,8 @@ export function RecruitmentSettingsEditor({
   onSubmit: (values: RecruitmentSettingsFormValues) => Promise<void>;
   onCancel: () => void;
 }) {
-  const [listed, setListed] = useState(settings.listed);
-  const [location, setLocation] = useState(settings.location);
-  const [schedule, setSchedule] = useState(settings.schedule);
-  const [level, setLevel] = useState(settings.level);
-  const [capacityText, setCapacityText] = useState(String(settings.capacity));
-  const [subOpen, setSubOpen] = useState(settings.subOpen);
-  const [entry, setEntry] = useState<RecruitmentEntryMode>(settings.entry);
   const [fieldErrors, setFieldErrors] = useState<RecruitmentFieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
 
   function clearFieldError(field: RecruitmentField) {
     setFieldErrors((prev) => {
@@ -90,213 +82,277 @@ export function RecruitmentSettingsEditor({
     });
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setFormError(null);
+  const [defaultValues] = useState(() => ({
+    listed: settings.listed,
+    location: settings.location,
+    schedule: settings.schedule,
+    level: settings.level,
+    capacityText: String(settings.capacity),
+    subOpen: settings.subOpen,
+    entry: settings.entry,
+  }));
 
-    const nextErrors: RecruitmentFieldErrors = {};
-    const trimmedLocation = location.trim();
-    const trimmedSchedule = schedule.trim();
-    const trimmedLevel = level.trim();
-    const parsedCapacity = Number(capacityText);
+  const form = useForm({
+    defaultValues,
+    onSubmit: async ({ value }) => {
+      setFormError(null);
 
-    if (!trimmedLocation) {
-      nextErrors.location = "Enter where this Season plays.";
-    }
-    if (!trimmedSchedule) {
-      nextErrors.schedule = "Describe when this Season plays.";
-    }
-    if (!trimmedLevel) {
-      nextErrors.level = "Describe the expected rating level.";
-    }
-    if (!Number.isInteger(parsedCapacity) || parsedCapacity < 1) {
-      nextErrors.capacity = "Enter a whole number of Players (at least 1).";
-    } else if (parsedCapacity > 1000) {
-      nextErrors.capacity = "Capacity cannot exceed 1000 Players.";
-    } else if (parsedCapacity < settings.rosterCount) {
-      nextErrors.capacity = `Capacity cannot be less than the ${settings.rosterCount} ${settings.rosterCount === 1 ? "Player" : "Players"} already on the regular roster.`;
-    }
+      const nextErrors: RecruitmentFieldErrors = {};
+      const trimmedLocation = value.location.trim();
+      const trimmedSchedule = value.schedule.trim();
+      const trimmedLevel = value.level.trim();
+      const parsedCapacity = Number(value.capacityText);
 
-    if (Object.keys(nextErrors).length > 0) {
-      setFieldErrors(nextErrors);
-      return;
-    }
-
-    setFieldErrors({});
-    setBusy(true);
-    try {
-      await onSubmit({
-        listed,
-        location: trimmedLocation,
-        schedule: trimmedSchedule,
-        level: trimmedLevel,
-        capacity: parsedCapacity,
-        subOpen,
-        entry,
-      });
-    } catch (error) {
-      const appError = toAppError(error);
-      if (isRecruitmentField(appError.field)) {
-        setFieldErrors({ [appError.field]: appError.message });
-      } else {
-        setFormError(appError.message);
+      if (!trimmedLocation) {
+        nextErrors.location = "Enter where this Season plays.";
       }
-    } finally {
-      setBusy(false);
-    }
-  }
+      if (!trimmedSchedule) {
+        nextErrors.schedule = "Describe when this Season plays.";
+      }
+      if (!trimmedLevel) {
+        nextErrors.level = "Describe the expected rating level.";
+      }
+      if (!Number.isInteger(parsedCapacity) || parsedCapacity < 1) {
+        nextErrors.capacity = "Enter a whole number of Players (at least 1).";
+      } else if (parsedCapacity > 1000) {
+        nextErrors.capacity = "Capacity cannot exceed 1000 Players.";
+      } else if (parsedCapacity < settings.rosterCount) {
+        nextErrors.capacity = `Capacity cannot be less than the ${settings.rosterCount} ${settings.rosterCount === 1 ? "Player" : "Players"} already on the regular roster.`;
+      }
+
+      if (Object.keys(nextErrors).length > 0) {
+        setFieldErrors(nextErrors);
+        return;
+      }
+
+      setFieldErrors({});
+      try {
+        await onSubmit({
+          listed: value.listed,
+          location: trimmedLocation,
+          schedule: trimmedSchedule,
+          level: trimmedLevel,
+          capacity: parsedCapacity,
+          subOpen: value.subOpen,
+          entry: value.entry,
+        });
+      } catch (error) {
+        const appError = toAppError(error);
+        if (isRecruitmentField(appError.field)) {
+          setFieldErrors({ [appError.field]: appError.message });
+        } else {
+          setFormError(appError.message);
+        }
+      }
+    },
+  });
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
-      <div className="flex flex-col gap-1">
-        <label className="flex cursor-pointer items-center gap-2 text-callout text-text select-none">
-          <Checkbox
-            checked={listed}
-            onCheckedChange={(next) => setListed(next === true)}
-            disabled={busy}
-          >
-            <CheckboxIndicator />
-          </Checkbox>
-          <span>Publish recruitment listing</span>
-        </label>
-        <p className="text-caption text-text-muted">
-          Unlisted Seasons stay hidden from discovery. An open Sub List still accepts invitations.
-        </p>
-      </div>
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        void form.handleSubmit();
+      }}
+      className="flex flex-col gap-4"
+      noValidate
+    >
+      <form.Subscribe selector={(state) => state.isSubmitting}>
+        {(busy) => (
+          <>
+            <form.Field name="listed">
+              {(field) => (
+                <div className="flex flex-col gap-1">
+                  <label className="flex cursor-pointer items-center gap-2 text-callout text-text select-none">
+                    <Checkbox
+                      checked={field.state.value}
+                      onCheckedChange={(next) => field.handleChange(next === true)}
+                      disabled={busy}
+                    >
+                      <CheckboxIndicator />
+                    </Checkbox>
+                    <span>Publish recruitment listing</span>
+                  </label>
+                  <p className="text-caption text-text-muted">
+                    Unlisted Seasons stay hidden from discovery. An open Sub List still accepts
+                    invitations.
+                  </p>
+                </div>
+              )}
+            </form.Field>
 
-      <Field name="location" invalid={fieldErrors.location ? true : undefined}>
-        <FieldLabel>Location</FieldLabel>
-        <Input
-          placeholder="Oakridge Tennis Center"
-          maxLength={200}
-          value={location}
-          onValueChange={(next) => {
-            setLocation(next);
-            clearFieldError("location");
-          }}
-          disabled={busy}
-        />
-        {fieldErrors.location ? <FieldError match>{fieldErrors.location}</FieldError> : null}
-      </Field>
+            <form.Field name="location">
+              {(field) => (
+                <Field name="location" invalid={fieldErrors.location ? true : undefined}>
+                  <FieldLabel>Location</FieldLabel>
+                  <Input
+                    placeholder="Oakridge Tennis Center"
+                    maxLength={200}
+                    value={field.state.value}
+                    onValueChange={(next) => {
+                      field.handleChange(next);
+                      clearFieldError("location");
+                    }}
+                    disabled={busy}
+                  />
+                  {fieldErrors.location ? (
+                    <FieldError match>{fieldErrors.location}</FieldError>
+                  ) : null}
+                </Field>
+              )}
+            </form.Field>
 
-      <Field name="schedule" invalid={fieldErrors.schedule ? true : undefined}>
-        <FieldLabel>Schedule</FieldLabel>
-        <Textarea
-          placeholder="Tuesdays 6:30–8:30 PM, May 5–Jun 30"
-          maxLength={300}
-          value={schedule}
-          onValueChange={(next) => {
-            setSchedule(next);
-            clearFieldError("schedule");
-          }}
-          disabled={busy}
-        />
-        {fieldErrors.schedule ? <FieldError match>{fieldErrors.schedule}</FieldError> : null}
-      </Field>
+            <form.Field name="schedule">
+              {(field) => (
+                <Field name="schedule" invalid={fieldErrors.schedule ? true : undefined}>
+                  <FieldLabel>Schedule</FieldLabel>
+                  <Textarea
+                    placeholder="Tuesdays 6:30–8:30 PM, May 5–Jun 30"
+                    maxLength={300}
+                    value={field.state.value}
+                    onValueChange={(next) => {
+                      field.handleChange(next);
+                      clearFieldError("schedule");
+                    }}
+                    disabled={busy}
+                  />
+                  {fieldErrors.schedule ? (
+                    <FieldError match>{fieldErrors.schedule}</FieldError>
+                  ) : null}
+                </Field>
+              )}
+            </form.Field>
 
-      <Field name="level" invalid={fieldErrors.level ? true : undefined}>
-        <FieldLabel>Rating expectations</FieldLabel>
-        <Input
-          placeholder="3.5–4.5 NTRP (self-reported)"
-          maxLength={120}
-          value={level}
-          onValueChange={(next) => {
-            setLevel(next);
-            clearFieldError("level");
-          }}
-          disabled={busy}
-        />
-        {fieldErrors.level ? <FieldError match>{fieldErrors.level}</FieldError> : null}
-      </Field>
+            <form.Field name="level">
+              {(field) => (
+                <Field name="level" invalid={fieldErrors.level ? true : undefined}>
+                  <FieldLabel>Rating expectations</FieldLabel>
+                  <Input
+                    placeholder="3.5–4.5 NTRP (self-reported)"
+                    maxLength={120}
+                    value={field.state.value}
+                    onValueChange={(next) => {
+                      field.handleChange(next);
+                      clearFieldError("level");
+                    }}
+                    disabled={busy}
+                  />
+                  {fieldErrors.level ? <FieldError match>{fieldErrors.level}</FieldError> : null}
+                </Field>
+              )}
+            </form.Field>
 
-      <Field name="capacity" invalid={fieldErrors.capacity ? true : undefined}>
-        <FieldLabel>Regular roster capacity</FieldLabel>
-        <Input
-          type="number"
-          inputMode="numeric"
-          min={1}
-          max={1000}
-          step={1}
-          className="font-mono tabular-nums"
-          value={capacityText}
-          onValueChange={(next) => {
-            setCapacityText(next);
-            clearFieldError("capacity");
-          }}
-          disabled={busy}
-        />
-        <FieldDescription>
-          Total regular roster spots, including the {settings.rosterCount} already rostered in this
-          Season. Sub List Players do not count against capacity.
-        </FieldDescription>
-        {fieldErrors.capacity ? <FieldError match>{fieldErrors.capacity}</FieldError> : null}
-      </Field>
+            <form.Field name="capacityText">
+              {(field) => (
+                <Field name="capacity" invalid={fieldErrors.capacity ? true : undefined}>
+                  <FieldLabel>Regular roster capacity</FieldLabel>
+                  <Input
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={1000}
+                    step={1}
+                    className="font-mono tabular-nums"
+                    value={field.state.value}
+                    onValueChange={(next) => {
+                      field.handleChange(next);
+                      clearFieldError("capacity");
+                    }}
+                    disabled={busy}
+                  />
+                  <FieldDescription>
+                    Total regular roster spots, including the {settings.rosterCount} already
+                    rostered in this Season. Sub List Players do not count against capacity.
+                  </FieldDescription>
+                  {fieldErrors.capacity ? (
+                    <FieldError match>{fieldErrors.capacity}</FieldError>
+                  ) : null}
+                </Field>
+              )}
+            </form.Field>
 
-      <Field name="entry" invalid={fieldErrors.entry ? true : undefined}>
-        <FieldLabel>Entry mode</FieldLabel>
-        <SegmentedControl
-          aria-label="Entry mode"
-          value={entry}
-          onValueChange={(next) => {
-            if (next === "approval" || next === "instant") {
-              setEntry(next);
-              clearFieldError("entry");
-            }
-          }}
-          disabled={busy}
-        >
-          <SegmentedControlIndicator />
-          <SegmentedControlItem value="approval">Approval required</SegmentedControlItem>
-          <SegmentedControlItem value="instant">Instant entry</SegmentedControlItem>
-        </SegmentedControl>
-        <FieldDescription>
-          {entry === "instant"
-            ? "Players who join are added directly to the regular roster until capacity is full."
-            : "Players submit an application for an Organizer to approve."}
-        </FieldDescription>
-        {fieldErrors.entry ? <FieldError match>{fieldErrors.entry}</FieldError> : null}
-      </Field>
+            <form.Field name="entry">
+              {(field) => (
+                <Field name="entry" invalid={fieldErrors.entry ? true : undefined}>
+                  <FieldLabel>Entry mode</FieldLabel>
+                  <SegmentedControl
+                    aria-label="Entry mode"
+                    value={field.state.value}
+                    onValueChange={(next) => {
+                      if (next === "approval" || next === "instant") {
+                        field.handleChange(next);
+                        clearFieldError("entry");
+                      }
+                    }}
+                    disabled={busy}
+                  >
+                    <SegmentedControlIndicator />
+                    <SegmentedControlItem value="approval">Approval required</SegmentedControlItem>
+                    <SegmentedControlItem value="instant">Instant entry</SegmentedControlItem>
+                  </SegmentedControl>
+                  <FieldDescription>
+                    {field.state.value === "instant"
+                      ? "Players who join are added directly to the regular roster until capacity is full."
+                      : "Players submit an application for an Organizer to approve."}
+                  </FieldDescription>
+                  {fieldErrors.entry ? <FieldError match>{fieldErrors.entry}</FieldError> : null}
+                </Field>
+              )}
+            </form.Field>
 
-      <div className="flex flex-col gap-1">
-        <label className="flex cursor-pointer items-center gap-2 text-callout text-text select-none">
-          <Checkbox
-            checked={subOpen}
-            onCheckedChange={(next) => setSubOpen(next === true)}
-            disabled={busy}
-          >
-            <CheckboxIndicator />
-          </Checkbox>
-          <span>Open Sub List to new Subs</span>
-        </label>
-        <p className="text-caption text-text-muted">
-          Allows Players to volunteer for the Sub List without changing regular roster capacity.
-        </p>
-      </div>
+            <form.Field name="subOpen">
+              {(field) => (
+                <div className="flex flex-col gap-1">
+                  <label className="flex cursor-pointer items-center gap-2 text-callout text-text select-none">
+                    <Checkbox
+                      checked={field.state.value}
+                      onCheckedChange={(next) => field.handleChange(next === true)}
+                      disabled={busy}
+                    >
+                      <CheckboxIndicator />
+                    </Checkbox>
+                    <span>Open Sub List to new Subs</span>
+                  </label>
+                  <p className="text-caption text-text-muted">
+                    Allows Players to volunteer for the Sub List without changing regular roster
+                    capacity.
+                  </p>
+                </div>
+              )}
+            </form.Field>
 
-      <div className="rounded-md border border-border bg-bg p-3 flex flex-col gap-1">
-        <p className="text-caption font-medium text-text-muted">
-          {formatDiscipline(settings.discipline)} · {formatLeagueFormat(settings.format)}
-        </p>
-        <FeeSummary fee={settings.fee} layout="inline" />
-      </div>
+            <div className="rounded-md border border-border bg-bg p-3 flex flex-col gap-1">
+              <p className="text-caption font-medium text-text-muted">
+                {formatDiscipline(settings.discipline)} · {formatLeagueFormat(settings.format)}
+              </p>
+              <FeeSummary fee={settings.fee} layout="inline" />
+            </div>
 
-      {formError ? (
-        <div
-          role="alert"
-          className="rounded-md border border-danger bg-danger-subtle px-3 py-2 text-callout text-danger-text"
-        >
-          {formError}
-        </div>
-      ) : null}
+            {formError ? (
+              <div
+                role="alert"
+                className="rounded-md border border-danger bg-danger-subtle px-3 py-2 text-callout text-danger-text"
+              >
+                {formError}
+              </div>
+            ) : null}
 
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        <Button variant="secondary" size="sm" type="button" disabled={busy} onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button variant="primary" size="sm" type="submit" disabled={busy}>
-          Save recruitment
-        </Button>
-      </div>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <Button
+                variant="secondary"
+                size="sm"
+                type="button"
+                disabled={busy}
+                onClick={onCancel}
+              >
+                Cancel
+              </Button>
+              <Button variant="primary" size="sm" type="submit" disabled={busy}>
+                Save recruitment
+              </Button>
+            </div>
+          </>
+        )}
+      </form.Subscribe>
     </form>
   );
 }
@@ -322,10 +378,7 @@ export function SeasonRecruitmentPanel({
   const settings = settingsQuery.data;
 
   async function refreshRecruitment() {
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: recruitmentKeys.all }),
-      queryClient.invalidateQueries({ queryKey: ["community"] }),
-    ]);
+    await queryClient.invalidateQueries({ queryKey: ["community"] });
   }
 
   async function handleSave(values: RecruitmentSettingsFormValues) {

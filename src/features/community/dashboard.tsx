@@ -1,18 +1,20 @@
-import type { SetPlayerAvailabilityInput } from "./availability.server.ts";
-import { MySubLists } from "./volunteer.tsx";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { CheckIcon, HelpCircleIcon, XIcon } from "lucide-react";
 import { Button } from "#/components/ui/button.tsx";
 import { Card } from "#/components/ui/card.tsx";
+import { Toggle, ToggleGroup, ToggleIcon } from "#/components/ui/toggle.tsx";
 import { toAppError } from "#/server/errors.ts";
+import type { SetPlayerAvailabilityInput } from "./availability.server.ts";
 import { getDashboardFn, setAvailabilityFn } from "./dashboard.functions.ts";
 import { inboxQueryOptions } from "./inbox.queries.ts";
 import { RecentResults } from "./stats.tsx";
+import { MySubLists } from "./volunteer.tsx";
 
 const choices = [
-  ["yes", "Available"],
-  ["maybe", "Maybe"],
-  ["no", "Unavailable"],
+  { value: "yes", label: "Available", tone: "success", Icon: CheckIcon },
+  { value: "maybe", label: "Maybe", tone: "warning", Icon: HelpCircleIcon },
+  { value: "no", label: "Unavailable", tone: "danger", Icon: XIcon },
 ] as const;
 
 export function Dashboard() {
@@ -63,32 +65,39 @@ export function Dashboard() {
         <Card className="grid min-w-0 gap-4">
           <h2 className="text-title2">Availability</h2>
           {days.map((d) => (
-            <fieldset
-              key={d.leagueDayId}
-              disabled={update.isPending}
-              className="min-w-0 disabled:cursor-wait"
-            >
-              <legend className="mb-2">
+            <div key={d.leagueDayId} className="flex min-w-0 flex-col gap-2">
+              <p className="text-callout font-medium text-text">
                 {d.date} · {d.leagueName}
-              </legend>
-              <div className="flex flex-wrap gap-2">
-                {choices.map(([response, label]) => (
-                  <Button
-                    key={response}
-                    aria-pressed={d.response === response}
-                    variant={d.response === response ? "primary" : "secondary"}
-                    disabled={update.isPending}
-                    onClick={() =>
-                      update.mutate({ playerId: d.playerId, leagueDayId: d.leagueDayId, response })
-                    }
-                  >
+              </p>
+              <ToggleGroup
+                deselectable={false}
+                disabled={update.isPending}
+                value={d.response ? [d.response] : []}
+                aria-label={`Availability for ${d.date} · ${d.leagueName}`}
+                className="w-fit max-w-full"
+                onValueChange={(next) => {
+                  const response = next[0];
+                  if (response === "yes" || response === "maybe" || response === "no") {
+                    update.mutate({ playerId: d.playerId, leagueDayId: d.leagueDayId, response });
+                  }
+                }}
+              >
+                {choices.map(({ value, label, tone, Icon }) => (
+                  <Toggle key={value} value={value} tone={tone}>
+                    <ToggleIcon>
+                      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                    </ToggleIcon>
                     {label}
-                  </Button>
+                  </Toggle>
                 ))}
-              </div>
-            </fieldset>
+              </ToggleGroup>
+            </div>
           ))}
-          {update.isError ? <p role="alert">{toAppError(update.error).message}</p> : null}
+          {update.isError ? (
+            <p role="alert" className="text-callout text-danger-text">
+              {toAppError(update.error).message}
+            </p>
+          ) : null}
         </Card>
       ) : null}
       {entries.length > 0 || invitations.length > 0 ? (

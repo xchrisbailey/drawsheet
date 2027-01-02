@@ -64,7 +64,7 @@ export const approveApplicationFn = createServerFn({ method: "POST" })
       context.organizer.id,
       data.leagueId,
       data.seasonId,
-      data.userId,
+      data.applicationId,
     );
   });
 
@@ -77,6 +77,6 @@ export const rejectApplicationFn = createServerFn({ method: "POST" })
       context.organizer.id,
       data.leagueId,
       data.seasonId,
-      data.userId,
+      data.applicationId,
     );
   });

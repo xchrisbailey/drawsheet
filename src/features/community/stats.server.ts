@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { formatMatchScoreDisplay } from "#/features/results/results.schema.ts";
 import type { Db } from "#/server/db.ts";
-import type { LeagueDiscipline, LeagueFormat, MatchSide } from "#/server/schema.ts";
+import type { LeagueDiscipline, LeagueFormat, MatchSetScore, MatchSide } from "#/server/schema.ts";
 import {
   league,
   leagueDay,
@@ -183,6 +183,19 @@ function summarize(accumulator: ResultAccumulator): PerformanceSummary {
     longestLossStreak,
     subAppearances: accumulator.subAppearances,
   };
+}
+
+/** Formats a completed match score from the given side's perspective (player's games first). */
+export function formatScoreForSide(
+  sets: ReadonlyArray<MatchSetScore>,
+  side: MatchSide,
+  winnerSide: MatchSide | null,
+): string {
+  const perspectiveSets =
+    side === "b" ? sets.map((s) => ({ sideAGames: s.sideBGames, sideBGames: s.sideAGames })) : sets;
+  const perspectiveWinner: MatchSide | null =
+    winnerSide === null ? null : winnerSide === side ? "a" : "b";
+  return formatMatchScoreDisplay("completed", perspectiveSets, perspectiveWinner);
 }
 
 function emptyPerformance(): PlayerPerformance {
@@ -392,7 +405,7 @@ function loadPlayedMatches(db: Db, linkedPlayers: ReadonlyArray<LinkedPlayer>): 
       seasonName: row.seasonName,
       seasonStartDate: row.seasonStartDate,
       seasonEndDate: row.seasonEndDate,
-      formattedScore: formatMatchScoreDisplay("completed", row.sets, row.winnerSide),
+      formattedScore: formatScoreForSide(row.sets, row.slotSide, row.winnerSide),
       partners: Array.from(partnerById, ([playerId, playerName]) => ({ playerId, playerName })),
       opponents: Array.from(opponentById, ([playerId, playerName]) => ({
         playerId,

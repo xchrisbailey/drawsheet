@@ -19,6 +19,7 @@ import {
   getSubEnrollmentState,
   isApprovedSub,
   listMySubLists,
+  rejectVolunteer,
   volunteer,
   withdrawVolunteer,
 } from "./volunteer.server.ts";
@@ -304,5 +305,135 @@ describe("community volunteer Sub List lifecycle", () => {
     expect(
       harness.db.select().from(subInvite).where(eq(subInvite.id, inviteId)).get()?.status,
     ).toBe("cancelled");
+  });
+
+  it("cancels pending sub invites for the season when an organizer rejects a volunteer", async () => {
+    harness = createTestHarness({ now: "2026-04-10T14:00:00.000Z" });
+    const { organizer, league, seasonId } = await setupSeason(harness);
+    await setSubOpen(harness, organizer.id, league.id, seasonId, true);
+
+    const otherSeason = await harness.createSeason(league.id, {
+      name: "Fall 2026",
+      startDate: "2026-09-01",
+      endDate: "2026-09-29",
+    });
+    await setSubOpen(harness, organizer.id, league.id, otherSeason.season.id, true);
+
+    const regular = await harness.createPlayer(league.id, {
+      name: "Alex Regular",
+      email: "alex@example.com",
+      preferredChannel: "email",
+    });
+    await harness.enrollPoolPlayers(league.id, seasonId, [regular.id]);
+    await harness.enrollPoolPlayers(league.id, otherSeason.season.id, [regular.id]);
+
+    const { account } = await harness.createVisitor().signUpPlayer({
+      name: "Jordan Sub",
+      email: "jordan.reject@example.com",
+      password: "topspin-lob-99",
+      adultConfirmed: true,
+    });
+    volunteer(harness.db, account.id, seasonId);
+    volunteer(harness.db, account.id, otherSeason.season.id);
+    const enrollment = harness.db
+      .select()
+      .from(subEnrollment)
+      .where(and(eq(subEnrollment.seasonId, seasonId), eq(subEnrollment.userId, account.id)))
+      .get();
+    const subPlayerId = enrollment!.playerId;
+    await approveVolunteer(harness.db, organizer.id, league.id, seasonId, subPlayerId);
+    await approveVolunteer(harness.db, organizer.id, league.id, otherSeason.season.id, subPlayerId);
+
+    const now = new Date("2026-04-10T14:00:00.000Z");
+    const seedPendingInvite = async (
+      targetSeasonId: string,
+      date: string,
+      status: "pending" | "declined",
+    ) => {
+      const day = await harness!.addLeagueDay(league.id, targetSeasonId, {
+        date,
+        venue: "Oakridge Tennis Center",
+        courtSlots: [{ court: "Court 1", startTime: "18:30" }],
+      });
+      const matchId = randomUUID();
+      const slotId = randomUUID();
+      const inviteId = randomUUID();
+      harness!.db
+        .insert(match)
+        .values({
+          id: matchId,
+          leagueId: league.id,
+          seasonId: targetSeasonId,
+          leagueDayId: day.id,
+          sortOrder: 0,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+      harness!.db
+        .insert(matchSlot)
+        .values({
+          id: slotId,
+          matchId,
+          leagueId: league.id,
+          seasonId: targetSeasonId,
+          leagueDayId: day.id,
+          side: "a",
+          position: 1,
+          playerId: regular.id,
+          status: "needs_sub",
+          isSub: false,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+      harness!.db
+        .insert(subInvite)
+        .values({
+          id: inviteId,
+          leagueId: league.id,
+          seasonId: targetSeasonId,
+          leagueDayId: day.id,
+          matchId,
+          matchSlotId: slotId,
+          candidatePlayerId: subPlayerId,
+          invitedByUserId: organizer.id,
+          tokenHash: `token-${inviteId}`,
+          status,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+      return inviteId;
+    };
+
+    const pendingInSeason = await seedPendingInvite(seasonId, "2026-05-05", "pending");
+    const declinedInSeason = await seedPendingInvite(seasonId, "2026-05-12", "declined");
+    const pendingOtherSeason = await seedPendingInvite(
+      otherSeason.season.id,
+      "2026-09-01",
+      "pending",
+    );
+
+    await rejectVolunteer(harness.db, organizer.id, league.id, seasonId, subPlayerId);
+
+    expect(
+      harness.db
+        .select()
+        .from(subEnrollment)
+        .where(and(eq(subEnrollment.seasonId, seasonId), eq(subEnrollment.playerId, subPlayerId)))
+        .get()?.status,
+    ).toBe("rejected");
+    expect(isApprovedSub(harness.db, seasonId, subPlayerId)).toBe(false);
+    expect(
+      harness.db.select().from(subInvite).where(eq(subInvite.id, pendingInSeason)).get(),
+    ).toMatchObject({ status: "cancelled", cancelReason: "organizer_cancelled" });
+    // Non-pending invites and invites in other seasons remain untouched.
+    expect(
+      harness.db.select().from(subInvite).where(eq(subInvite.id, declinedInSeason)).get()?.status,
+    ).toBe("declined");
+    expect(
+      harness.db.select().from(subInvite).where(eq(subInvite.id, pendingOtherSeason)).get()?.status,
+    ).toBe("pending");
   });
 });

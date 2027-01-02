@@ -35,8 +35,10 @@ export type MySubListEntry = {
   updatedAt: Date;
 };
 
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
 function requireSeasonInLeague(
-  db: Db,
+  db: Db | Tx,
   leagueId: string,
   seasonId: string,
 ): typeof season.$inferSelect {
@@ -50,8 +52,6 @@ function requireSeasonInLeague(
   }
   return found;
 }
-
-type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 function requireSeason(db: Db | Tx, seasonId: string): typeof season.$inferSelect {
   const found = db.select().from(season).where(eq(season.id, seasonId)).get();
@@ -229,25 +229,31 @@ export async function approveVolunteer(
   playerId: string,
 ): Promise<void> {
   await requireLeagueAccess(db, organizerId, leagueId);
-  requireSeasonInLeague(db, leagueId, seasonId);
-  const enrollment = db
-    .select()
-    .from(subEnrollment)
-    .where(and(eq(subEnrollment.seasonId, seasonId), eq(subEnrollment.playerId, playerId)))
-    .get();
-  if (!enrollment) {
-    throw new AppError("NOT_FOUND", "Volunteer request not found.");
-  }
-  if (enrollment.status === "approved") {
-    return;
-  }
-  if (enrollment.status !== "pending") {
-    throw new AppError("CONFLICT", "This volunteer request is no longer pending.");
-  }
-  db.update(subEnrollment)
-    .set({ status: "approved", updatedAt: new Date() })
-    .where(and(eq(subEnrollment.seasonId, seasonId), eq(subEnrollment.playerId, playerId)))
-    .run();
+
+  db.transaction(
+    (tx) => {
+      requireSeasonInLeague(tx, leagueId, seasonId);
+      const enrollment = tx
+        .select()
+        .from(subEnrollment)
+        .where(and(eq(subEnrollment.seasonId, seasonId), eq(subEnrollment.playerId, playerId)))
+        .get();
+      if (!enrollment) {
+        throw new AppError("NOT_FOUND", "Volunteer request not found.");
+      }
+      if (enrollment.status === "approved") {
+        return;
+      }
+      if (enrollment.status !== "pending") {
+        throw new AppError("CONFLICT", "This volunteer request is no longer pending.");
+      }
+      tx.update(subEnrollment)
+        .set({ status: "approved", updatedAt: new Date() })
+        .where(and(eq(subEnrollment.seasonId, seasonId), eq(subEnrollment.playerId, playerId)))
+        .run();
+    },
+    { behavior: "immediate" },
+  );
 }
 
 export async function rejectVolunteer(
@@ -258,25 +264,47 @@ export async function rejectVolunteer(
   playerId: string,
 ): Promise<void> {
   await requireLeagueAccess(db, organizerId, leagueId);
-  requireSeasonInLeague(db, leagueId, seasonId);
-  const enrollment = db
-    .select()
-    .from(subEnrollment)
-    .where(and(eq(subEnrollment.seasonId, seasonId), eq(subEnrollment.playerId, playerId)))
-    .get();
-  if (!enrollment) {
-    throw new AppError("NOT_FOUND", "Volunteer request not found.");
-  }
-  if (enrollment.status === "withdrawn") {
-    throw new AppError("CONFLICT", "This volunteer request was withdrawn.");
-  }
-  if (enrollment.status === "rejected") {
-    return;
-  }
-  db.update(subEnrollment)
-    .set({ status: "rejected", updatedAt: new Date() })
-    .where(and(eq(subEnrollment.seasonId, seasonId), eq(subEnrollment.playerId, playerId)))
-    .run();
+
+  db.transaction(
+    (tx) => {
+      requireSeasonInLeague(tx, leagueId, seasonId);
+      const enrollment = tx
+        .select()
+        .from(subEnrollment)
+        .where(and(eq(subEnrollment.seasonId, seasonId), eq(subEnrollment.playerId, playerId)))
+        .get();
+      if (!enrollment) {
+        throw new AppError("NOT_FOUND", "Volunteer request not found.");
+      }
+      if (enrollment.status === "withdrawn") {
+        throw new AppError("CONFLICT", "This volunteer request was withdrawn.");
+      }
+      if (enrollment.status === "rejected") {
+        return;
+      }
+      const now = new Date();
+      tx.update(subEnrollment)
+        .set({ status: "rejected", updatedAt: now })
+        .where(and(eq(subEnrollment.seasonId, seasonId), eq(subEnrollment.playerId, playerId)))
+        .run();
+      tx.update(subInvite)
+        .set({
+          status: "cancelled",
+          cancelReason: "organizer_cancelled",
+          cancelledAt: now,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(subInvite.seasonId, seasonId),
+            eq(subInvite.candidatePlayerId, playerId),
+            eq(subInvite.status, "pending"),
+          ),
+        )
+        .run();
+    },
+    { behavior: "immediate" },
+  );
 }
 
 export function listMySubLists(db: Db, userId: string): Array<MySubListEntry> {

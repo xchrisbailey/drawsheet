@@ -84,13 +84,13 @@ const LISTINGS: Array<DiscoverListing> = [
 
 const APPLICATIONS: Array<ApplicationView> = [
   {
-    userId: "user-pending",
+    applicationId: "app-pending-handle",
     name: "Pia Pending",
     status: "pending",
     updatedAt: new Date("2026-04-10T14:00:00.000Z"),
   },
   {
-    userId: "user-waitlist",
+    applicationId: "app-waitlist-handle",
     name: "Cal Waitlist",
     status: "waitlisted",
     updatedAt: new Date("2026-04-10T15:00:00.000Z"),
@@ -158,7 +158,11 @@ describe("community entry UI (@ui-sdk/react)", () => {
     await user.click(screen.getByRole("button", { name: "Approve Pia Pending" }));
     await waitFor(() => {
       expect(approveApplicationFnMock).toHaveBeenCalledWith({
-        data: { leagueId: "league-1", seasonId: "season-1", userId: "user-pending" },
+        data: {
+          leagueId: "league-1",
+          seasonId: "season-1",
+          applicationId: "app-pending-handle",
+        },
       });
     });
     expect(await screen.findByText(/Pia Pending approved/)).toBeTruthy();
@@ -166,7 +170,11 @@ describe("community entry UI (@ui-sdk/react)", () => {
     await user.click(screen.getByRole("button", { name: "Decline Cal Waitlist" }));
     await waitFor(() => {
       expect(rejectApplicationFnMock).toHaveBeenCalledWith({
-        data: { leagueId: "league-1", seasonId: "season-1", userId: "user-waitlist" },
+        data: {
+          leagueId: "league-1",
+          seasonId: "season-1",
+          applicationId: "app-waitlist-handle",
+        },
       });
     });
   });

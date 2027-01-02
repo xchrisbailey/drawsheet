@@ -11,6 +11,7 @@ import {
 import type { TestHarness, TestVisitor } from "#/server/test-harness.ts";
 import { createTestHarness } from "#/server/test-harness.ts";
 import {
+  applicationIdForUser,
   approveApplication,
   getEntryStatus,
   listApplications,
@@ -21,6 +22,7 @@ import {
   withdrawEntry,
 } from "./entry.server.ts";
 import { updateRecruitmentSettings } from "./recruitment.server.ts";
+import { sendRecruitmentInvite } from "./search.server.ts";
 
 type ListingOptions = {
   format?: "team" | "pool";
@@ -334,15 +336,52 @@ describe("community league discovery and entry", () => {
       ["Ben Second", "pending"],
       ["Pia Pending", "pending"],
     ]);
-    expect(JSON.stringify(applications)).not.toContain("pia@example.com");
-    expect(JSON.stringify(applications)).not.toContain("ben@example.com");
+    const serializedApps = JSON.stringify(applications);
+    for (const forbidden of [
+      "userId",
+      "pia@example.com",
+      "ben@example.com",
+      playerA.id,
+      playerB.id,
+    ]) {
+      expect(serializedApps).not.toContain(forbidden);
+    }
+    const appA = applications.find((row) => row.name === "Pia Pending");
+    const appB = applications.find((row) => row.name === "Ben Second");
+    if (!appA || !appB) {
+      throw new Error("Expected pending applications for Pia and Ben");
+    }
+
+    // Raw userIds are rejected by approval/rejection endpoints; application handles cannot probe search invites.
+    await expect(
+      approveApplication(
+        harness.db,
+        setup.organizer.id,
+        setup.leagueId,
+        setup.seasonId,
+        playerA.id,
+      ),
+    ).rejects.toSatisfy((err: unknown) => toAppError(err).code === "NOT_FOUND");
+    await expect(
+      rejectApplication(harness.db, setup.organizer.id, setup.leagueId, setup.seasonId, playerB.id),
+    ).rejects.toSatisfy((err: unknown) => toAppError(err).code === "NOT_FOUND");
+    await expect(
+      sendRecruitmentInvite(
+        harness.db,
+        setup.organizer.id,
+        setup.leagueId,
+        setup.seasonId,
+        { searchId: appA.applicationId, kind: "regular" },
+        harness.clock,
+      ),
+    ).rejects.toSatisfy((err: unknown) => toAppError(err).code === "NOT_FOUND");
 
     await approveApplication(
       harness.db,
       setup.organizer.id,
       setup.leagueId,
       setup.seasonId,
-      playerA.id,
+      appA.applicationId,
     );
     expect(getEntryStatus(harness.db, playerA.id, setup.seasonId).status).toBe("joined");
     expect(
@@ -360,7 +399,7 @@ describe("community league discovery and entry", () => {
         setup.organizer.id,
         setup.leagueId,
         setup.seasonId,
-        playerB.id,
+        appB.applicationId,
       ),
     ).rejects.toSatisfy((err: unknown) => toAppError(err).code === "CONFLICT");
     expect(getEntryStatus(harness.db, playerB.id, setup.seasonId).status).toBe("pending");
@@ -370,21 +409,38 @@ describe("community league discovery and entry", () => {
       setup.organizer.id,
       setup.leagueId,
       setup.seasonId,
-      playerB.id,
+      appB.applicationId,
     );
     expect(getEntryStatus(harness.db, playerB.id, setup.seasonId).status).toBe("rejected");
+
+    // A rejected application cannot be overwritten to withdrawn via withdrawEntry.
+    const rejectedRowBefore = harness.db
+      .select()
+      .from(application)
+      .where(and(eq(application.seasonId, setup.seasonId), eq(application.userId, playerB.id)))
+      .get();
+    expect(() => withdrawEntry(harness!.db, playerB.id, setup.seasonId)).toThrow(
+      /already declined/i,
+    );
+    try {
+      withdrawEntry(harness.db, playerB.id, setup.seasonId);
+    } catch (error) {
+      expect(toAppError(error).code).toBe("CONFLICT");
+    }
+    const rejectedRowAfter = harness.db
+      .select()
+      .from(application)
+      .where(and(eq(application.seasonId, setup.seasonId), eq(application.userId, playerB.id)))
+      .get();
+    expect(rejectedRowAfter?.status).toBe("rejected");
+    expect(rejectedRowAfter?.updatedAt.getTime()).toBe(rejectedRowBefore?.updatedAt.getTime());
 
     // A new request when capacity is full is waitlisted.
     requestEntry(harness.db, playerC.id, setup.seasonId);
     expect(getEntryStatus(harness.db, playerC.id, setup.seasonId).status).toBe("waitlisted");
+    const appCId = applicationIdForUser(setup.seasonId, playerC.id);
     await expect(
-      approveApplication(
-        harness.db,
-        setup.organizer.id,
-        setup.leagueId,
-        setup.seasonId,
-        playerC.id,
-      ),
+      approveApplication(harness.db, setup.organizer.id, setup.leagueId, setup.seasonId, appCId),
     ).rejects.toSatisfy((err: unknown) => toAppError(err).code === "CONFLICT");
 
     // Withdrawing frees the place; the waitlisted Player can then be approved.
@@ -409,10 +465,10 @@ describe("community league discovery and entry", () => {
       listApplications(harness.db, outsider.id, setup.leagueId, setup.seasonId),
     ).rejects.toSatisfy((err: unknown) => toAppError(err).code === "FORBIDDEN");
     await expect(
-      approveApplication(harness.db, outsider.id, setup.leagueId, setup.seasonId, playerC.id),
+      approveApplication(harness.db, outsider.id, setup.leagueId, setup.seasonId, appCId),
     ).rejects.toSatisfy((err: unknown) => toAppError(err).code === "FORBIDDEN");
     await expect(
-      rejectApplication(harness.db, outsider.id, setup.leagueId, setup.seasonId, playerC.id),
+      rejectApplication(harness.db, outsider.id, setup.leagueId, setup.seasonId, appCId),
     ).rejects.toSatisfy((err: unknown) => toAppError(err).code === "FORBIDDEN");
 
     const otherListing = await createListing(
@@ -431,7 +487,7 @@ describe("community league discovery and entry", () => {
       setup.organizer.id,
       setup.leagueId,
       setup.seasonId,
-      playerC.id,
+      appCId,
     );
     expect(getEntryStatus(harness.db, playerC.id, setup.seasonId).status).toBe("joined");
     expect(

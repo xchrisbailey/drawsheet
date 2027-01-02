@@ -2,6 +2,7 @@ import { countRegularRoster } from "./capacity.server.ts";
 import { and, asc, eq, ne, count, sql } from "drizzle-orm";
 import { requireLeagueAccess } from "#/features/leagues/leagues.server.ts";
 import type { Db } from "#/server/db.ts";
+import { opaqueHandleSecret } from "#/server/env.ts";
 import { AppError } from "#/server/errors.ts";
 import type { LeagueFormat } from "#/server/schema.ts";
 import {
@@ -18,6 +19,7 @@ import {
   user,
 } from "#/server/schema.ts";
 import type { DiscoverFilters } from "./entry.schema.ts";
+import { createOpaqueHandle, opaqueHandlesEqual } from "./handles.server.ts";
 import { ensurePlayer } from "./membership.server.ts";
 import type { RecruitmentListing } from "./recruitment.server.ts";
 import { getListing } from "./recruitment.server.ts";
@@ -43,11 +45,20 @@ export type EntryStatusView = {
 };
 
 export type ApplicationView = {
-  userId: string;
+  /** Opaque handle used to approve or decline an application without exposing account identifiers. */
+  applicationId: string;
   name: string;
   status: ApplicationStatus;
   updatedAt: Date;
 };
+
+export function applicationIdForUser(
+  seasonId: string,
+  userId: string,
+  secret: string = opaqueHandleSecret(),
+): string {
+  return createOpaqueHandle("application", [seasonId, userId], secret);
+}
 
 type SeasonRow = {
   seasonId: string;
@@ -84,7 +95,7 @@ function loadSeason(db: DbLike, seasonId: string): SeasonRow {
 }
 
 function requireSeasonInLeague(
-  db: Db,
+  db: DbLike,
   leagueId: string,
   seasonId: string,
 ): typeof season.$inferSelect {
@@ -366,6 +377,9 @@ export function withdrawEntry(db: Db, userId: string, seasonId: string): void {
       if (existing.status === "withdrawn" && !leftRoster) {
         return;
       }
+      if (existing.status === "rejected" && !leftRoster) {
+        throw new AppError("CONFLICT", "This application was already declined.");
+      }
       tx.update(application)
         .set({ status: "withdrawn", updatedAt: now })
         .where(and(eq(application.seasonId, seasonId), eq(application.userId, userId)))
@@ -459,9 +473,20 @@ export function listDiscoverListings(
   }));
 }
 
+function findApplicationByHandle(tx: Tx, seasonId: string, applicationId: string) {
+  const secret = opaqueHandleSecret();
+  const rows = tx.select().from(application).where(eq(application.seasonId, seasonId)).all();
+  for (const row of rows) {
+    if (opaqueHandlesEqual(applicationIdForUser(seasonId, row.userId, secret), applicationId)) {
+      return row;
+    }
+  }
+  return undefined;
+}
+
 /**
- * Organizer view of applications. Names only: Player contact details and
- * account emails are never selected or returned here.
+ * Organizer view of applications. Names and opaque application handles only:
+ * Player contact details, account emails and raw user IDs are never returned.
  */
 export async function listApplications(
   db: Db,
@@ -471,7 +496,7 @@ export async function listApplications(
 ): Promise<Array<ApplicationView>> {
   await requireLeagueAccess(db, organizerId, leagueId);
   requireSeasonInLeague(db, leagueId, seasonId);
-  return db
+  const rows = db
     .select({
       userId: application.userId,
       name: sql<string>`coalesce(${playerProfile.displayName},${user.name})`,
@@ -484,6 +509,13 @@ export async function listApplications(
     .where(and(eq(application.seasonId, seasonId), ne(application.status, "withdrawn")))
     .orderBy(asc(application.updatedAt), asc(user.name))
     .all();
+  const secret = opaqueHandleSecret();
+  return rows.map((row) => ({
+    applicationId: applicationIdForUser(seasonId, row.userId, secret),
+    name: row.name,
+    status: row.status,
+    updatedAt: row.updatedAt,
+  }));
 }
 
 /**
@@ -495,17 +527,18 @@ export async function approveApplication(
   organizerId: string,
   leagueId: string,
   seasonId: string,
-  userId: string,
+  applicationId: string,
 ): Promise<void> {
   const managed = await requireLeagueAccess(db, organizerId, leagueId);
-  requireSeasonInLeague(db, leagueId, seasonId);
 
   db.transaction(
     (tx) => {
-      const appRow = findApplication(tx, seasonId, userId);
+      requireSeasonInLeague(tx, leagueId, seasonId);
+      const appRow = findApplicationByHandle(tx, seasonId, applicationId);
       if (!appRow) {
         throw new AppError("NOT_FOUND", "Application not found.");
       }
+      const userId = appRow.userId;
       if (appRow.status === "joined") {
         return;
       }
@@ -564,17 +597,18 @@ export async function rejectApplication(
   organizerId: string,
   leagueId: string,
   seasonId: string,
-  userId: string,
+  applicationId: string,
 ): Promise<void> {
   await requireLeagueAccess(db, organizerId, leagueId);
-  requireSeasonInLeague(db, leagueId, seasonId);
 
   db.transaction(
     (tx) => {
-      const appRow = findApplication(tx, seasonId, userId);
+      requireSeasonInLeague(tx, leagueId, seasonId);
+      const appRow = findApplicationByHandle(tx, seasonId, applicationId);
       if (!appRow) {
         throw new AppError("NOT_FOUND", "Application not found.");
       }
+      const userId = appRow.userId;
       if (appRow.status === "rejected") {
         return;
       }

@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const MIN_AUTH_SECRET_LENGTH = 32;
+const TEST_OPAQUE_HANDLE_SECRET = "drawsheet-test-secret-key-at-least-32-chars";
+const cachedFileSecrets = new Map<string, string>();
 
 function isStrictProduction(env: NodeJS.ProcessEnv): boolean {
   return env.NODE_ENV === "production" && env.DRAWSHEET_E2E_TEST_MODE !== "1";
@@ -96,6 +98,42 @@ export function authSecret(dir: string, env: NodeJS.ProcessEnv = process.env): s
     }
     throw error;
   }
+}
+
+/**
+ * Resolves the server HMAC secret used for opaque handles (search and application IDs).
+ * Mirrors `authSecret` via BETTER_AUTH_SECRET / DRAWSHEET_AUTH_SECRET, with an in-memory
+ * fallback under Vitest so unit tests do not write `.auth-secret` files to disk.
+ */
+export function opaqueHandleSecret(env: NodeJS.ProcessEnv = process.env): string {
+  const fromEnv = (env.BETTER_AUTH_SECRET || env.DRAWSHEET_AUTH_SECRET || "").trim();
+  if (fromEnv) {
+    if (fromEnv.length < MIN_AUTH_SECRET_LENGTH) {
+      throw new Error(
+        `BETTER_AUTH_SECRET must be at least ${MIN_AUTH_SECRET_LENGTH} characters long.`,
+      );
+    }
+    return fromEnv;
+  }
+
+  if (isStrictProduction(env)) {
+    throw new Error(
+      "BETTER_AUTH_SECRET (or DRAWSHEET_AUTH_SECRET) must be configured in production.",
+    );
+  }
+
+  if (env.VITEST || env.NODE_ENV === "test") {
+    return TEST_OPAQUE_HANDLE_SECRET;
+  }
+
+  const dir = dataDir(env);
+  const cached = cachedFileSecrets.get(dir);
+  if (cached) {
+    return cached;
+  }
+  const secret = authSecret(dir, env);
+  cachedFileSecrets.set(dir, secret);
+  return secret;
 }
 
 export function trustedOriginsFromEnv(env: NodeJS.ProcessEnv = process.env): Array<string> {

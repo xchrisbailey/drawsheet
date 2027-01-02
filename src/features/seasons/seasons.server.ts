@@ -1,3 +1,4 @@
+import { checkRosterCapacity } from "#/features/community/capacity.server.ts";
 import { randomBytes, randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import type { Fee, SeasonFeeRole } from "#/features/leagues/fees.ts";
@@ -2078,11 +2079,16 @@ export async function assignPlayerToTeam(
     );
   }
 
-  await db.insert(teamMember).values({
-    seasonId,
-    teamId,
-    playerId,
-    createdAt: clock.now(),
+  db.transaction((tx) => {
+    tx.insert(teamMember)
+      .values({
+        seasonId,
+        teamId,
+        playerId,
+        createdAt: clock.now(),
+      })
+      .run();
+    checkRosterCapacity(tx, seasonId);
   });
 
   return getTeamWithMembers(db, seasonId, teamId);
@@ -2167,6 +2173,7 @@ export async function enrollPoolPlayers(
         .onConflictDoNothing()
         .run();
     }
+    checkRosterCapacity(tx, seasonId);
   });
 
   return getSeasonDetail(db, organizerId, leagueId, seasonId);
@@ -2479,9 +2486,11 @@ export async function rolloverFromSeason(
   const sourceSeason = requireSeasonInLeague(db, leagueId, sourceSeasonId);
 
   const now = clock.now();
-  const summary = db.transaction((tx) =>
-    performSeasonRolloverTx(tx, leagueRow, seasonId, sourceSeason, now),
-  );
+  const summary = db.transaction((tx) => {
+    const result = performSeasonRolloverTx(tx, leagueRow, seasonId, sourceSeason, now);
+    checkRosterCapacity(tx, seasonId);
+    return result;
+  });
 
   const updatedSeason = await getSeasonDetail(db, organizerId, leagueId, seasonId, baseURL);
   return {

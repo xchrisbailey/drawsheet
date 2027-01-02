@@ -1,3 +1,4 @@
+import { claimsKeys } from "#/features/community/claims.queries.ts";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import {
@@ -92,7 +93,11 @@ export function PlayersPanel({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   async function refreshPlayers() {
-    await queryClient.invalidateQueries({ queryKey: playersKeys.league(leagueId) });
+    await Promise.all(
+      [playersKeys.league(leagueId), claimsKeys.league(leagueId)].map((queryKey) =>
+        queryClient.invalidateQueries({ queryKey }),
+      ),
+    );
     await router.invalidate();
   }
 

@@ -58,6 +58,25 @@ export function createAuth({
     secret,
     trustedOrigins: configuredTrustedOrigins,
     database: drizzleAdapter(db, { provider: "sqlite", schema }),
+    user: {
+      additionalFields: {
+        // Server-only roles: never accepted from client requests. New
+        // accounts start without roles and receive them from trusted server
+        // code after sign-up or an explicit activation.
+        isOrganizer: {
+          type: "boolean",
+          required: true,
+          defaultValue: false,
+          input: false,
+        },
+        isPlayer: {
+          type: "boolean",
+          required: true,
+          defaultValue: false,
+          input: false,
+        },
+      },
+    },
     emailAndPassword: {
       enabled: true,
       requireEmailVerification: false,

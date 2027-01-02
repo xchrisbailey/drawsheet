@@ -80,7 +80,7 @@ export function ForgotPasswordForm() {
               autoComplete="email"
               autoCapitalize="none"
               autoCorrect="off"
-              placeholder="organizer@clubtennis.org"
+              placeholder="you@clubtennis.org"
               required
               value={field.state.value}
               onValueChange={(next) => {

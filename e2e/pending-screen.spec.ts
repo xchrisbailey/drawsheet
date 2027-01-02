@@ -12,7 +12,7 @@ test.describe("Route pending state", () => {
     // Sign out so signing back in transitions from the sign-in layout to the organizer shell.
     await page.getByRole("button", { name: /Organizer menu for Pending Organizer/ }).click();
     await page.getByRole("menuitem", { name: "Sign out" }).click();
-    await expect(page.getByRole("heading", { name: "Organizer sign in" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
 
     // Hold server function responses so the route load stays pending long enough to observe.
     await page.route("**/_serverFn/**", async (route) => {

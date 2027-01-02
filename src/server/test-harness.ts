@@ -91,25 +91,40 @@ import type { AvailabilityResponse } from "./schema.ts";
 import { resolve } from "node:path";
 import type {
   ForgotPasswordInput,
+  PlayerActivationInput,
   ResetPasswordInput,
   SignInInput,
   SignUpInput,
+  SignUpPlayerInput,
 } from "#/features/auth/auth.schema.ts";
 import {
   forgotPasswordSchema,
+  playerActivationSchema,
   resetPasswordSchema,
   signInSchema,
+  signUpPlayerSchema,
   signUpSchema,
 } from "#/features/auth/auth.schema.ts";
-import type { OrganizerSession } from "#/features/auth/auth.server.ts";
+import type {
+  AccountSession,
+  OrganizerSession,
+  PlayerSession,
+} from "#/features/auth/auth.server.ts";
 import {
+  activatePlayerProfile as activatePlayerProfileAccount,
+  addOrganizerRole as addOrganizerRoleAccount,
+  getSessionAccount,
   getSessionOrganizer,
   requestOrganizerPasswordReset,
+  requireAccount,
   requireOrganizer,
+  requirePlayer,
   resetOrganizerPassword,
+  signInAccount as signInAccountForRequest,
   signInOrganizer,
-  signOutOrganizer,
+  signOutAccount,
   signUpOrganizer,
+  signUpPlayer as signUpPlayerAccount,
 } from "#/features/auth/auth.server.ts";
 import type { LeagueInput } from "#/features/leagues/leagues.schema.ts";
 import {
@@ -303,10 +318,17 @@ class CookieJar {
 }
 
 export type TestVisitor = {
+  getSessionAccount(): Promise<AccountSession | null>;
+  requireAccount(): Promise<AccountSession>;
   getSessionOrganizer(): Promise<OrganizerSession | null>;
   requireOrganizer(): Promise<OrganizerSession>;
+  requirePlayer(): Promise<PlayerSession>;
   signUp(input: SignUpInput): Promise<{ organizer: OrganizerSession }>;
+  signUpPlayer(input: SignUpPlayerInput): Promise<{ account: AccountSession }>;
   signIn(input: SignInInput): Promise<{ organizer: OrganizerSession }>;
+  signInAccount(input: SignInInput): Promise<{ account: AccountSession }>;
+  activatePlayerProfile(input: PlayerActivationInput): Promise<{ account: AccountSession }>;
+  addOrganizerRole(): Promise<{ account: AccountSession }>;
   signOut(): Promise<void>;
   requestPasswordReset(input: ForgotPasswordInput): Promise<void>;
   resetPassword(input: ResetPasswordInput): Promise<void>;
@@ -629,13 +651,22 @@ function createVisitor(
   const jar = new CookieJar();
 
   return {
+    getSessionAccount: () => getSessionAccount(auth, jar.toHeaders()),
+    requireAccount: () => requireAccount(auth, jar.toHeaders()),
     getSessionOrganizer: () => getSessionOrganizer(auth, jar.toHeaders()),
     requireOrganizer: () => requireOrganizer(auth, jar.toHeaders()),
+    requirePlayer: () => requirePlayer(auth, jar.toHeaders()),
     async signUp(input: SignUpInput) {
       const parsed = signUpSchema.parse(input);
       const result = await signUpOrganizer(auth, parsed, jar.toHeaders());
       jar.applyFromHeaders(result.headers);
       return { organizer: result.organizer };
+    },
+    async signUpPlayer(input: SignUpPlayerInput) {
+      const parsed = zodValidator(signUpPlayerSchema)(input);
+      const result = await signUpPlayerAccount(auth, parsed, jar.toHeaders());
+      jar.applyFromHeaders(result.headers);
+      return { account: result.account };
     },
     async signIn(input: SignInInput) {
       const parsed = signInSchema.parse(input);
@@ -643,8 +674,25 @@ function createVisitor(
       jar.applyFromHeaders(result.headers);
       return { organizer: result.organizer };
     },
+    async signInAccount(input: SignInInput) {
+      const parsed = signInSchema.parse(input);
+      const result = await signInAccountForRequest(auth, parsed, jar.toHeaders());
+      jar.applyFromHeaders(result.headers);
+      return { account: result.account };
+    },
+    async activatePlayerProfile(input: PlayerActivationInput) {
+      const account = await requireAccount(auth, jar.toHeaders());
+      const parsed = zodValidator(playerActivationSchema)(input);
+      const updated = await activatePlayerProfileAccount(auth, account.id, parsed.adultConfirmed);
+      return { account: updated };
+    },
+    async addOrganizerRole() {
+      const account = await requireAccount(auth, jar.toHeaders());
+      const updated = await addOrganizerRoleAccount(auth, account.id);
+      return { account: updated };
+    },
     async signOut() {
-      const result = await signOutOrganizer(auth, jar.toHeaders());
+      const result = await signOutAccount(auth, jar.toHeaders());
       jar.applyFromHeaders(result.headers);
     },
     async requestPasswordReset(input: ForgotPasswordInput) {

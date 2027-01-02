@@ -558,6 +558,16 @@ export async function submitPlayerAvailability(
   if (!foundPlayer) {
     throw new AppError("NOT_FOUND", "This personal magic link is invalid or has been revoked.");
   }
+  return savePlayerAvailability(db, clock, foundPlayer, input, options);
+}
+
+export async function savePlayerAvailability(
+  db: Db,
+  clock: Clock,
+  foundPlayer: typeof player.$inferSelect,
+  input: { leagueDayId: string; response: AvailabilityResponse },
+  options?: { notifications?: NotificationTransport; baseURL?: string },
+): Promise<PlayerAvailabilityUpdateResult> {
   if (!foundPlayer.active) {
     throw new AppError("FORBIDDEN", "Your Player profile is inactive in this League.");
   }

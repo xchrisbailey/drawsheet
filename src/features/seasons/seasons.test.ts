@@ -1,3 +1,4 @@
+import { recruitment } from "#/server/schema.ts";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { toAppError } from "#/server/errors.ts";
 import type { TestHarness } from "#/server/test-harness.ts";
@@ -46,6 +47,43 @@ describe("seasons, league days, rosters & season rollover application seam", () 
     harness = undefined;
   });
 
+  it("rolls back bulk enrollment and reactivation beyond published capacity", async () => {
+    harness = createTestHarness();
+    const league = await setupOrganizerWithLeague(harness, { format: "pool" });
+    const { season } = await harness.createSeason(league.id, {
+      name: "Spring",
+      startDate: "2027-03-01",
+      endDate: "2027-05-01",
+    });
+    const a = await harness.createPlayer(league.id, {
+      name: "Alex",
+      email: "alex@example.org",
+      preferredChannel: "email",
+    });
+    const b = await harness.createPlayer(league.id, {
+      name: "Sam",
+      email: "sam@example.org",
+      preferredChannel: "email",
+    });
+    harness.db
+      .insert(recruitment)
+      .values({
+        seasonId: season.id,
+        listed: true,
+        capacity: 1,
+        schedule: "Tuesday",
+        level: "All",
+        location: "Park",
+      })
+      .run();
+    await expect(harness.enrollPoolPlayers(league.id, season.id, [a.id, b.id])).rejects.toThrow(
+      /full/,
+    );
+    await harness.enrollPoolPlayers(league.id, season.id, [b.id]);
+    await harness.setPlayerActive(league.id, b.id, false);
+    await harness.enrollPoolPlayers(league.id, season.id, [a.id]);
+    await expect(harness.setPlayerActive(league.id, b.id, true)).rejects.toThrow(/full/);
+  });
   it("creates Seasons with generated and manual League Days inheriting League defaults, and overrides single League Days in isolation", async () => {
     harness = createTestHarness({ now: "2026-04-10T14:00:00.000Z" });
 

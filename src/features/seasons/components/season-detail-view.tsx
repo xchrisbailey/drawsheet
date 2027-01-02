@@ -1,3 +1,6 @@
+import { PlayerSearch } from "#/features/community/search.tsx";
+import { ApplicationsPanel } from "#/features/community/entry.tsx";
+import { VolunteersPanel } from "#/features/community/volunteer.tsx";
 import { useForm } from "@tanstack/react-form";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
@@ -45,6 +48,7 @@ import {
 } from "#/components/ui/segmented-control.tsx";
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from "#/components/ui/tabs.tsx";
 import { Toggle, ToggleGroup } from "#/components/ui/toggle.tsx";
+import { SeasonRecruitmentPanel } from "#/features/community/components/recruitment-panel.tsx";
 import { FeeSummary } from "#/features/leagues/components/fee-summary.tsx";
 import { isFeeField } from "#/features/leagues/fees.ts";
 import {
@@ -86,7 +90,9 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
   const navigate = useNavigate();
   const { season, league, leagueDays, teamMatches, teamByes } = detail;
 
-  const [activeTab, setActiveTab] = useState<"days" | "roster" | "schedule" | "standings">("days");
+  const [activeTab, setActiveTab] = useState<
+    "days" | "roster" | "schedule" | "standings" | "recruitment"
+  >("days");
   const [copiedShareLink, setCopiedShareLink] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [feeError, setFeeError] = useState<FieldErrorState>(null);
@@ -364,7 +370,13 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
       <Tabs
         value={activeTab}
         onValueChange={(next) => {
-          if (next === "days" || next === "roster" || next === "schedule" || next === "standings") {
+          if (
+            next === "days" ||
+            next === "roster" ||
+            next === "schedule" ||
+            next === "standings" ||
+            next === "recruitment"
+          ) {
             setActiveTab(next);
           }
         }}
@@ -376,9 +388,16 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
             <TabsTab value="schedule">Team Matches ({teamMatches.length})</TabsTab>
           ) : null}
           <TabsTab value="roster">{rosterTabLabel}</TabsTab>
+          <TabsTab value="recruitment">Recruitment</TabsTab>
           <TabsIndicator />
         </TabsList>
 
+        <TabsPanel value="recruitment" className="grid gap-4 pt-4">
+          <SeasonRecruitmentPanel detail={detail} />
+          <PlayerSearch leagueId={league.id} seasonId={season.id} />
+          <ApplicationsPanel leagueId={league.id} seasonId={season.id} />
+          <VolunteersPanel leagueId={league.id} seasonId={season.id} />
+        </TabsPanel>
         <TabsPanel value="days" className="pt-4">
           <div className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center justify-between gap-3">

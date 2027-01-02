@@ -3,6 +3,7 @@ import {
   index,
   integer,
   primaryKey,
+  real,
   sqliteTable,
   text,
   uniqueIndex,
@@ -620,5 +621,111 @@ export const matchResultAudit = sqliteTable(
   (table) => [
     index("match_result_audit_matchId_idx").on(table.matchId),
     index("match_result_audit_seasonId_idx").on(table.seasonId),
+  ],
+);
+
+export const recruitment = sqliteTable("recruitment", {
+  seasonId: text("season_id")
+    .primaryKey()
+    .references(() => season.id, { onDelete: "cascade" }),
+  listed: integer("listed", { mode: "boolean" }).notNull().default(false),
+  location: text("location").notNull(),
+  schedule: text("schedule").notNull(),
+  level: text("level").notNull(),
+  capacity: integer("capacity").notNull(),
+  subOpen: integer("sub_open", { mode: "boolean" }).notNull().default(false),
+  entry: text("entry", { enum: ["instant", "approval"] })
+    .notNull()
+    .default("approval"),
+});
+
+const owner = () =>
+  text("user_id")
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" });
+const seasonRef = () =>
+  text("season_id")
+    .notNull()
+    .references(() => season.id, { onDelete: "cascade" });
+const playerRef = () =>
+  text("player_id")
+    .notNull()
+    .references(() => player.id, { onDelete: "cascade" });
+const stamp = (name: string) => integer(name, { mode: "timestamp_ms" }).notNull();
+const flag = (name: string) => integer(name, { mode: "boolean" }).notNull().default(false);
+export const playerProfile = sqliteTable("player_profile", {
+  userId: owner().primaryKey(),
+  displayName: text("display_name").notNull(),
+  photo: text("photo"),
+  location: text("location").notNull().default(""),
+  radius: integer("radius"),
+  timezone: text("timezone").notNull().default("UTC"),
+  availability: text("availability").notNull().default(""),
+  preferences: text("preferences", { mode: "json" }).$type<Array<string>>().notNull().default([]),
+  ntrp: real("ntrp"),
+  utr: real("utr"),
+  regular: flag("regular"),
+  sub: flag("sub"),
+  discoverable: flag("discoverable"),
+  paused: flag("paused"),
+  unavailable: flag("unavailable"),
+  notify: integer("notify", { mode: "boolean" }).notNull().default(true),
+});
+export const playerLink = sqliteTable(
+  "player_link",
+  {
+    playerId: playerRef().primaryKey(),
+    userId: owner(),
+    leagueId: text("league_id")
+      .notNull()
+      .references(() => league.id, { onDelete: "cascade" }),
+  },
+  (t) => [uniqueIndex("player_link_account_league").on(t.userId, t.leagueId)],
+);
+export const playerClaim = sqliteTable("player_claim", {
+  playerId: playerRef().primaryKey(),
+  tokenHash: text("token_hash").notNull().unique(),
+  expiresAt: stamp("expires_at"),
+});
+export const application = sqliteTable(
+  "application",
+  {
+    seasonId: seasonRef(),
+    userId: owner(),
+    status: text("status", {
+      enum: ["pending", "waitlisted", "joined", "rejected", "withdrawn"],
+    }).notNull(),
+    updatedAt: stamp("updated_at"),
+  },
+  (t) => [primaryKey({ columns: [t.seasonId, t.userId] })],
+);
+export const subEnrollment = sqliteTable(
+  "sub_enrollment",
+  {
+    seasonId: seasonRef(),
+    playerId: playerRef(),
+    userId: owner(),
+    status: text("status", { enum: ["pending", "approved", "rejected", "withdrawn"] }).notNull(),
+    updatedAt: stamp("updated_at"),
+  },
+  (t) => [primaryKey({ columns: [t.seasonId, t.playerId] })],
+);
+export const recruitmentInvite = sqliteTable(
+  "recruitment_invite",
+  {
+    id: text("id").primaryKey(),
+    seasonId: seasonRef(),
+    userId: owner(),
+    kind: text("kind", { enum: ["regular", "sub"] }).notNull(),
+    status: text("status", { enum: ["pending", "accepted", "declined", "expired", "revoked"] })
+      .notNull()
+      .default("pending"),
+    expiresAt: stamp("expires_at"),
+    createdAt: stamp("created_at"),
+  },
+  (t) => [
+    uniqueIndex("one_pending_invite")
+      .on(t.userId, t.seasonId, t.kind)
+      .where(sql`${t.status} = 'pending'`),
   ],
 );

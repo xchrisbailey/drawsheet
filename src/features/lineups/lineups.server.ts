@@ -40,9 +40,12 @@ import {
   matchSlot,
   notificationDelivery,
   player,
+  playerLink,
+  playerProfile,
   poolBye,
   season,
   seasonPoolMember,
+  subEnrollment,
   subInvite,
   team,
   teamBye,
@@ -96,6 +99,8 @@ export type SubCandidate = {
   availability: AvailabilityResponse | null;
   preferredChannel: PlayerNotificationChannel;
   hasReachableContact: boolean;
+  /** True when the Player is linked to an account and can receive in-app Match offers. */
+  hasInAppAccess?: boolean;
   /** Organizer-only: drives Mixed Sub suggestions. */
   gender: PlayerGender;
 };
@@ -676,6 +681,56 @@ export async function getLeagueDayLineup(
   const byeTeamIdSet = new Set(teamByesResult.map((b) => b.teamId));
   const poolByeIdSet = new Set(poolByeRows.map((b) => b.playerId));
   const subCandidates: Array<SubCandidate> = [];
+  const subCandidateIds = new Set<string>();
+
+  const linkRows = db
+    .select({ playerId: playerLink.playerId, userId: playerLink.userId })
+    .from(playerLink)
+    .where(eq(playerLink.leagueId, leagueRow.id))
+    .all();
+  const linkedUserByPlayer = new Map(linkRows.map((r) => [r.playerId, r.userId]));
+  const disabledAlertUserIds = new Set(
+    (linkRows.length > 0
+      ? db
+          .select({ userId: playerProfile.userId })
+          .from(playerProfile)
+          .where(
+            and(
+              inArray(playerProfile.userId, Array.from(new Set(linkRows.map((r) => r.userId)))),
+              eq(playerProfile.notify, false),
+            ),
+          )
+          .all()
+      : []
+    ).map((row) => row.userId),
+  );
+  const hasInAppAccessFor = (playerId: string): boolean => {
+    const linkedUserId = linkedUserByPlayer.get(playerId);
+    return Boolean(linkedUserId && !disabledAlertUserIds.has(linkedUserId));
+  };
+  const enrollmentRows = db
+    .select()
+    .from(subEnrollment)
+    .where(eq(subEnrollment.seasonId, seasonId))
+    .all();
+  const enrollmentByPlayer = new Map(enrollmentRows.map((e) => [e.playerId, e]));
+
+  const hasApprovedEnrollment = (playerId: string): boolean => {
+    const enrollment = enrollmentByPlayer.get(playerId);
+    if (!enrollment) {
+      return false;
+    }
+    return (
+      enrollment.status === "approved" && linkedUserByPlayer.get(playerId) === enrollment.userId
+    );
+  };
+  const enrollmentAllowsSubCandidate = (playerId: string): boolean => {
+    const enrollment = enrollmentByPlayer.get(playerId);
+    if (!enrollment) {
+      return true;
+    }
+    return hasApprovedEnrollment(playerId);
+  };
 
   const subPlayersRows = db
     .select()
@@ -687,9 +742,10 @@ export async function getLeagueDayLineup(
     .all();
 
   for (const sp of subPlayersRows) {
-    if (scheduledPlayerIds.has(sp.id)) {
+    if (scheduledPlayerIds.has(sp.id) || !enrollmentAllowsSubCandidate(sp.id)) {
       continue;
     }
+    subCandidateIds.add(sp.id);
     subCandidates.push({
       playerId: sp.id,
       name: sp.name,
@@ -701,18 +757,74 @@ export async function getLeagueDayLineup(
       availability: null,
       preferredChannel: sp.preferredChannel,
       hasReachableContact: hasPlayerReachableContact(sp),
+      hasInAppAccess: hasInAppAccessFor(sp.id),
       gender: sp.gender,
     });
   }
 
+  const approvedVolunteerIds = Array.from(enrollmentByPlayer.values())
+    .filter((e) => e.status === "approved" && linkedUserByPlayer.get(e.playerId) === e.userId)
+    .map((e) => e.playerId);
+  const approvedVolunteerRows =
+    approvedVolunteerIds.length > 0
+      ? db
+          .select()
+          .from(player)
+          .where(
+            and(
+              eq(player.leagueId, leagueRow.id),
+              eq(player.active, true),
+              inArray(player.id, approvedVolunteerIds),
+            ),
+          )
+          .orderBy(asc(player.name), asc(player.createdAt))
+          .all()
+      : [];
+
+  for (const vp of approvedVolunteerRows) {
+    if (
+      scheduledPlayerIds.has(vp.id) ||
+      subCandidateIds.has(vp.id) ||
+      availabilityMap.get(vp.id) === "no"
+    ) {
+      continue;
+    }
+    const avPlayer = avDetail.players.find((p) => p.playerId === vp.id);
+    const isOnBye =
+      leagueRow.format === "team"
+        ? Boolean(avPlayer?.teamId && byeTeamIdSet.has(avPlayer.teamId))
+        : poolByeIdSet.has(vp.id);
+    subCandidateIds.add(vp.id);
+    subCandidates.push({
+      playerId: vp.id,
+      name: vp.name,
+      skillLabel: vp.skillLabel,
+      source: "sub_list",
+      teamId: avPlayer?.teamId ?? null,
+      teamName: avPlayer?.teamName ?? null,
+      isOnBye,
+      availability: availabilityMap.get(vp.id) ?? null,
+      preferredChannel: vp.preferredChannel,
+      hasReachableContact: hasPlayerReachableContact(vp),
+      hasInAppAccess: hasInAppAccessFor(vp.id),
+      gender: vp.gender,
+    });
+  }
+
   for (const rp of avDetail.players) {
-    if (scheduledPlayerIds.has(rp.playerId) || rp.response === "no") {
+    if (
+      scheduledPlayerIds.has(rp.playerId) ||
+      !enrollmentAllowsSubCandidate(rp.playerId) ||
+      subCandidateIds.has(rp.playerId) ||
+      rp.response === "no"
+    ) {
       continue;
     }
     const isOnBye =
       leagueRow.format === "team"
         ? Boolean(rp.teamId && byeTeamIdSet.has(rp.teamId))
         : poolByeIdSet.has(rp.playerId);
+    subCandidateIds.add(rp.playerId);
     subCandidates.push({
       playerId: rp.playerId,
       name: rp.name,
@@ -724,6 +836,7 @@ export async function getLeagueDayLineup(
       availability: rp.response,
       preferredChannel: rp.preferredChannel,
       hasReachableContact: hasPlayerReachableContact(rp),
+      hasInAppAccess: hasInAppAccessFor(rp.playerId),
       gender: rp.gender,
     });
   }

@@ -59,7 +59,7 @@ test.describe("Pool League full end-to-end journey", () => {
     await expect(importDialog.getByText("4 ready")).toBeVisible();
     await importDialog.getByRole("button", { name: "Import 4 Players" }).click();
     await expect(importDialog).toBeHidden();
-    await expect(page.getByText("Alice Mercer")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Actions for Alice Mercer" })).toBeVisible();
 
     await page.getByRole("tab", { name: /Sub List/i }).click();
     await page.getByRole("button", { name: "Add Player" }).click();
@@ -70,7 +70,7 @@ test.describe("Pool League full end-to-end journey", () => {
     await addDialog.getByLabel("Skill label (optional)").fill("4.0");
     await addDialog.getByRole("button", { name: "Add Player" }).click();
     await expect(addDialog).toBeHidden();
-    await expect(page.getByText("Sam Sub")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Actions for Sam Sub" })).toBeVisible();
 
     // 4. Creates a Season with recurring League Days and captures read-only Season path
     await page.getByRole("link", { name: "Seasons", exact: true }).click();

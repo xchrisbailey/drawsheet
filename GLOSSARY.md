@@ -22,6 +22,22 @@ _Avoid_: Admin, coordinator, commissioner
 One bounded run of a **League** with start and end dates, a schedule of **League Days**, and its own standings.
 _Avoid_: Session, term, cycle
 
+**Player account**:
+An adult's sign-in for personal availability, recruitment and private results across Leagues. A person can also be an Organizer. Each role grants separate permissions.
+
+**Player link**:
+The association between one Player account and one League's Player record. A Player account can link one record per League. An Organizer can issue a single-use **Claim link** for an existing record. Leaving a roster keeps the link; unlinking ends account access to that record.
+
+**Recruitment listing**:
+A Season's published invitation to join or apply, with a regular roster capacity and a separate switch for Sub List enrollment. The Open Gender Category says nothing about recruitment.
+
+**Application**:
+A request for a regular spot. A full roster puts the applicant on the waitlist. An Organizer can approve a waitlisted applicant when a spot opens.
+
+**Sub List enrollment**:
+A request to volunteer for one Season. Organizer approval makes a volunteer eligible for Match offers without changing regular roster assignments.
+
+
 **Player**:
 A person who competes in a **League** and may carry an optional organizer-assigned skill label.
 _Avoid_: Member, participant, user

@@ -1,3 +1,4 @@
+import { ClaimPanel } from "#/features/community/claims.tsx";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { leagueDetailQueryOptions } from "#/features/leagues/leagues.queries.ts";
@@ -19,11 +20,14 @@ function LeaguePlayersPage() {
   const { data: playersData } = useSuspenseQuery(leaguePlayersQueryOptions(leagueId));
 
   return (
-    <PlayersPanel
-      leagueId={league.id}
-      leagueName={league.name}
-      genderCategory={league.genderCategory}
-      playersData={playersData}
-    />
+    <div className="grid min-w-0 grid-cols-1 gap-6">
+      <PlayersPanel
+        leagueId={league.id}
+        leagueName={league.name}
+        genderCategory={league.genderCategory}
+        playersData={playersData}
+      />
+      <ClaimPanel leagueId={league.id} />
+    </div>
   );
 }

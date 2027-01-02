@@ -1,5 +1,7 @@
 # Accountless magic-link access for players in v1
 
+The account restriction was superseded by [ADR 0005](0005-optional-player-accounts.md).
+
 Drawsheet's core job is getting confirmed lineups without chasing players, and forcing casual tennis players to install an app or create an account kills response rates. In v1, only **Organizers** have accounts; **Players** respond to **Availability** asks, view **Lineups** and standings, and submit **Match** scores exclusively through personal, unguessable magic links sent via SMS or email.
 
 ## Considered Options

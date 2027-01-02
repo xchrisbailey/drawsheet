@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as OrganizerRouteImport } from './routes/_organizer'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
+import { Route as PlayRouteImport } from './routes/play'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as SignUpRouteImport } from './routes/sign-up'
@@ -38,6 +39,11 @@ const OrganizerRoute = OrganizerRouteImport.update({
 const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
   id: '/forgot-password',
   path: '/forgot-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlayRoute = PlayRouteImport.update({
+  id: '/play',
+  path: '/play',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ResetPasswordRoute = ResetPasswordRouteImport.update({
@@ -146,6 +152,7 @@ const OrganizerLeaguesLeagueIdSeasonsSeasonIdDaysLeagueDayIdRoute =
 export interface FileRoutesByFullPath {
   '/': typeof OrganizerIndexRoute
   '/forgot-password': typeof ForgotPasswordRoute
+  '/play': typeof PlayRoute
   '/reset-password': typeof ResetPasswordRoute
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
@@ -167,6 +174,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/forgot-password': typeof ForgotPasswordRoute
+  '/play': typeof PlayRoute
   '/reset-password': typeof ResetPasswordRoute
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
@@ -190,6 +198,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_organizer': typeof OrganizerRouteWithChildren
   '/forgot-password': typeof ForgotPasswordRoute
+  '/play': typeof PlayRoute
   '/reset-password': typeof ResetPasswordRoute
   '/sign-in': typeof SignInRoute
   '/sign-up': typeof SignUpRoute
@@ -215,6 +224,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/forgot-password'
+    | '/play'
     | '/reset-password'
     | '/sign-in'
     | '/sign-up'
@@ -236,6 +246,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/forgot-password'
+    | '/play'
     | '/reset-password'
     | '/sign-in'
     | '/sign-up'
@@ -258,6 +269,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/_organizer'
     | '/forgot-password'
+    | '/play'
     | '/reset-password'
     | '/sign-in'
     | '/sign-up'
@@ -282,6 +294,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   OrganizerRoute: typeof OrganizerRouteWithChildren
   ForgotPasswordRoute: typeof ForgotPasswordRoute
+  PlayRoute: typeof PlayRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   SignInRoute: typeof SignInRoute
   SignUpRoute: typeof SignUpRoute
@@ -308,6 +321,13 @@ declare module '@tanstack/react-router' {
       path: '/forgot-password'
       fullPath: '/forgot-password'
       preLoaderRoute: typeof ForgotPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/play': {
+      id: '/play'
+      path: '/play'
+      fullPath: '/play'
+      preLoaderRoute: typeof PlayRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/reset-password': {
@@ -493,6 +513,7 @@ const OrganizerRouteWithChildren = OrganizerRoute._addFileChildren(
 const rootRouteChildren: RootRouteChildren = {
   OrganizerRoute: OrganizerRouteWithChildren,
   ForgotPasswordRoute: ForgotPasswordRoute,
+  PlayRoute: PlayRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   SignInRoute: SignInRoute,
   SignUpRoute: SignUpRoute,

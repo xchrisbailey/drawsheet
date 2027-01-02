@@ -1,4 +1,11 @@
 import {
+  recruitment,
+  playerProfile,
+  playerLink,
+  playerClaim,
+  application,
+  subEnrollment,
+  recruitmentInvite,
   availability,
   league,
   leagueDay,
@@ -23,6 +30,13 @@ import {
 import { account, session, user, verification } from "./auth-schema.ts";
 
 export {
+  recruitment,
+  playerProfile,
+  playerLink,
+  playerClaim,
+  application,
+  subEnrollment,
+  recruitmentInvite,
   availability,
   league,
   leagueDay,
@@ -93,6 +107,13 @@ export const schema = {
   matchSlot,
   poolBye,
   subInvite,
+  recruitment,
+  playerProfile,
+  playerLink,
+  playerClaim,
+  application,
+  subEnrollment,
+  recruitmentInvite,
   availability,
   notificationDelivery,
 };

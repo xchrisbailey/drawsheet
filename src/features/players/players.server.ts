@@ -1,3 +1,4 @@
+import { checkReactivation } from "#/features/community/capacity.server.ts";
 import { randomBytes, randomUUID } from "node:crypto";
 import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
 import type { PlayerPortalLeagueDay } from "#/features/availability/availability.server.ts";
@@ -371,7 +372,7 @@ export async function updatePlayer(
 
   const updated = db.transaction((tx) => {
     const [existing] = tx
-      .select({ id: player.id, gender: player.gender })
+      .select({ id: player.id, gender: player.gender, email: player.email, phone: player.phone })
       .from(player)
       .where(and(eq(player.id, playerId), eq(player.leagueId, leagueId)))
       .limit(1)
@@ -381,6 +382,9 @@ export async function updatePlayer(
       throw new AppError("NOT_FOUND", "Player not found in this League.");
     }
 
+    if ((existing.email || existing.phone) && !input.email && !input.phone) {
+      throw new AppError("VALIDATION", "Keep a phone number or email for notifications.", "email");
+    }
     assertNoDuplicateContact(tx, leagueId, emailNormalized, phoneNormalized, playerId);
 
     const [row] = tx
@@ -430,6 +434,9 @@ function syncPlayerSeasonMembershipsTx(
     return;
   }
 
+  if (playerRow.active && !playerRow.isSubList) {
+    checkReactivation(tx, playerRow.id);
+  }
   if (playerRow.isSubList) {
     tx.delete(teamMember)
       .where(and(eq(teamMember.playerId, playerRow.id), inArray(teamMember.seasonId, seasonIds)))

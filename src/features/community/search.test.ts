@@ -149,12 +149,6 @@ describe("community organizer player search and invitations", () => {
     await signUpPlayer(harness, "Hidden Player", "hidden@example.com", {
       discoverable: false,
     });
-    await signUpPlayer(harness, "Paused Player", "paused@example.com", {
-      paused: true,
-    });
-    await signUpPlayer(harness, "Away Player", "away@example.com", {
-      unavailable: true,
-    });
     await signUpPlayer(harness, "No Kinds Player", "nokinds@example.com", {
       regular: false,
       sub: false,
@@ -246,12 +240,43 @@ describe("community organizer player search and invitations", () => {
     );
     expect(found).toBeTruthy();
 
+    const previous = await sendRecruitmentInvite(
+      harness.db,
+      setup.organizer.id,
+      setup.leagueId,
+      setup.seasonId,
+      { searchId: found.searchId, kind: "sub" },
+      harness.clock,
+    );
     // Hiding a profile removes it from search and blocks new invitations immediately.
     await updatePlayerProfile(
       harness.db,
       player.id,
-      profileInput({ displayName: "Avery Stone", discoverable: false }),
+      profileInput({ displayName: "Private name", discoverable: false }),
     );
+    expect(
+      (
+        await listSeasonInvitations(
+          harness.db,
+          setup.organizer.id,
+          setup.leagueId,
+          setup.seasonId,
+          harness.clock,
+        )
+      )[0].displayName,
+    ).toBe("Private player");
+    expect(
+      (
+        await revokeRecruitmentInvite(
+          harness.db,
+          setup.organizer.id,
+          setup.leagueId,
+          setup.seasonId,
+          previous.id,
+          harness.clock,
+        )
+      ).displayName,
+    ).toBe("Private player");
     expect(
       await searchPlayers(harness.db, setup.organizer.id, setup.leagueId, setup.seasonId),
     ).toEqual([]);
@@ -266,7 +291,7 @@ describe("community organizer player search and invitations", () => {
       ),
     ).rejects.toSatisfy((err: unknown) => toAppError(err).code === "CONFLICT");
 
-    // Pausing or marking unavailable also hides from search and blocks invites.
+    // Pausing keeps consent but prevents new invites.
     for (const flag of ["paused", "unavailable"] as const) {
       await updatePlayerProfile(
         harness.db,
@@ -275,7 +300,17 @@ describe("community organizer player search and invitations", () => {
       );
       expect(
         await searchPlayers(harness.db, setup.organizer.id, setup.leagueId, setup.seasonId),
-      ).toEqual([]);
+      ).toMatchObject([{ canInvite: [] }]);
+      await expect(
+        sendRecruitmentInvite(
+          harness.db,
+          setup.organizer.id,
+          setup.leagueId,
+          setup.seasonId,
+          { searchId: found.searchId, kind: "regular" },
+          harness.clock,
+        ),
+      ).rejects.toThrow("not accepting invitations");
     }
 
     await updatePlayerProfile(harness.db, player.id, profileInput({ displayName: "Avery Stone" }));

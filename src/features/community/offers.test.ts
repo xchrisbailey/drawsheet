@@ -442,7 +442,7 @@ describe("self-service sub enrollment, match offers and in-app decisions", () =>
       },
     );
     expect(contactInvite.delivery).toEqual({ sent: 1, failed: 0, optedOut: 0 });
-    expect(await listPlayerOffers(harness.db, withContact.id, harness.clock)).toHaveLength(0);
+    expect(await listPlayerOffers(harness.db, withContact.id, harness.clock)).toHaveLength(1);
     await harness.cancelSubInvite(
       setup.league.id,
       setup.seasonId,
@@ -473,6 +473,31 @@ describe("self-service sub enrollment, match offers and in-app decisions", () =>
     ).rejects.toSatisfy((error: unknown) => toAppError(error).code === "VALIDATION");
   });
 
+  it("does not offer an idle regular as a substitute while approval is pending", async () => {
+    harness = createTestHarness({ now: "2026-05-01T14:00:00.000Z" });
+    const setup = await setupScenario(harness);
+    const account = await createPlayerAccount(harness, {
+      name: "Grace",
+      email: "grace-account@example.org",
+    });
+    const playerId = setup.graceBye.id;
+    harness.db
+      .insert(playerLink)
+      .values({ playerId, userId: account.id, leagueId: setup.league.id })
+      .run();
+    harness.db
+      .insert(subEnrollment)
+      .values({
+        seasonId: setup.seasonId,
+        playerId,
+        userId: account.id,
+        status: "pending",
+        updatedAt: harness.clock.now(),
+      })
+      .run();
+    const lineup = await harness.getLeagueDayLineup(setup.league.id, setup.seasonId, setup.day1.id);
+    expect(lineup.subCandidates.some((c) => c.playerId === playerId)).toBe(false);
+  });
   it("preserves legacy accountless Sub List and idle regular invite behavior without an enrollment row", async () => {
     harness = createTestHarness({ now: "2026-05-01T14:00:00.000Z" });
     const setup = await setupScenario(harness);

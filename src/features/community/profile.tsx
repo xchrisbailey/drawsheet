@@ -635,7 +635,7 @@ function PlayerProfileForm({ profile }: { profile: PlayerProfileView }) {
           <div className="flex flex-col gap-2">
             <CheckOption
               label="Show my profile in player search"
-              description="Lets Organizers and Players find you for Leagues that match your preferences."
+              description="Lets Organizers find you for Leagues that match your preferences."
               checked={discoverable}
               disabled={saving}
               onCheckedChange={(checked) => {
@@ -647,7 +647,7 @@ function PlayerProfileForm({ profile }: { profile: PlayerProfileView }) {
               label="Pause recruitment invitations"
               description={
                 paused
-                  ? "Invitations are paused. Uncheck to resume when you are available."
+                  ? "Invitations are paused. Turn off search above to hide your profile."
                   : "New invitations are delivered in the app while this is unchecked."
               }
               checked={paused}

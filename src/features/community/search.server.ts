@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { and, desc, eq, lte, inArray } from "drizzle-orm";
+import { and, desc, eq, lte, inArray, sql } from "drizzle-orm";
 import { requireLeagueAccess } from "#/features/leagues/leagues.server.ts";
 import type { Clock } from "#/server/clock.ts";
 import { systemClock } from "#/server/clock.ts";
@@ -92,11 +92,11 @@ function requireSeasonInLeague(
   return found;
 }
 
-function listedOpenings(db: DbLike, seasonId: string) {
+function seasonOpenings(db: DbLike, seasonId: string) {
   const row = db
-    .select({ subOpen: recruitment.subOpen })
+    .select({ subOpen: recruitment.subOpen, listed: recruitment.listed })
     .from(recruitment)
-    .where(and(eq(recruitment.seasonId, seasonId), eq(recruitment.listed, true)))
+    .where(eq(recruitment.seasonId, seasonId))
     .get();
   return row;
 }
@@ -229,7 +229,7 @@ export async function searchPlayers(
 
   const now = clock.now();
   expirePendingInvitations(db, seasonId, now);
-  const listing = listedOpenings(db, seasonId);
+  const listing = seasonOpenings(db, seasonId);
   if (!listing) {
     return [];
   }
@@ -242,7 +242,7 @@ export async function searchPlayers(
       continue;
     }
     const canInvite: Array<InvitationKind> = [];
-    if (canInviteKind(profile, "regular", subOpen)) {
+    if (listing.listed && canInviteKind(profile, "regular", subOpen)) {
       canInvite.push("regular");
     }
     if (canInviteKind(profile, "sub", subOpen)) {
@@ -254,7 +254,7 @@ export async function searchPlayers(
     if (!matchesFilters(profile, filters, canInvite)) {
       continue;
     }
-    matches.push({ profile, canInvite });
+    matches.push({ profile, canInvite: profile.paused || profile.unavailable ? [] : canInvite });
   }
 
   matches.sort(
@@ -338,8 +338,8 @@ export async function sendRecruitmentInvite(
       requireSeasonInLeague(tx, leagueId, seasonId);
       const now = clock.now();
       expirePendingInvitations(tx, seasonId, now);
-      const listing = listedOpenings(tx, seasonId);
-      if (!listing) {
+      const listing = seasonOpenings(tx, seasonId);
+      if (!listing || (input.kind === "regular" && !listing.listed)) {
         throw new AppError("CONFLICT", "Publish recruitment before inviting players.");
       }
       const { subOpen } = listing;
@@ -351,7 +351,7 @@ export async function sendRecruitmentInvite(
       if (profile.userId === organizerId) {
         throw new AppError("VALIDATION", "You cannot invite your own account.");
       }
-      if (!isDiscoverable(profile)) {
+      if (!isDiscoverable(profile) || profile.paused || profile.unavailable) {
         throw new AppError("CONFLICT", "This Player is not accepting invitations right now.");
       }
       if (input.kind === "regular" && !profile.regular) {
@@ -409,6 +409,15 @@ export async function sendRecruitmentInvite(
   );
 }
 
+// Invitation history must not reveal later edits to a hidden profile.
+const invitationColumns = {
+  id: recruitmentInvite.id,
+  displayName: sql<string>`case when ${playerProfile.discoverable} and not ${playerProfile.paused} and not ${playerProfile.unavailable} then ${playerProfile.displayName} else 'Private player' end`,
+  kind: recruitmentInvite.kind,
+  status: recruitmentInvite.status,
+  expiresAt: recruitmentInvite.expiresAt,
+  createdAt: recruitmentInvite.createdAt,
+};
 export async function listSeasonInvitations(
   db: Db,
   organizerId: string,
@@ -421,14 +430,7 @@ export async function listSeasonInvitations(
   expirePendingInvitations(db, seasonId, clock.now());
 
   return db
-    .select({
-      id: recruitmentInvite.id,
-      displayName: playerProfile.displayName,
-      kind: recruitmentInvite.kind,
-      status: recruitmentInvite.status,
-      expiresAt: recruitmentInvite.expiresAt,
-      createdAt: recruitmentInvite.createdAt,
-    })
+    .select(invitationColumns)
     .from(recruitmentInvite)
     .innerJoin(playerProfile, eq(playerProfile.userId, recruitmentInvite.userId))
     .where(eq(recruitmentInvite.seasonId, seasonId))
@@ -449,14 +451,7 @@ export async function revokeRecruitmentInvite(
   expirePendingInvitations(db, seasonId, clock.now());
 
   const row = db
-    .select({
-      id: recruitmentInvite.id,
-      displayName: playerProfile.displayName,
-      kind: recruitmentInvite.kind,
-      status: recruitmentInvite.status,
-      expiresAt: recruitmentInvite.expiresAt,
-      createdAt: recruitmentInvite.createdAt,
-    })
+    .select(invitationColumns)
     .from(recruitmentInvite)
     .innerJoin(playerProfile, eq(playerProfile.userId, recruitmentInvite.userId))
     .where(and(eq(recruitmentInvite.id, inviteId), eq(recruitmentInvite.seasonId, seasonId)))

@@ -51,6 +51,7 @@ export function SignUpForm({
 
         try {
           await signUpPlayerFn({ data: parsed.data });
+          router.options.context.queryClient.clear();
           await router.invalidate();
           await router.navigate({ href: redirectTo ?? "/play" });
         } catch (error) {
@@ -72,6 +73,7 @@ export function SignUpForm({
 
       try {
         await signUpOrganizerFn({ data: parsed.data });
+        router.options.context.queryClient.clear();
         await router.invalidate();
         await router.navigate({ href: redirectTo ?? "/" });
       } catch (error) {

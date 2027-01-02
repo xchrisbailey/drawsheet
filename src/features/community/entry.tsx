@@ -123,7 +123,11 @@ export function DiscoverLeagues() {
   const listingsQuery = useQuery(discoverListingsQueryOptions(filters));
 
   async function refresh() {
-    await queryClient.invalidateQueries({ queryKey: ["community"] });
+    await Promise.all(
+      ["community", "seasons", "recruitment", "players"].map((key) =>
+        queryClient.invalidateQueries({ queryKey: [key] }),
+      ),
+    );
   }
 
   async function handleRequest(seasonId: string) {
@@ -492,7 +496,11 @@ export function ApplicationsPanel({ leagueId, seasonId }: { leagueId: string; se
   const [notice, setNotice] = useState<string | null>(null);
 
   async function refresh() {
-    await queryClient.invalidateQueries({ queryKey: ["community"] });
+    await Promise.all(
+      ["community", "seasons", "recruitment", "players"].map((key) =>
+        queryClient.invalidateQueries({ queryKey: [key] }),
+      ),
+    );
   }
 
   async function handleApprove(application: ApplicationView) {
@@ -594,7 +602,7 @@ export function ApplicationsPanel({ leagueId, seasonId }: { leagueId: string; se
           />
           <ApplicationSection
             title="Waitlist"
-            description="Ordered by request time"
+            description="Oldest requests first"
             applications={waitlisted}
             emptyText="The waitlist is empty."
             busy={busy}

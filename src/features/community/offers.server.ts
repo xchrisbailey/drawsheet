@@ -10,7 +10,7 @@ import { systemClock } from "#/server/clock.ts";
 import type { Db } from "#/server/db.ts";
 import { AppError } from "#/server/errors.ts";
 import type { NotificationTransport } from "#/server/notifications.ts";
-import { player, playerLink, playerProfile, subInvite } from "#/server/schema.ts";
+import { player, playerLink, subInvite } from "#/server/schema.ts";
 
 export type PlayerMatchOffer = {
   inviteId: string;
@@ -38,16 +38,6 @@ export async function listPlayerOffers(
     .all();
 
   if (links.length === 0) {
-    return [];
-  }
-
-  const profile = db
-    .select({ notify: playerProfile.notify })
-    .from(playerProfile)
-    .where(eq(playerProfile.userId, userId))
-    .limit(1)
-    .all()[0];
-  if (profile && !profile.notify) {
     return [];
   }
 
@@ -126,6 +116,3 @@ export async function respondToPlayerOffer(
     baseURL,
   );
 }
-
-export const listMatchOffers = listPlayerOffers;
-export const respondToMatchOffer = respondToPlayerOffer;

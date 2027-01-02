@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CopyIcon, Link2Icon, UnlinkIcon } from "lucide-react";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import {
   AlertDialog,
@@ -336,6 +336,15 @@ export function LinkedPlayers() {
   const [notice, setNotice] = useState<string | null>(null);
   const [unlinkingId, setUnlinkingId] = useState<string | null>(null);
 
+  useEffect(() => {
+    function readClaim() {
+      if (window.location.hash.startsWith("#claim=")) {
+        setCode(normalizeClaimCode(window.location.hash));
+      }
+    }
+    window.addEventListener("hashchange", readClaim);
+    return () => window.removeEventListener("hashchange", readClaim);
+  }, []);
   const refreshLinked = useCallback(async () => {
     await queryClient.invalidateQueries({ queryKey: ["community"] });
   }, [queryClient]);

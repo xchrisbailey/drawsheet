@@ -127,7 +127,7 @@ describe("player profile server and validation", () => {
     expect(isDiscoverable(edited)).toBe(false);
   });
 
-  it("makes visibility, pause and temporary unavailability changes affect discovery immediately", async () => {
+  it("keeps discovery consent independent of invitation pauses", async () => {
     harness = createTestHarness({ now: "2026-04-10T14:00:00.000Z" });
     const { account } = await harness.signUpPlayer({
       name: "Riley Park",
@@ -140,15 +140,15 @@ describe("player profile server and validation", () => {
     expect(isDiscoverable(active)).toBe(true);
 
     const paused = await updatePlayerProfile(harness.db, account.id, validInput({ paused: true }));
-    expect(isDiscoverable(paused)).toBe(false);
-    expect(isDiscoverable(await getPlayerProfile(harness.db, account.id))).toBe(false);
+    expect(isDiscoverable(paused)).toBe(true);
+    expect(isDiscoverable(await getPlayerProfile(harness.db, account.id))).toBe(true);
 
     const unavailable = await updatePlayerProfile(
       harness.db,
       account.id,
       validInput({ unavailable: true }),
     );
-    expect(isDiscoverable(unavailable)).toBe(false);
+    expect(isDiscoverable(unavailable)).toBe(true);
 
     const hidden = await updatePlayerProfile(
       harness.db,

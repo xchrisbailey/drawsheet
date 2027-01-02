@@ -671,6 +671,3 @@ export async function getPlayerRecentResults(
   }
   return recent;
 }
-
-export const getPerformance = getPlayerPerformance;
-export const getRecentResults = getPlayerRecentResults;

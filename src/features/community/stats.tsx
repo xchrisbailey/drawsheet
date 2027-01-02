@@ -164,8 +164,11 @@ function LeagueBreakdown({ leagues }: { leagues: ReadonlyArray<LeaguePerformance
           </div>
           <p className="text-caption text-text-muted">
             {league.matchesPlayed} played · {formatPercent(league.winPct, league.matchesPlayed > 0)}{" "}
-            win rate · Current streak {formatStreak(league.currentStreak)} · Best win streak{" "}
-            {league.longestWinStreak}
+            win rate
+            <br />
+            Current streak {formatStreak(league.currentStreak)}
+            <br />
+            Best win streak {league.longestWinStreak}
             {league.subAppearances > 0 ? ` · ${league.subAppearances} as sub` : ""}
           </p>
           <div className="flex flex-col gap-2">
@@ -179,8 +182,9 @@ function LeagueBreakdown({ leagues }: { leagues: ReadonlyArray<LeaguePerformance
                     {season.seasonName}
                   </p>
                   <p className="text-caption text-text-muted">
-                    {season.wins}-{season.losses} · {season.matchesPlayed} played · Current streak{" "}
-                    {formatStreak(season.currentStreak)}
+                    {season.wins}-{season.losses} · {season.matchesPlayed} played
+                    <br />
+                    Current streak {formatStreak(season.currentStreak)}
                     {season.subAppearances > 0 ? ` · ${season.subAppearances} as sub` : ""}
                   </p>
                 </div>

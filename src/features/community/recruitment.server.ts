@@ -213,7 +213,10 @@ export async function closeRecruitment(
   await requireLeagueAccess(db, organizerId, leagueId);
   requireSeasonInLeague(db, leagueId, seasonId);
 
-  db.update(recruitment).set({ listed: false }).where(eq(recruitment.seasonId, seasonId)).run();
+  db.update(recruitment)
+    .set({ listed: false, subOpen: false })
+    .where(eq(recruitment.seasonId, seasonId))
+    .run();
 
   return getRecruitmentSettings(db, organizerId, leagueId, seasonId);
 }

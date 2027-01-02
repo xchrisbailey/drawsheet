@@ -33,6 +33,7 @@ export function SignInForm({ redirectTo }: { redirectTo?: string }) {
 
       try {
         const result = await signInAccountFn({ data: parsed.data });
+        router.options.context.queryClient.clear();
         await router.invalidate();
         await router.navigate({
           href: redirectTo ?? homePathForAccount(result.account),

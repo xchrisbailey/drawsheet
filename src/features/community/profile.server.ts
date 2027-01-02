@@ -10,9 +10,9 @@ export type PlayerProfileView = typeof playerProfile.$inferSelect;
 const validatePlayerProfileInput = zodValidator(playerProfileInputSchema);
 
 export function isDiscoverable(
-  profile: Pick<typeof playerProfile.$inferSelect, "discoverable" | "paused" | "unavailable">,
+  profile: Pick<typeof playerProfile.$inferSelect, "discoverable">,
 ): boolean {
-  return profile.discoverable && !profile.paused && !profile.unavailable;
+  return profile.discoverable;
 }
 
 function defaultProfile(userId: string, displayName: string, timezone = "UTC"): PlayerProfileView {
@@ -101,5 +101,3 @@ export async function updatePlayerProfile(
 
   return getPlayerProfile(db, userId);
 }
-
-export const savePlayerProfile = updatePlayerProfile;

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import { leagueDay, match, matchSlot, team, teamMatch } from "#/server/schema.ts";
+import { leagueDay, match, matchResult, matchSlot, team, teamMatch } from "#/server/schema.ts";
 import type { TestHarness } from "#/server/test-harness.ts";
 import { createTestHarness } from "#/server/test-harness.ts";
 import { consumeClaim, generateClaim, listLinkedPlayers, unlinkPlayer } from "./claims.server.ts";
@@ -642,6 +642,31 @@ describe("player consolidated performance statistics", () => {
     expect((await getPlayerPerformance(harness.db, otherAccount.id)).totals.matchesPlayed).toBe(0);
     expect(await getPlayerRecentResults(harness.db, otherAccount.id)).toEqual([]);
 
+    const sample = harness.db.select().from(matchResult).get();
+    if (!sample) {
+      throw new Error("Expected a recorded result");
+    }
+    harness.db.transaction(() => {
+      for (let index = 0; index < 1000; index++) {
+        const matchId = `archive-${index}`;
+        seedMatch(harness, {
+          leagueId: pool.league.id,
+          seasonId: pool.seasonId,
+          format: "pool",
+          matchId,
+          date: new Date(Date.UTC(2020, 0, index + 1)).toISOString().slice(0, 10),
+          sides: { a: [{ playerId: owner }], b: [{ playerId: opponent }] },
+        });
+        harness.db
+          .insert(matchResult)
+          .values({ ...sample, id: `score-${index}`, matchId, leagueDayId: `day-${matchId}` })
+          .run();
+      }
+    });
+    const archive = await getPlayerPerformance(harness.db, account.id, `season:${pool.seasonId}`);
+    expect(archive.totals.matchesPlayed).toBe(1001);
+    expect(archive.opponents[0]?.matchesPlayed).toBe(1001);
+    expect(await getPlayerRecentResults(harness.db, account.id)).toHaveLength(5);
     await unlinkPlayer(harness.db, harness.clock, account.id, owner);
     expect(await listLinkedPlayers(harness.db, account.id)).toEqual([]);
     const afterUnlink = await getPlayerPerformance(harness.db, account.id);

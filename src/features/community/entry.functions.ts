@@ -23,8 +23,6 @@ export const listDiscoverListingsFn = createServerFn({ method: "GET" })
   .validator(zodValidator(discoverFiltersSchema))
   .handler(({ context, data }) => listDiscoverListings(getDatabase().db, context.account.id, data));
 
-export const getDiscoverListingsFn = listDiscoverListingsFn;
-
 export const requestEntryFn = createServerFn({ method: "POST" })
   .middleware([playerAuthed])
   .validator(zodValidator(entrySeasonKeySchema))

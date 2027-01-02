@@ -1,10 +1,15 @@
+import { Dashboard } from "#/features/community/dashboard.tsx";
+import { PlayerInbox } from "#/features/community/inbox.tsx";
+import { inboxQueryOptions } from "#/features/community/inbox.queries.ts";
+import { matchOffersQueryOptions } from "#/features/community/offers.queries.ts";
+import { useQuery } from "@tanstack/react-query";
+import { Performance } from "#/features/community/stats.tsx";
 import { Link } from "@tanstack/react-router";
 import { z } from "zod";
 import { PlayerProfile } from "#/features/community/profile.tsx";
 import { LinkedPlayers } from "#/features/community/claims.tsx";
 import { DiscoverLeagues } from "#/features/community/entry.tsx";
 import { MatchOffers } from "#/features/community/offers.tsx";
-import { MySubLists } from "#/features/community/volunteer.tsx";
 
 import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
 import { PlayerAccountHome } from "#/features/community/components/player-account-home.tsx";
@@ -16,13 +21,16 @@ import {
 } from "#/features/auth/auth.functions.ts";
 
 const sections = [
+  { value: "home", label: "Home" },
+  { value: "inbox", label: "Inbox" },
+  { value: "stats", label: "Performance" },
   { value: "discover", label: "Find leagues" },
-  { value: "subs", label: "Sub Lists" },
+
   { value: "links", label: "Linked Players" },
   { value: "profile", label: "Profile" },
 ] as const;
 const playerSearch = z.object({
-  view: z.enum(["discover", "subs", "links", "profile"]).optional(),
+  view: z.enum(["home", "discover", "stats", "inbox", "links", "profile"]).optional(),
 });
 
 export const Route = createFileRoute("/play")({
@@ -68,7 +76,12 @@ function PlayAccountPage() {
 }
 
 function PlayerSections() {
-  const { view = "discover" } = Route.useSearch();
+  const inbox = useQuery(inboxQueryOptions());
+  const offers = useQuery(matchOffersQueryOptions());
+  const count =
+    (inbox.data?.alertCount ?? 0) +
+    (inbox.data?.notificationsEnabled ? (offers.data?.length ?? 0) : 0);
+  const { view = "home" } = Route.useSearch();
   return (
     <>
       <nav
@@ -81,17 +94,20 @@ function PlayerSections() {
             to="/play"
             search={{ view: value }}
             aria-current={value === view ? "page" : undefined}
-            className="inline-flex min-h-11 items-center rounded-md px-3 text-callout text-text-muted hover:bg-bg-subtle aria-[current=page]:bg-primary-subtle aria-[current=page]:text-primary-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            className="inline-flex min-h-11 items-center rounded-md px-3 text-callout text-text-muted hover:bg-bg-subtle active:bg-bg-muted aria-[current=page]:bg-primary-subtle aria-[current=page]:text-primary-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           >
             {label}
+            {value === "inbox" && count > 0 ? ` (${count})` : null}
           </Link>
         ))}
       </nav>
       {view === "discover" ? <DiscoverLeagues /> : null}
-      {view === "subs" ? (
+      {view === "home" ? <Dashboard /> : null}
+      {view === "stats" ? <Performance /> : null}
+      {view === "inbox" ? (
         <>
           <MatchOffers />
-          <MySubLists />
+          <PlayerInbox />
         </>
       ) : null}
       {view === "links" ? <LinkedPlayers /> : null}

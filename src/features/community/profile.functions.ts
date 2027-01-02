@@ -17,5 +17,3 @@ export const updatePlayerProfileFn = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     return updatePlayerProfile(getDatabase().db, context.account.id, data);
   });
-
-export const savePlayerProfileFn = updatePlayerProfileFn;

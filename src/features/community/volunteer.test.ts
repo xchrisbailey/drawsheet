@@ -57,7 +57,7 @@ async function setSubOpen(
   subOpen: boolean,
 ) {
   await updateRecruitmentSettings(harness.db, organizerId, leagueId, seasonId, {
-    listed: true,
+    listed: false,
     location: "Oakridge Tennis Center",
     schedule: "Tuesdays 6:30 PM",
     level: "3.5–4.5",

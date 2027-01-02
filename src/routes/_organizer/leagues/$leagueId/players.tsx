@@ -20,7 +20,7 @@ function LeaguePlayersPage() {
   const { data: playersData } = useSuspenseQuery(leaguePlayersQueryOptions(leagueId));
 
   return (
-    <div className="grid gap-6">
+    <div className="grid min-w-0 grid-cols-1 gap-6">
       <PlayersPanel
         leagueId={league.id}
         leagueName={league.name}

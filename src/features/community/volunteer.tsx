@@ -14,7 +14,6 @@ import {
   mySubListsQueryOptions,
   seasonVolunteersQueryOptions,
   subEnrollmentStateQueryOptions,
-  volunteerKeys,
 } from "./volunteer.queries.ts";
 import type { SubEnrollmentStatus } from "./volunteer.server.ts";
 
@@ -48,7 +47,7 @@ export function SubEnrollment({ seasonId }: { seasonId: string }) {
   const [notice, setNotice] = useState<string | null>(null);
 
   async function refresh() {
-    await queryClient.invalidateQueries({ queryKey: volunteerKeys.all });
+    await queryClient.invalidateQueries({ queryKey: ["community"] });
   }
 
   async function handleJoin() {
@@ -169,7 +168,7 @@ export function VolunteersPanel({ leagueId, seasonId }: { leagueId: string; seas
   const [notice, setNotice] = useState<string | null>(null);
 
   async function refresh() {
-    await queryClient.invalidateQueries({ queryKey: volunteerKeys.all });
+    await queryClient.invalidateQueries({ queryKey: ["community"] });
   }
 
   async function handleApprove(playerId: string) {
@@ -329,7 +328,7 @@ export function MySubLists() {
     setBusySeasonId(seasonId);
     try {
       await withdrawVolunteerFn({ data: { seasonId } });
-      await queryClient.invalidateQueries({ queryKey: volunteerKeys.all });
+      await queryClient.invalidateQueries({ queryKey: ["community"] });
       setNotice("You left the Sub List and its pending match offers were cancelled.");
     } catch (error_) {
       setError(toAppError(error_).message);

@@ -11,6 +11,8 @@ export function getRouter() {
     },
   });
 
+  // Role switches, corrected scores and revoked consent must be reflected on return.
+  queryClient.setQueryDefaults(["community"], { staleTime: 0, gcTime: 0 });
   const router = createRouter({
     routeTree,
     context: { queryClient },

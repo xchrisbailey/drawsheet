@@ -420,6 +420,9 @@ export function PlayerSearch({ leagueId, seasonId }: { leagueId: string; seasonI
                     </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
+                    {result.canInvite.length === 0 ? (
+                      <p className="text-caption text-text-muted">Not accepting invitations</p>
+                    ) : null}
                     {result.canInvite.map((inviteKind) => {
                       const pending = result.pendingInvites.includes(inviteKind);
                       return (

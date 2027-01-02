@@ -16,7 +16,6 @@ const { getPlayerProfileFnMock, updatePlayerProfileFnMock } = vi.hoisted(() => (
 vi.mock("#/features/community/profile.functions.ts", () => ({
   getPlayerProfileFn: getPlayerProfileFnMock,
   updatePlayerProfileFn: updatePlayerProfileFnMock,
-  savePlayerProfileFn: updatePlayerProfileFnMock,
 }));
 
 const SAMPLE_PROFILE: PlayerProfileView = {

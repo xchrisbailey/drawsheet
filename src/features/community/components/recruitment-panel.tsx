@@ -160,7 +160,7 @@ export function RecruitmentSettingsEditor({
           <span>Publish recruitment listing</span>
         </label>
         <p className="text-caption text-text-muted">
-          Unlisted Seasons stay hidden from discovery and keep existing memberships unchanged.
+          Unlisted Seasons stay hidden from discovery. An open Sub List still accepts invitations.
         </p>
       </div>
 
@@ -322,7 +322,10 @@ export function SeasonRecruitmentPanel({
   const settings = settingsQuery.data;
 
   async function refreshRecruitment() {
-    await queryClient.invalidateQueries({ queryKey: recruitmentKeys.all });
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: recruitmentKeys.all }),
+      queryClient.invalidateQueries({ queryKey: ["community"] }),
+    ]);
   }
 
   async function handleSave(values: RecruitmentSettingsFormValues) {
@@ -380,7 +383,7 @@ export function SeasonRecruitmentPanel({
               <PencilIcon className="h-3.5 w-3.5" aria-hidden="true" />
               {settings.listed ? "Edit listing" : "Configure recruitment"}
             </Button>
-            {settings.listed ? (
+            {settings.listed || settings.subOpen ? (
               <Button variant="ghost" size="sm" disabled={busy} onClick={handleCloseRecruitment}>
                 Close recruitment
               </Button>
@@ -479,7 +482,7 @@ export function SeasonRecruitmentPanel({
                 Regular roster capacity (including existing Players)
               </p>
               <p className="font-mono tabular-nums text-callout text-text">
-                {settings.rosterCount} filled · {settings.capacity} capacity · {settings.remaining}{" "}
+                {settings.rosterCount} of {settings.capacity} filled · {settings.remaining}{" "}
                 remaining
               </p>
             </div>

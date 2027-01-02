@@ -24,7 +24,6 @@ const {
 
 vi.mock("#/features/community/entry.functions.ts", () => ({
   approveApplicationFn: approveApplicationFnMock,
-  getDiscoverListingsFn: listDiscoverListingsFnMock,
   getEntryStatusFn: vi.fn(),
   listApplicationsFn: listApplicationsFnMock,
   listDiscoverListingsFn: listDiscoverListingsFnMock,

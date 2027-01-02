@@ -814,6 +814,7 @@ export async function getLeagueDayLineup(
   for (const rp of avDetail.players) {
     if (
       scheduledPlayerIds.has(rp.playerId) ||
+      !enrollmentAllowsSubCandidate(rp.playerId) ||
       subCandidateIds.has(rp.playerId) ||
       rp.response === "no"
     ) {

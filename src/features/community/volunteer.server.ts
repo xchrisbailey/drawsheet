@@ -78,12 +78,12 @@ export function getSubEnrollmentState(
   const seasonRow = requireSeason(db, seasonId);
   const leagueRow = db.select().from(league).where(eq(league.id, seasonRow.leagueId)).get();
   const recruitmentRow = db
-    .select({ subOpen: recruitment.subOpen })
+    .select({ subOpen: recruitment.subOpen, listed: recruitment.listed })
     .from(recruitment)
-    .where(and(eq(recruitment.seasonId, seasonId), eq(recruitment.listed, true)))
+    .where(eq(recruitment.seasonId, seasonId))
     .get();
   const enrollment = findEnrollment(db, seasonId, userId);
-  if (!recruitmentRow && !enrollment) {
+  if (!recruitmentRow?.subOpen && !enrollment && !recruitmentRow?.listed) {
     throw new AppError("NOT_FOUND", "Season not found.");
   }
   const status = enrollment?.status ?? null;
@@ -111,7 +111,7 @@ export function volunteer(db: Db, userId: string, seasonId: string): void {
     const recruitmentRow = tx
       .select({ subOpen: recruitment.subOpen })
       .from(recruitment)
-      .where(and(eq(recruitment.seasonId, seasonId), eq(recruitment.listed, true)))
+      .where(eq(recruitment.seasonId, seasonId))
       .get();
     if (!recruitmentRow?.subOpen) {
       throw new AppError("CONFLICT", "This Season is not accepting Sub List volunteers.");

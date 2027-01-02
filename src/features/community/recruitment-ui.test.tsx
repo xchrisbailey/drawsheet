@@ -143,7 +143,7 @@ describe("recruitment UI (@ui-sdk/react)", () => {
     expect(screen.getByText("Listed publicly").isConnected).toBe(true);
     expect(screen.getByText("Oakridge Tennis Center").isConnected).toBe(true);
     expect(screen.getByText("Instant entry").isConnected).toBe(true);
-    expect(screen.getByText(/2 filled · 6 capacity · 4 remaining/).isConnected).toBe(true);
+    expect(screen.getByText(/2 of 6 filled · 4 remaining/).isConnected).toBe(true);
     expect(screen.getByText("$120 per Season").isConnected).toBe(true);
     expect(screen.getByText("$15 per League Day for Subs").isConnected).toBe(true);
 

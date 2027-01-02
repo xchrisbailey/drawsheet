@@ -1,15 +1,19 @@
 import { createServerFn } from "@tanstack/react-start";
+import { getRequestHeaders } from "@tanstack/react-start/server";
+import { getAuth } from "#/server/auth.ts";
 import { systemClock } from "#/server/clock.ts";
 import { getDatabase } from "#/server/db.ts";
 import { baseUrl } from "#/server/env.ts";
 import { zodValidator } from "#/server/errors.ts";
-import { authed } from "#/server/middleware.ts";
+import { accountAuthed, authed } from "#/server/middleware.ts";
+import { enforceAuthRateLimit, getAuthRateLimiter } from "#/server/rate-limit.ts";
 import {
   inviteTokenSchema,
   leagueIdSchema,
   leagueInputSchema,
   removeOrganizerSchema,
   revokeInviteSchema,
+  signUpWithCoOrganizerInviteSchema,
   updateLeagueSchema,
 } from "./leagues.schema.ts";
 import {
@@ -22,6 +26,7 @@ import {
   previewCoOrganizerInvite,
   removeLeagueOrganizer,
   revokeCoOrganizerInvite,
+  signUpWithCoOrganizerInvite,
   updateLeague,
 } from "./leagues.server.ts";
 
@@ -95,10 +100,29 @@ export const previewCoOrganizerInviteFn = createServerFn({ method: "GET" })
   });
 
 export const acceptCoOrganizerInviteFn = createServerFn({ method: "POST" })
-  .middleware([authed])
+  .middleware([accountAuthed])
   .validator(zodValidator(inviteTokenSchema))
   .handler(async ({ context, data }) => {
-    return acceptCoOrganizerInvite(getDatabase().db, systemClock, context.organizer.id, data.token);
+    return acceptCoOrganizerInvite(getDatabase().db, systemClock, context.account.id, data.token);
+  });
+
+export const signUpWithCoOrganizerInviteFn = createServerFn({ method: "POST" })
+  .validator(zodValidator(signUpWithCoOrganizerInviteSchema))
+  .handler(async ({ data }) => {
+    const headers = getRequestHeaders();
+    enforceAuthRateLimit(getAuthRateLimiter(), "sign_up", headers, data.email);
+    const result = await signUpWithCoOrganizerInvite(
+      getAuth(),
+      getDatabase().db,
+      systemClock,
+      data,
+      headers,
+    );
+    return {
+      leagueId: result.leagueId,
+      leagueName: result.leagueName,
+      account: result.account,
+    };
   });
 
 export const removeLeagueOrganizerFn = createServerFn({ method: "POST" })

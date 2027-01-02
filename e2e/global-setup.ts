@@ -22,6 +22,7 @@ export default async function globalSetup() {
   const e2eSecret = randomBytes(24).toString("hex");
 
   process.env.DRAWSHEET_E2E_TEST_SECRET = e2eSecret;
+  process.env.DRAWSHEET_E2E_DATA_DIR = dataDir;
 
   const server: ChildProcess = spawn("node", [".output/server/index.mjs"], {
     env: {

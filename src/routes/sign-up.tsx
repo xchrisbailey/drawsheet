@@ -8,7 +8,6 @@ import { safeRedirectPath } from "#/features/auth/safe-redirect.ts";
 
 const authSearchSchema = z.object({
   redirect: z.string().optional(),
-  role: z.enum(["player", "organizer"]).optional(),
 });
 
 export const Route = createFileRoute("/sign-up")({
@@ -31,8 +30,8 @@ function SignUpPage() {
 
   return (
     <AuthShell
-      title="Create your account"
-      subtitle="Join as a Player or Organizer—one account works for both."
+      title="Create your player account"
+      subtitle="Join Leagues, answer Availability asks, and keep your play in one account. Organizer access is by invite only."
       footer={
         <>
           Already have an account?{" "}
@@ -46,7 +45,7 @@ function SignUpPage() {
         </>
       }
     >
-      <SignUpForm redirectTo={redirectTarget} initialRole={search.role} />
+      <SignUpForm redirectTo={redirectTarget} />
     </AuthShell>
   );
 }

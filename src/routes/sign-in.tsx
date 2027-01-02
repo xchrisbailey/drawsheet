@@ -40,7 +40,7 @@ function SignInPage() {
             search={redirectTarget ? { redirect: redirectTarget } : {}}
             className="text-primary-text font-medium hover:underline outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-xs"
           >
-            Create an account
+            Create a player account
           </Link>
         </>
       }

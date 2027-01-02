@@ -10,32 +10,20 @@ import {
   resetPasswordSchema,
   signInSchema,
   signUpPlayerSchema,
-  signUpSchema,
 } from "./auth.schema.ts";
 import {
   activatePlayerProfile,
-  addOrganizerRole,
   getSessionAccount,
   requestOrganizerPasswordReset,
   resetOrganizerPassword,
   signInAccount,
   signOutAccount,
-  signUpOrganizer,
   signUpPlayer,
 } from "./auth.server.ts";
 
 export const getSessionAccountFn = createServerFn({ method: "GET" }).handler(async () => {
   return getSessionAccount(getAuth(), getRequestHeaders());
 });
-
-export const signUpOrganizerFn = createServerFn({ method: "POST" })
-  .validator(zodValidator(signUpSchema))
-  .handler(async ({ data }) => {
-    const headers = getRequestHeaders();
-    enforceAuthRateLimit(getAuthRateLimiter(), "sign_up", headers, data.email);
-    const result = await signUpOrganizer(getAuth(), data, headers);
-    return { organizer: result.organizer, account: result.account };
-  });
 
 export const signUpPlayerFn = createServerFn({ method: "POST" })
   .validator(zodValidator(signUpPlayerSchema))
@@ -65,13 +53,6 @@ export const activatePlayerProfileFn = createServerFn({ method: "POST" })
   .validator(zodValidator(playerActivationSchema))
   .handler(async ({ context, data }) => {
     const account = await activatePlayerProfile(getAuth(), context.account.id, data.adultConfirmed);
-    return { account };
-  });
-
-export const addOrganizerRoleFn = createServerFn({ method: "POST" })
-  .middleware([accountAuthed])
-  .handler(async ({ context }) => {
-    const account = await addOrganizerRole(getAuth(), context.account.id);
     return { account };
   });
 

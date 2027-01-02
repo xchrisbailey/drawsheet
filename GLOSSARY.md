@@ -15,7 +15,7 @@ Whether a **League** is Men's, Women's, Mixed, or Open; Mixed applies only to do
 _Avoid_: Division, gender format, league type
 
 **Organizer**:
-A person who creates and administers one or more **Leagues**; multiple **Organizers** share equal authority over a **League**.
+A person who creates and administers one or more **Leagues**; multiple **Organizers** share equal authority over a **League**. Organizer access is invite-only, granted via a single-use platform Organizer invite or a **League** co-organizer invite.
 _Avoid_: Admin, coordinator, commissioner
 
 **Season**:

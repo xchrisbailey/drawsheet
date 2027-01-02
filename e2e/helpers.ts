@@ -1,6 +1,10 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 import { expect } from "@playwright/test";
 import { z } from "zod";
+import type { CreateOrganizerInviteInput } from "#/features/auth/organizer-invites.schema.ts";
+import { createOrganizerInvite } from "#/features/auth/organizer-invites.server.ts";
+import { systemClock } from "#/server/clock.ts";
+import { createDb, dbPath, openSqlite } from "#/server/db.ts";
 
 const notificationMessageSchema = z.object({
   id: z.string(),
@@ -79,13 +83,40 @@ export function extractNotificationPath(
   return match[1];
 }
 
+export function e2eDataDir(): string {
+  const dir = process.env.DRAWSHEET_E2E_DATA_DIR;
+  if (!dir) {
+    throw new Error("DRAWSHEET_E2E_DATA_DIR is not set (see e2e/global-setup.ts)");
+  }
+  return dir;
+}
+
+export async function mintOrganizerInvite(input: CreateOrganizerInviteInput = {}): Promise<{
+  token: string;
+  invitePath: string;
+  inviteUrl: string;
+}> {
+  const sqlite = openSqlite(dbPath(e2eDataDir()));
+  try {
+    const db = createDb(sqlite);
+    const created = await createOrganizerInvite(db, systemClock, input, "http://localhost:3100");
+    return {
+      token: created.token,
+      invitePath: created.invitePath,
+      inviteUrl: created.inviteUrl,
+    };
+  } finally {
+    sqlite.close();
+  }
+}
+
 export async function signUpOrganizer(
   page: Page,
   input: { name: string; email: string; password: string },
 ): Promise<void> {
-  await page.goto("/sign-up");
+  const invite = await mintOrganizerInvite({ email: input.email });
+  await page.goto(invite.invitePath);
   await page.getByLabel("Name").fill(input.name);
-  await page.getByLabel("Email").fill(input.email);
   await page.getByLabel("Password", { exact: true }).fill(input.password);
   await page.getByRole("button", { name: "Create organizer account" }).click();
   await expect(page.getByRole("heading", { name: "Leagues", exact: true })).toBeVisible();

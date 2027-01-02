@@ -15,7 +15,6 @@ import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
 import { PlayerAccountHome } from "#/features/community/components/player-account-home.tsx";
 import {
   activatePlayerProfileFn,
-  addOrganizerRoleFn,
   getSessionAccountFn,
   signOutAccountFn,
 } from "#/features/auth/auth.functions.ts";
@@ -60,7 +59,6 @@ function PlayAccountPage() {
       content={<PlayerSections />}
       actions={{
         activatePlayer: async (input) => activatePlayerProfileFn({ data: input }),
-        addOrganizerRole: async () => addOrganizerRoleFn(),
         signOut: async () => {
           await signOutAccountFn();
           router.options.context.queryClient.clear();

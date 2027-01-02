@@ -4,6 +4,10 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "@playwright/test";
+import {
+  createOrganizerInvite,
+  signUpWithOrganizerInvite,
+} from "#/features/auth/organizer-invites.server.ts";
 import { submitPlayerAvailability } from "#/features/availability/availability.server.ts";
 import { createLeague } from "#/features/leagues/leagues.server.ts";
 import {
@@ -59,14 +63,19 @@ async function seedDatabase(dataDir: string, authSecret: string): Promise<void> 
       clock: systemClock,
     });
 
-    const signUpRes = await auth.api.signUpEmail({
-      body: {
-        name: "Fuzz Organizer",
-        email: SEED_ORGANIZER_EMAIL,
-        password: SEED_ORGANIZER_PASSWORD,
-      },
+    const invite = await createOrganizerInvite(
+      db,
+      systemClock,
+      { email: SEED_ORGANIZER_EMAIL, note: "Bombadil seed organizer" },
+      BASE_URL,
+    );
+    const signUpRes = await signUpWithOrganizerInvite(auth, db, systemClock, {
+      name: "Fuzz Organizer",
+      email: SEED_ORGANIZER_EMAIL,
+      password: SEED_ORGANIZER_PASSWORD,
+      token: invite.token,
     });
-    const organizerId = signUpRes.user.id;
+    const organizerId = signUpRes.organizer.id;
 
     // 1. Doubles Pool League with active Season, Pool Players, Subs, Availability, and published Lineup
     const poolLeague = await createLeague(db, systemClock, organizerId, {

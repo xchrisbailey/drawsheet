@@ -440,7 +440,7 @@ function ApplicationSection({
         <ul className="flex flex-col gap-2">
           {applications.map((application, index) => (
             <li
-              key={application.userId}
+              key={application.applicationId}
               className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-bg p-3"
             >
               <div className="flex min-w-0 flex-col gap-0.5">
@@ -491,7 +491,7 @@ function ApplicationSection({
 export function ApplicationsPanel({ leagueId, seasonId }: { leagueId: string; seasonId: string }) {
   const queryClient = useQueryClient();
   const applicationsQuery = useQuery(applicationsQueryOptions(leagueId, seasonId));
-  const [busyUserId, setBusyUserId] = useState<string | null>(null);
+  const [busyApplicationId, setBusyApplicationId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -506,34 +506,34 @@ export function ApplicationsPanel({ leagueId, seasonId }: { leagueId: string; se
   async function handleApprove(application: ApplicationView) {
     setError(null);
     setNotice(null);
-    setBusyUserId(application.userId);
+    setBusyApplicationId(application.applicationId);
     try {
       await approveApplicationFn({
-        data: { leagueId, seasonId, userId: application.userId },
+        data: { leagueId, seasonId, applicationId: application.applicationId },
       });
       await refresh();
       setNotice(`${application.name} approved for the regular roster.`);
     } catch (error_) {
       setError(toAppError(error_).message);
     } finally {
-      setBusyUserId(null);
+      setBusyApplicationId(null);
     }
   }
 
   async function handleReject(application: ApplicationView) {
     setError(null);
     setNotice(null);
-    setBusyUserId(application.userId);
+    setBusyApplicationId(application.applicationId);
     try {
       await rejectApplicationFn({
-        data: { leagueId, seasonId, userId: application.userId },
+        data: { leagueId, seasonId, applicationId: application.applicationId },
       });
       await refresh();
       setNotice(`${application.name}'s application declined.`);
     } catch (error_) {
       setError(toAppError(error_).message);
     } finally {
-      setBusyUserId(null);
+      setBusyApplicationId(null);
     }
   }
 
@@ -542,7 +542,7 @@ export function ApplicationsPanel({ leagueId, seasonId }: { leagueId: string; se
   const waitlisted = applications.filter((app) => app.status === "waitlisted");
   const joined = applications.filter((app) => app.status === "joined");
   const rejected = applications.filter((app) => app.status === "rejected");
-  const busy = busyUserId !== null;
+  const busy = busyApplicationId !== null;
 
   return (
     <Card className="flex flex-col gap-5">

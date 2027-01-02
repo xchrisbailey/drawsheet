@@ -3,7 +3,11 @@ import { leagueDay, match, matchResult, matchSlot, team, teamMatch } from "#/ser
 import type { TestHarness } from "#/server/test-harness.ts";
 import { createTestHarness } from "#/server/test-harness.ts";
 import { consumeClaim, generateClaim, listLinkedPlayers, unlinkPlayer } from "./claims.server.ts";
-import { getPlayerPerformance, getPlayerRecentResults } from "./stats.server.ts";
+import {
+  formatScoreForSide,
+  getPlayerPerformance,
+  getPlayerRecentResults,
+} from "./stats.server.ts";
 
 function tokenFromPath(claimPath: string): string {
   return new URLSearchParams(claimPath.split("#")[1]).get("claim") ?? "";
@@ -721,5 +725,172 @@ describe("player consolidated performance statistics", () => {
     expect(linked.totals.matchesPlayed).toBe(0);
     expect(linked.leagues).toEqual([]);
     expect(await getPlayerRecentResults(harness.db, account.id)).toEqual([]);
+  });
+
+  it("formats recent result scores from the logged-in player's perspective for Side A and Side B wins and losses", async () => {
+    // Unit coverage across 2-set, tiebreak, 3-set super-tiebreak, pro-set, and empty scores.
+    expect(
+      formatScoreForSide(
+        [
+          { sideAGames: 6, sideBGames: 4 },
+          { sideAGames: 6, sideBGames: 3 },
+        ],
+        "a",
+        "a",
+      ),
+    ).toBe("6-4, 6-3");
+    expect(
+      formatScoreForSide(
+        [
+          { sideAGames: 4, sideBGames: 6 },
+          { sideAGames: 3, sideBGames: 6 },
+        ],
+        "a",
+        "b",
+      ),
+    ).toBe("4-6, 3-6");
+    expect(
+      formatScoreForSide(
+        [
+          { sideAGames: 4, sideBGames: 6 },
+          { sideAGames: 3, sideBGames: 6 },
+        ],
+        "b",
+        "b",
+      ),
+    ).toBe("6-4, 6-3");
+    expect(
+      formatScoreForSide(
+        [
+          { sideAGames: 6, sideBGames: 4 },
+          { sideAGames: 6, sideBGames: 3 },
+        ],
+        "b",
+        "a",
+      ),
+    ).toBe("4-6, 3-6");
+    expect(
+      formatScoreForSide(
+        [
+          { sideAGames: 6, sideBGames: 7 },
+          { sideAGames: 7, sideBGames: 6 },
+          { sideAGames: 8, sideBGames: 10 },
+        ],
+        "b",
+        "b",
+      ),
+    ).toBe("7-6, 6-7, 10-8");
+    expect(
+      formatScoreForSide(
+        [
+          { sideAGames: 6, sideBGames: 7 },
+          { sideAGames: 7, sideBGames: 6 },
+          { sideAGames: 8, sideBGames: 10 },
+        ],
+        "a",
+        "b",
+      ),
+    ).toBe("6-7, 7-6, 8-10");
+    expect(formatScoreForSide([{ sideAGames: 8, sideBGames: 6 }], "b", "a")).toBe("6-8");
+    expect(formatScoreForSide([], "b", "b")).toBe("Completed");
+
+    const harness = makeHarness();
+    const { organizer } = await harness.signUp({
+      name: "Claire Vance",
+      email: "claire@club.org",
+      password: "topspin-lob-99",
+    });
+    const { account } = await harness.createVisitor().signUpPlayer({
+      name: "Riley Owner",
+      email: "riley.perspective@example.org",
+      password: "baseline-volley-88",
+      adultConfirmed: true,
+    });
+    const pool = await createCompetition(harness, "Perspective Pool", "pool", "singles");
+    const owner = (
+      await harness.createPlayer(pool.league.id, {
+        name: "Riley Owner",
+        email: "riley.p@example.org",
+        preferredChannel: "email",
+      })
+    ).id;
+    const opponent = (
+      await harness.createPlayer(pool.league.id, {
+        name: "Morgan Rival",
+        email: "morgan.r@example.org",
+        preferredChannel: "email",
+      })
+    ).id;
+    await linkPlayer(harness, organizer.id, pool.league.id, owner, account.id);
+
+    // Side A win
+    seedMatch(harness, {
+      leagueId: pool.league.id,
+      seasonId: pool.seasonId,
+      format: "pool",
+      matchId: "side-a-win",
+      date: "2026-05-05",
+      sides: { a: [{ playerId: owner }], b: [{ playerId: opponent }] },
+    });
+    await recordCompleted(harness, pool.league.id, pool.seasonId, "side-a-win", "a", [
+      { sideAGames: 6, sideBGames: 4 },
+      { sideAGames: 7, sideBGames: 5 },
+    ]);
+
+    // Side A loss
+    seedMatch(harness, {
+      leagueId: pool.league.id,
+      seasonId: pool.seasonId,
+      format: "pool",
+      matchId: "side-a-loss",
+      date: "2026-05-12",
+      sides: { a: [{ playerId: owner }], b: [{ playerId: opponent }] },
+    });
+    await recordCompleted(harness, pool.league.id, pool.seasonId, "side-a-loss", "b", [
+      { sideAGames: 4, sideBGames: 6 },
+      { sideAGames: 3, sideBGames: 6 },
+    ]);
+
+    // Side B win (3-set with 10-pt super-tiebreak)
+    seedMatch(harness, {
+      leagueId: pool.league.id,
+      seasonId: pool.seasonId,
+      format: "pool",
+      matchId: "side-b-win",
+      date: "2026-05-19",
+      sides: { a: [{ playerId: opponent }], b: [{ playerId: owner }] },
+    });
+    await recordCompleted(harness, pool.league.id, pool.seasonId, "side-b-win", "b", [
+      { sideAGames: 6, sideBGames: 4 },
+      { sideAGames: 6, sideBGames: 7 },
+      { sideAGames: 7, sideBGames: 10 },
+    ]);
+
+    // Side B loss (pro-set)
+    seedMatch(harness, {
+      leagueId: pool.league.id,
+      seasonId: pool.seasonId,
+      format: "pool",
+      matchId: "side-b-loss",
+      date: "2026-05-26",
+      sides: { a: [{ playerId: opponent }], b: [{ playerId: owner }] },
+    });
+    await recordCompleted(harness, pool.league.id, pool.seasonId, "side-b-loss", "a", [
+      { sideAGames: 8, sideBGames: 5 },
+    ]);
+
+    const recent = await getPlayerRecentResults(harness.db, account.id);
+    expect(
+      recent.map((row) => ({
+        matchId: row.matchId,
+        result: row.result,
+        formattedScore: row.formattedScore,
+      })),
+    ).toEqual([
+      { matchId: "side-b-loss", result: "loss", formattedScore: "5-8" },
+      { matchId: "side-b-win", result: "win", formattedScore: "4-6, 7-6, 10-7" },
+      { matchId: "side-a-loss", result: "loss", formattedScore: "4-6, 3-6" },
+      { matchId: "side-a-win", result: "win", formattedScore: "6-4, 7-5" },
+    ]);
   });
 });

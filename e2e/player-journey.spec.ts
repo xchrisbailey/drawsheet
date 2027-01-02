@@ -145,12 +145,12 @@ test("players discover and join a season with private profiles", async ({ browse
     await expect(scoreDialog).toBeHidden();
     await expect(page.getByText("6-3, 6-4").first()).toBeVisible();
 
-    for (const [p, opponent] of [
-      [first, "Lynn"],
-      [second, "Alex"],
+    for (const [p, opponent, expectedScore] of [
+      [first, "Lynn", /6-3.*6-4/],
+      [second, "Alex", /3-6.*4-6/],
     ] as const) {
       await p.reload();
-      await expect(p.getByText(/6-3.*6-4/).first()).toBeVisible();
+      await expect(p.getByText(expectedScore).first()).toBeVisible();
       await assertNoHorizontalOverflow(p, "Results");
       await p.getByRole("link", { name: "Performance", exact: true }).click();
       await expect(p.getByRole("heading", { name: "Performance", exact: true })).toBeVisible();

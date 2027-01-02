@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { and, eq } from "drizzle-orm";
 import { toAppError } from "#/server/errors.ts";
@@ -688,6 +689,89 @@ describe("community organizer player search and invitations", () => {
     expect(results.map((row) => row.displayName)).toEqual(
       results.map((row) => row.displayName).sort((a, b) => a.localeCompare(b)),
     );
+  });
+
+  it("derives searchId with a server-keyed season-scoped HMAC and rejects raw user IDs and unkeyed hashes", async () => {
+    harness = createTestHarness({ now: "2026-04-10T14:00:00.000Z" });
+    const setup = await createSeason(harness, harness, { subOpen: true });
+    const secondSeason = await harness.createSeason(setup.leagueId, {
+      name: "Fall 2026",
+      startDate: "2026-09-01",
+      endDate: "2026-09-29",
+    });
+    await updateRecruitmentSettings(
+      harness.db,
+      setup.organizer.id,
+      setup.leagueId,
+      secondSeason.season.id,
+      {
+        listed: true,
+        location: "Oakridge Tennis Center",
+        schedule: "Thursdays 6:30 PM",
+        level: "3.5-4.5 NTRP",
+        capacity: 12,
+        subOpen: true,
+        entry: "approval",
+      },
+    );
+    const player = await signUpPlayer(harness, "Avery Stone", "avery@example.com");
+
+    const [firstSearch] = await searchPlayers(
+      harness.db,
+      setup.organizer.id,
+      setup.leagueId,
+      setup.seasonId,
+    );
+    const [secondSearch] = await searchPlayers(
+      harness.db,
+      setup.organizer.id,
+      setup.leagueId,
+      secondSeason.season.id,
+    );
+    expect(firstSearch?.searchId).toBeTruthy();
+    expect(secondSearch?.searchId).toBeTruthy();
+    // Season-scoped: the same player gets distinct handles across seasons.
+    expect(firstSearch?.searchId).not.toBe(secondSearch?.searchId);
+
+    const legacyUnkeyedHash = createHash("sha256")
+      .update(`drawsheet:player-search:${player.id}`)
+      .digest("base64url");
+    expect(firstSearch?.searchId).not.toBe(legacyUnkeyedHash);
+    expect(firstSearch?.searchId).not.toBe(player.id);
+
+    // Raw userId, unkeyed hash, and handles from another season are all rejected.
+    for (const forged of [player.id, legacyUnkeyedHash, secondSearch.searchId]) {
+      await expect(
+        sendRecruitmentInvite(
+          harness.db,
+          setup.organizer.id,
+          setup.leagueId,
+          setup.seasonId,
+          { searchId: forged, kind: "regular" },
+          harness.clock,
+        ),
+      ).rejects.toSatisfy((err: unknown) => toAppError(err).code === "NOT_FOUND");
+    }
+
+    // Rotating the server secret changes the HMAC handle.
+    const originalSecret = process.env.BETTER_AUTH_SECRET;
+    try {
+      process.env.BETTER_AUTH_SECRET = "rotated-secret-key-for-testing-hmac-123456";
+      const [rotatedSearch] = await searchPlayers(
+        harness.db,
+        setup.organizer.id,
+        setup.leagueId,
+        setup.seasonId,
+      );
+      expect(rotatedSearch?.searchId).toBeTruthy();
+      expect(rotatedSearch?.searchId).not.toBe(firstSearch?.searchId);
+    } finally {
+      if (originalSecret === undefined) {
+        delete process.env.BETTER_AUTH_SECRET;
+      } else {
+        process.env.BETTER_AUTH_SECRET = originalSecret;
+      }
+    }
   });
 });
 

@@ -44,8 +44,10 @@ export type RecruitmentSettings = RecruitmentSettingsFields & {
   isConfigured: boolean;
 };
 
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
 function requireSeasonInLeague(
-  db: Db,
+  db: Db | Tx,
   leagueId: string,
   seasonId: string,
 ): typeof season.$inferSelect {
@@ -163,41 +165,58 @@ export async function updateRecruitmentSettings(
   seasonId: string,
   input: RecruitmentSettingsFields,
 ): Promise<RecruitmentSettings> {
-  await requireLeagueAccess(db, organizerId, leagueId);
-  requireSeasonInLeague(db, leagueId, seasonId);
+  const leagueRow = await requireLeagueAccess(db, organizerId, leagueId);
 
-  const rosterCount = countRegularRoster(db, seasonId);
+  return db.transaction(
+    (tx) => {
+      const seasonRow = requireSeasonInLeague(tx, leagueId, seasonId);
+      const rosterCount = countRegularRoster(tx, seasonId);
 
-  if (input.capacity < rosterCount) {
-    throw new AppError(
-      "VALIDATION",
-      `Capacity cannot be less than the ${rosterCount} ${rosterCount === 1 ? "Player" : "Players"} already on the regular roster.`,
-      "capacity",
-    );
-  }
+      if (input.capacity < rosterCount) {
+        throw new AppError(
+          "VALIDATION",
+          `Capacity cannot be less than the ${rosterCount} ${rosterCount === 1 ? "Player" : "Players"} already on the regular roster.`,
+          "capacity",
+        );
+      }
 
-  const values = {
-    listed: input.listed,
-    location: input.location.trim(),
-    schedule: input.schedule.trim(),
-    level: input.level.trim(),
-    capacity: input.capacity,
-    subOpen: input.subOpen,
-    entry: input.entry,
-  };
+      const values = {
+        listed: input.listed,
+        location: input.location.trim(),
+        schedule: input.schedule.trim(),
+        level: input.level.trim(),
+        capacity: input.capacity,
+        subOpen: input.subOpen,
+        entry: input.entry,
+      };
 
-  db.insert(recruitment)
-    .values({
-      seasonId,
-      ...values,
-    })
-    .onConflictDoUpdate({
-      target: recruitment.seasonId,
-      set: values,
-    })
-    .run();
+      tx.insert(recruitment)
+        .values({
+          seasonId,
+          ...values,
+        })
+        .onConflictDoUpdate({
+          target: recruitment.seasonId,
+          set: values,
+        })
+        .run();
 
-  return getRecruitmentSettings(db, organizerId, leagueId, seasonId);
+      return {
+        seasonId,
+        leagueId,
+        leagueName: leagueRow.name,
+        seasonName: seasonRow.name,
+        format: leagueRow.format,
+        discipline: leagueRow.discipline,
+        ...values,
+        rosterCount,
+        remaining: Math.max(0, values.capacity - rosterCount),
+        fee: effectiveFeeFor(leagueRow, seasonRow),
+        isConfigured: true,
+      };
+    },
+    { behavior: "immediate" },
+  );
 }
 
 /**

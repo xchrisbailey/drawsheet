@@ -30,7 +30,7 @@ export const entrySeasonOrganizerKeySchema = z.object({
 export type EntrySeasonOrganizerKeyInput = z.input<typeof entrySeasonOrganizerKeySchema>;
 
 export const applicationDecisionSchema = entrySeasonOrganizerKeySchema.extend({
-  userId: z.string().min(1),
+  applicationId: z.string().trim().min(1).max(256),
 });
 
 export type ApplicationDecisionInput = z.input<typeof applicationDecisionSchema>;

@@ -13,7 +13,12 @@ import {
 } from "#/server/schema.ts";
 import type { TestHarness, TestVisitor } from "#/server/test-harness.ts";
 import { createTestHarness } from "#/server/test-harness.ts";
-import { approveApplication, getEntryStatus, requestEntry } from "./entry.server.ts";
+import {
+  applicationIdForUser,
+  approveApplication,
+  getEntryStatus,
+  requestEntry,
+} from "./entry.server.ts";
 import {
   acceptInboxInvitation,
   declineInboxInvitation,
@@ -536,7 +541,7 @@ describe("player inbox", () => {
       setup.organizer.id,
       setup.leagueId,
       setup.seasonId,
-      second.id,
+      applicationIdForUser(setup.seasonId, second.id),
     );
     secondInbox = listPlayerInbox(harness.db, second.id, harness.clock);
     expect(secondInbox.applications[0]).toMatchObject({

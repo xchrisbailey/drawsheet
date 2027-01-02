@@ -1,11 +1,13 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { and, desc, eq, lte, inArray, sql } from "drizzle-orm";
 import { requireLeagueAccess } from "#/features/leagues/leagues.server.ts";
 import type { Clock } from "#/server/clock.ts";
 import { systemClock } from "#/server/clock.ts";
 import type { Db } from "#/server/db.ts";
+import { opaqueHandleSecret } from "#/server/env.ts";
 import { AppError } from "#/server/errors.ts";
 import { playerProfile, recruitment, recruitmentInvite, season, user } from "#/server/schema.ts";
+import { createOpaqueHandle, opaqueHandlesEqual } from "./handles.server.ts";
 import { isDiscoverable } from "./profile.server.ts";
 import type { PlayingPreference } from "./profile.schema.ts";
 import { isPlayingPreference } from "./profile.schema.ts";
@@ -72,8 +74,8 @@ type SearchableProfile = {
   unavailable: boolean;
 };
 
-function searchIdForUser(userId: string): string {
-  return createHash("sha256").update(`drawsheet:player-search:${userId}`).digest("base64url");
+function searchIdForUser(seasonId: string, userId: string, secret: string): string {
+  return createOpaqueHandle("player-search", [seasonId, userId], secret);
 }
 
 function requireSeasonInLeague(
@@ -278,6 +280,7 @@ export async function searchPlayers(
       .all()
       .map((row) => [row.id, row.photo]),
   );
+  const secret = opaqueHandleSecret();
   return results.map(({ profile, canInvite }) => {
     const image = photos.get(profile.userId);
     let photo: string | null = null;
@@ -291,7 +294,7 @@ export async function searchPlayers(
       photoBudget -= image.length;
     }
     return {
-      searchId: searchIdForUser(profile.userId),
+      searchId: searchIdForUser(seasonId, profile.userId, secret),
       displayName: profile.displayName,
       photo,
       location: profile.location,
@@ -309,9 +312,14 @@ export async function searchPlayers(
   });
 }
 
-function findProfileBySearchId(db: DbLike, searchId: string): SearchableProfile | null {
+function findProfileBySearchId(
+  db: DbLike,
+  seasonId: string,
+  searchId: string,
+): SearchableProfile | null {
+  const secret = opaqueHandleSecret();
   for (const profile of loadSearchableProfiles(db)) {
-    if (searchIdForUser(profile.userId) === searchId) {
+    if (opaqueHandlesEqual(searchIdForUser(seasonId, profile.userId, secret), searchId)) {
       return profile;
     }
   }
@@ -344,7 +352,7 @@ export async function sendRecruitmentInvite(
       }
       const { subOpen } = listing;
 
-      const profile = findProfileBySearchId(tx, input.searchId);
+      const profile = findProfileBySearchId(tx, seasonId, input.searchId);
       if (!profile) {
         throw new AppError("NOT_FOUND", "Player not found.");
       }

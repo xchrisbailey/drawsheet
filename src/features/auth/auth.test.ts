@@ -8,6 +8,8 @@ import { toAppError } from "#/server/errors.ts";
 import { enforceAuthRateLimit, RateLimiter } from "#/server/rate-limit.ts";
 import type { TestHarness } from "#/server/test-harness.ts";
 import { createTestHarness } from "#/server/test-harness.ts";
+import { homePathForAccount } from "./role-home.ts";
+import { getSessionAccount, getSessionOrganizer } from "./auth.server.ts";
 
 describe("organizer auth application seam", () => {
   let harness: TestHarness | undefined;
@@ -207,6 +209,194 @@ describe("organizer auth application seam", () => {
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
     }
+  });
+
+  it("creates player-only accounts only with adult confirmation and blocks organizer access", async () => {
+    harness = createTestHarness();
+    const player = harness.createVisitor();
+
+    await expect(
+      player.signUpPlayer({
+        name: "Priya Player",
+        email: "priya@clubtennis.org",
+        password: "player-pass-123",
+        adultConfirmed: false,
+      }),
+    ).rejects.toSatisfy((err: unknown) => {
+      const appError = toAppError(err);
+      return appError.code === "VALIDATION" && appError.field === "adultConfirmed";
+    });
+    expect(await player.getSessionAccount()).toBeNull();
+
+    const signedUp = await player.signUpPlayer({
+      name: "Priya Player",
+      email: "priya@clubtennis.org",
+      password: "player-pass-123",
+      adultConfirmed: true,
+    });
+    expect(signedUp.account).toMatchObject({
+      name: "Priya Player",
+      email: "priya@clubtennis.org",
+      isPlayer: true,
+      isOrganizer: false,
+    });
+    expect(await player.getSessionAccount()).toEqual(signedUp.account);
+    expect(await player.getSessionOrganizer()).toBeNull();
+    await expect(player.requireOrganizer()).rejects.toSatisfy(
+      (err: unknown) => toAppError(err).code === "FORBIDDEN",
+    );
+    await expect(player.listLeagues()).rejects.toSatisfy(
+      (err: unknown) => toAppError(err).code === "FORBIDDEN",
+    );
+    expect(await player.requirePlayer()).toEqual({
+      id: signedUp.account.id,
+      name: "Priya Player",
+      email: "priya@clubtennis.org",
+    });
+    expect(homePathForAccount(signedUp.account)).toBe("/play");
+
+    await player.signOut();
+    expect(await player.getSessionAccount()).toBeNull();
+    await expect(player.requirePlayer()).rejects.toSatisfy(
+      (err: unknown) => toAppError(err).code === "UNAUTHORIZED",
+    );
+
+    const signedIn = await player.signInAccount({
+      email: "priya@clubtennis.org",
+      password: "player-pass-123",
+    });
+    expect(signedIn.account).toMatchObject({ isPlayer: true, isOrganizer: false });
+
+    // Organizer sign-in is an authorized path: player-only accounts are rejected.
+    const organizerSignIn = harness.createVisitor();
+    await expect(
+      organizerSignIn.signIn({
+        email: "priya@clubtennis.org",
+        password: "player-pass-123",
+      }),
+    ).rejects.toSatisfy((err: unknown) => toAppError(err).code === "FORBIDDEN");
+  });
+
+  it("lets existing organizers activate a player profile with adult confirmation and hold both roles", async () => {
+    harness = createTestHarness();
+    const signedUp = await harness.signUp({
+      name: "Alex Morgan",
+      email: "alex@clubtennis.org",
+      password: "serve-and-volley-99",
+    });
+
+    const initial = await harness.getSessionAccount();
+    expect(initial).toMatchObject({
+      id: signedUp.organizer.id,
+      isOrganizer: true,
+      isPlayer: false,
+    });
+    if (!initial) {
+      throw new Error("Expected an active account session.");
+    }
+    expect(homePathForAccount(initial)).toBe("/");
+
+    await expect(harness.activatePlayerProfile({ adultConfirmed: false })).rejects.toSatisfy(
+      (err: unknown) => {
+        const appError = toAppError(err);
+        return appError.code === "VALIDATION" && appError.field === "adultConfirmed";
+      },
+    );
+    expect(await harness.getSessionAccount()).toMatchObject({
+      isOrganizer: true,
+      isPlayer: false,
+    });
+
+    const activated = await harness.activatePlayerProfile({ adultConfirmed: true });
+    expect(activated.account).toMatchObject({
+      id: signedUp.organizer.id,
+      name: "Alex Morgan",
+      email: "alex@clubtennis.org",
+      isOrganizer: true,
+      isPlayer: true,
+    });
+    expect(homePathForAccount(activated.account)).toBe("/");
+    expect(await harness.requireOrganizer()).toEqual(signedUp.organizer);
+    expect(await harness.requirePlayer()).toEqual({
+      id: signedUp.organizer.id,
+      name: "Alex Morgan",
+      email: "alex@clubtennis.org",
+    });
+    expect(await harness.getSessionOrganizer()).toEqual(signedUp.organizer);
+    expect(await harness.listLeagues()).toEqual([]);
+  });
+
+  it("lets a player explicitly add organizer role and keeps both roles usable", async () => {
+    harness = createTestHarness();
+    const player = harness.createVisitor();
+    const signedUp = await player.signUpPlayer({
+      name: "Riley Player",
+      email: "riley@clubtennis.org",
+      password: "player-pass-456",
+      adultConfirmed: true,
+    });
+    expect(signedUp.account.isOrganizer).toBe(false);
+
+    const upgraded = await player.addOrganizerRole();
+    expect(upgraded.account).toMatchObject({
+      id: signedUp.account.id,
+      isPlayer: true,
+      isOrganizer: true,
+    });
+    expect(await player.requireOrganizer()).toEqual({
+      id: signedUp.account.id,
+      name: "Riley Player",
+      email: "riley@clubtennis.org",
+    });
+    expect(await player.listLeagues()).toEqual([]);
+  });
+
+  it("keeps role fields server-only during raw Better Auth sign-up and update-user requests", async () => {
+    harness = createTestHarness();
+    const response = await harness.auth.handler(
+      new Request("http://localhost:3000/api/auth/sign-up/email", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: "Mallory Self",
+          email: "mallory@clubtennis.org",
+          password: "password-123",
+          isOrganizer: true,
+          isPlayer: true,
+        }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    const cookie = response.headers
+      .getSetCookie()
+      .map((entry) => entry.split(";")[0])
+      .join("; ");
+    const headers = new Headers({ cookie });
+    const account = await getSessionAccount(harness.auth, headers);
+    expect(account).toMatchObject({
+      name: "Mallory Self",
+      email: "mallory@clubtennis.org",
+      isOrganizer: false,
+      isPlayer: false,
+    });
+    expect(await getSessionOrganizer(harness.auth, headers)).toBeNull();
+
+    const updateResponse = await harness.auth.handler(
+      new Request("http://localhost:3000/api/auth/update-user", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          cookie,
+          origin: "http://localhost:3000",
+        },
+        body: JSON.stringify({ isOrganizer: true }),
+      }),
+    );
+    expect(updateResponse.status).not.toBe(200);
+    expect(await getSessionAccount(harness.auth, headers)).toMatchObject({
+      isOrganizer: false,
+      isPlayer: false,
+    });
   });
 
   it("rate-limits repeated auth server-function attempts and resets after the window expires", () => {

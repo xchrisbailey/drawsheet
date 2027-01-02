@@ -28,24 +28,29 @@ import {
   SelectValue,
 } from "#/components/ui/select.tsx";
 import { ThemeSwitcher } from "#/components/ui/theme-switcher.tsx";
-import { getSessionOrganizerFn, signOutOrganizerFn } from "#/features/auth/auth.functions.ts";
+import { getSessionAccountFn, signOutAccountFn } from "#/features/auth/auth.functions.ts";
 import { leaguesQueryOptions } from "#/features/leagues/leagues.queries.ts";
 
 export const Route = createFileRoute("/_organizer")({
   beforeLoad: async () => {
-    const organizer = await getSessionOrganizerFn();
-    if (!organizer) {
+    const account = await getSessionAccountFn();
+    if (!account) {
       redirect({ to: "/sign-in", throw: true });
       throw new Error("Redirect to sign-in");
     }
-    return { organizer };
+    if (!account.isOrganizer) {
+      redirect({ to: "/play", throw: true });
+      throw new Error("Redirect to player home");
+    }
+    const organizer = { id: account.id, name: account.name, email: account.email };
+    return { organizer, account };
   },
   loader: ({ context }) => context.queryClient.ensureQueryData(leaguesQueryOptions()),
   component: OrganizerShell,
 });
 
 function OrganizerShell() {
-  const { organizer } = Route.useRouteContext();
+  const { organizer, account } = Route.useRouteContext();
   const { data: leagues } = useSuspenseQuery(leaguesQueryOptions());
   const params = useParams({ strict: false });
   const router = useRouter();
@@ -56,7 +61,7 @@ function OrganizerShell() {
   const leagueItems = leagues.map((l) => ({ value: l.id, label: l.name }));
 
   async function handleSignOut() {
-    await signOutOrganizerFn();
+    await signOutAccountFn();
     router.options.context.queryClient.clear();
     await router.invalidate();
     await router.navigate({ to: "/sign-in" });
@@ -142,6 +147,9 @@ function OrganizerShell() {
                 </MenuItem>
                 <MenuItem value="new-league" render={<Link to="/leagues/new" />}>
                   Create League
+                </MenuItem>
+                <MenuItem value="player-account" render={<Link to="/play" />}>
+                  {account.isPlayer ? "Player home" : "Activate player profile"}
                 </MenuItem>
                 <MenuSeparator />
                 <MenuItem value="sign-out" onSelect={handleSignOut}>

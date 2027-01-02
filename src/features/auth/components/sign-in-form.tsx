@@ -5,8 +5,9 @@ import { Button } from "#/components/ui/button.tsx";
 import { Field, FieldError, FieldLabel } from "#/components/ui/field.tsx";
 import { Input } from "#/components/ui/input.tsx";
 import { PasswordInput } from "#/components/ui/password-input.tsx";
-import { signInOrganizerFn } from "#/features/auth/auth.functions.ts";
+import { signInAccountFn } from "#/features/auth/auth.functions.ts";
 import { signInSchema } from "#/features/auth/auth.schema.ts";
+import { homePathForAccount } from "#/features/auth/role-home.ts";
 import { toAppError } from "#/server/errors.ts";
 
 export function SignInForm({ redirectTo }: { redirectTo?: string }) {
@@ -31,9 +32,11 @@ export function SignInForm({ redirectTo }: { redirectTo?: string }) {
       }
 
       try {
-        await signInOrganizerFn({ data: parsed.data });
+        const result = await signInAccountFn({ data: parsed.data });
         await router.invalidate();
-        await router.navigate({ href: redirectTo ?? "/" });
+        await router.navigate({
+          href: redirectTo ?? homePathForAccount(result.account),
+        });
       } catch (error) {
         const appError = toAppError(error);
         setServerError({ field: appError.field, message: appError.message });
@@ -68,7 +71,7 @@ export function SignInForm({ redirectTo }: { redirectTo?: string }) {
               autoComplete="email"
               autoCapitalize="none"
               autoCorrect="off"
-              placeholder="organizer@clubtennis.org"
+              placeholder="you@clubtennis.org"
               required
               value={field.state.value}
               onValueChange={(next) => {

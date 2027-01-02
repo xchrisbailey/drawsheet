@@ -22,7 +22,7 @@ import {
   isPlayerGender,
   PLAYER_GENDERS,
 } from "#/features/players/player-gender.ts";
-import { playerInputSchema } from "#/features/players/players.schema.ts";
+import { editPlayerInputSchema, playerInputSchema } from "#/features/players/players.schema.ts";
 import type { OrganizerPlayer } from "#/features/players/players.server.ts";
 import { toAppError } from "#/server/errors.ts";
 
@@ -94,7 +94,11 @@ function PlayerFormBody({
       setFieldErrors({});
       setServerError(null);
 
-      const parsed = playerInputSchema.safeParse(value);
+      const parsed = (
+        editingPlayer && !editingPlayer.email && !editingPlayer.phone
+          ? editPlayerInputSchema
+          : playerInputSchema
+      ).safeParse(value);
 
       if (!parsed.success) {
         const nextErrors: FieldErrors = {};
@@ -193,6 +197,11 @@ function PlayerFormBody({
           )}
         </form.Field>
 
+        {editingPlayer && !editingPlayer.email && !editingPlayer.phone ? (
+          <p className="text-callout text-text-muted">
+            Leave both contact fields blank to keep notifications in Drawsheet.
+          </p>
+        ) : null}
         <form.Field name="preferredChannel">
           {(field) => (
             <Field name={field.name}>

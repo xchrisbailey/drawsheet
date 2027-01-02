@@ -1,9 +1,10 @@
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { z } from "zod";
-import { getSessionOrganizerFn } from "#/features/auth/auth.functions.ts";
+import { getSessionAccountFn } from "#/features/auth/auth.functions.ts";
 import { AuthShell } from "#/features/auth/components/auth-shell.tsx";
 import { ResetPasswordForm } from "#/features/auth/components/reset-password-form.tsx";
+import { homePathForAccount } from "#/features/auth/role-home.ts";
 
 const resetSearchSchema = z.object({
   token: z.string().optional(),
@@ -13,9 +14,9 @@ const resetSearchSchema = z.object({
 export const Route = createFileRoute("/reset-password")({
   validateSearch: resetSearchSchema,
   beforeLoad: async () => {
-    const organizer = await getSessionOrganizerFn();
-    if (organizer) {
-      redirect({ to: "/", throw: true });
+    const account = await getSessionAccountFn();
+    if (account) {
+      redirect({ href: homePathForAccount(account), throw: true });
     }
   },
   component: ResetPasswordPage,
@@ -37,7 +38,7 @@ function ResetPasswordPage() {
   return (
     <AuthShell
       title="Choose a new password"
-      subtitle="Set a new password for your Drawsheet organizer account."
+      subtitle="Set a new password for your Drawsheet account."
       footer={
         <Link
           to="/sign-in"

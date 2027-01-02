@@ -3,7 +3,7 @@ import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { CheckCircle2Icon, ShieldAlertIcon, UserPlusIcon } from "lucide-react";
 import { useState } from "react";
 import { Button } from "#/components/ui/button.tsx";
-import { getSessionOrganizerFn } from "#/features/auth/auth.functions.ts";
+import { addOrganizerRoleFn, getSessionAccountFn } from "#/features/auth/auth.functions.ts";
 import { AuthShell } from "#/features/auth/components/auth-shell.tsx";
 import {
   acceptCoOrganizerInviteFn,
@@ -14,18 +14,18 @@ import { toAppError } from "#/server/errors.ts";
 
 export const Route = createFileRoute("/invites/organizer/$token")({
   loader: async ({ params }) => {
-    const [preview, organizer] = await Promise.all([
+    const [preview, account] = await Promise.all([
       previewCoOrganizerInviteFn({ data: { token: params.token } }),
-      getSessionOrganizerFn(),
+      getSessionAccountFn(),
     ]);
-    return { preview, organizer };
+    return { preview, account };
   },
   component: AcceptCoOrganizerInvitePage,
 });
 
 function AcceptCoOrganizerInvitePage() {
   const { token } = Route.useParams();
-  const { preview, organizer } = Route.useLoaderData();
+  const { preview, account } = Route.useLoaderData();
   const queryClient = useQueryClient();
   const router = useRouter();
   const [submitting, setSubmitting] = useState(false);
@@ -37,6 +37,9 @@ function AcceptCoOrganizerInvitePage() {
     setErrorMessage(null);
     setSubmitting(true);
     try {
+      if (account && !account.isOrganizer) {
+        await addOrganizerRoleFn();
+      }
       const result = await acceptCoOrganizerInviteFn({ data: { token } });
       await queryClient.invalidateQueries({ queryKey: leaguesKeys.all });
       await router.invalidate();
@@ -88,7 +91,7 @@ function AcceptCoOrganizerInvitePage() {
           </div>
         ) : null}
 
-        {organizer ? (
+        {account ? (
           <>
             <div className="flex items-start gap-3 rounded-md border border-border bg-bg p-3">
               <CheckCircle2Icon
@@ -96,14 +99,18 @@ function AcceptCoOrganizerInvitePage() {
                 aria-hidden="true"
               />
               <div className="min-w-0 flex flex-col gap-0.5 text-callout">
-                <span className="font-medium text-text">Signed in as {organizer.name}</span>
-                <span className="truncate text-caption text-text-muted">{organizer.email}</span>
+                <span className="font-medium text-text">Signed in as {account.name}</span>
+                <span className="truncate text-caption text-text-muted">{account.email}</span>
               </div>
             </div>
 
             <Button type="button" disabled={submitting} onClick={handleAccept} className="w-full">
               <UserPlusIcon className="h-4 w-4" aria-hidden="true" />
-              {submitting ? "Joining League…" : "Accept & join League"}
+              {submitting
+                ? "Joining League…"
+                : account.isOrganizer
+                  ? "Accept & join League"
+                  : "Add organizer role and join League"}
             </Button>
           </>
         ) : (

@@ -45,6 +45,7 @@ import {
 } from "#/components/ui/segmented-control.tsx";
 import { Tabs, TabsIndicator, TabsList, TabsPanel, TabsTab } from "#/components/ui/tabs.tsx";
 import { Toggle, ToggleGroup } from "#/components/ui/toggle.tsx";
+import { SeasonRecruitmentPanel } from "#/features/community/components/recruitment-panel.tsx";
 import { FeeSummary } from "#/features/leagues/components/fee-summary.tsx";
 import { isFeeField } from "#/features/leagues/fees.ts";
 import {
@@ -339,6 +340,8 @@ export function SeasonDetailView({ detail }: { detail: SeasonDetail }) {
           </div>
         </Card>
       </div>
+
+      <SeasonRecruitmentPanel detail={detail} />
 
       {errorMessage ? (
         <div

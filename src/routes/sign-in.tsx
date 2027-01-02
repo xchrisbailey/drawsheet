@@ -1,8 +1,9 @@
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { z } from "zod";
-import { getSessionOrganizerFn } from "#/features/auth/auth.functions.ts";
+import { getSessionAccountFn } from "#/features/auth/auth.functions.ts";
 import { AuthShell } from "#/features/auth/components/auth-shell.tsx";
 import { SignInForm } from "#/features/auth/components/sign-in-form.tsx";
+import { homePathForAccount } from "#/features/auth/role-home.ts";
 import { safeRedirectPath } from "#/features/auth/safe-redirect.ts";
 
 const authSearchSchema = z.object({
@@ -12,9 +13,12 @@ const authSearchSchema = z.object({
 export const Route = createFileRoute("/sign-in")({
   validateSearch: authSearchSchema,
   beforeLoad: async ({ search }) => {
-    const organizer = await getSessionOrganizerFn();
-    if (organizer) {
-      redirect({ href: safeRedirectPath(search.redirect) ?? "/", throw: true });
+    const account = await getSessionAccountFn();
+    if (account) {
+      redirect({
+        href: safeRedirectPath(search.redirect) ?? homePathForAccount(account),
+        throw: true,
+      });
     }
   },
   component: SignInPage,
@@ -26,8 +30,8 @@ function SignInPage() {
 
   return (
     <AuthShell
-      title="Organizer sign in"
-      subtitle="Manage your Leagues, League Days, Availability, and Lineups."
+      title="Sign in"
+      subtitle="Manage your Leagues as an Organizer or your Player account."
       footer={
         <>
           New to Drawsheet?{" "}
@@ -36,7 +40,7 @@ function SignInPage() {
             search={redirectTarget ? { redirect: redirectTarget } : {}}
             className="text-primary-text font-medium hover:underline outline-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary rounded-xs"
           >
-            Create an organizer account
+            Create an account
           </Link>
         </>
       }

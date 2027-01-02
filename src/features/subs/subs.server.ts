@@ -53,9 +53,12 @@ import {
   matchSlot,
   notificationDelivery,
   player,
+  playerLink,
+  playerProfile,
   poolBye,
   season,
   seasonPoolMember,
+  subEnrollment,
   subInvite,
   team,
   teamMatch,
@@ -68,6 +71,7 @@ import type {
   ParsedSendSubInviteInput,
   RespondToSubInviteInput,
   SlotTarget,
+  SubInviteDecision,
 } from "./subs.schema.ts";
 
 export type SubInviteDeliverySummary = {
@@ -439,6 +443,96 @@ function ensureSlotRowTx(
   return { matchRow, slotRow };
 }
 
+type SubEnrollmentCheck =
+  | { status: "none" }
+  | { status: "approved"; userId: string }
+  | { status: "blocked"; message: string };
+
+function findSubEnrollment(
+  db: Db | DbTx,
+  seasonId: string,
+  playerId: string,
+): typeof subEnrollment.$inferSelect | undefined {
+  return db
+    .select()
+    .from(subEnrollment)
+    .where(and(eq(subEnrollment.seasonId, seasonId), eq(subEnrollment.playerId, playerId)))
+    .limit(1)
+    .all()[0];
+}
+
+function checkSubEnrollment(
+  db: Db | DbTx,
+  params: {
+    leagueId: string;
+    seasonId: string;
+    playerId: string;
+    playerName: string;
+  },
+): SubEnrollmentCheck {
+  const enrollment = findSubEnrollment(db, params.seasonId, params.playerId);
+  if (!enrollment) {
+    return { status: "none" };
+  }
+  if (enrollment.status !== "approved") {
+    return {
+      status: "blocked",
+      message: `${params.playerName} does not have approved Sub List eligibility for this Season.`,
+    };
+  }
+  const [link] = db
+    .select({ userId: playerLink.userId })
+    .from(playerLink)
+    .where(
+      and(
+        eq(playerLink.playerId, params.playerId),
+        eq(playerLink.userId, enrollment.userId),
+        eq(playerLink.leagueId, params.leagueId),
+      ),
+    )
+    .limit(1)
+    .all();
+  if (!link) {
+    return {
+      status: "blocked",
+      message: `${params.playerName}'s player account link is not active for this League.`,
+    };
+  }
+  return { status: "approved", userId: link.userId };
+}
+
+function isInAppAlertsEnabled(db: Db | DbTx, userId: string): boolean {
+  const profile = db
+    .select({ notify: playerProfile.notify })
+    .from(playerProfile)
+    .where(eq(playerProfile.userId, userId))
+    .limit(1)
+    .all()[0];
+  return profile?.notify ?? true;
+}
+
+function findLinkedSubAccountUserId(
+  db: Db | DbTx,
+  params: { leagueId: string; seasonId: string; playerId: string },
+): string | null {
+  const enrollment = findSubEnrollment(db, params.seasonId, params.playerId);
+  const [link] = db
+    .select({ userId: playerLink.userId })
+    .from(playerLink)
+    .where(
+      enrollment
+        ? and(
+            eq(playerLink.playerId, params.playerId),
+            eq(playerLink.userId, enrollment.userId),
+            eq(playerLink.leagueId, params.leagueId),
+          )
+        : and(eq(playerLink.playerId, params.playerId), eq(playerLink.leagueId, params.leagueId)),
+    )
+    .limit(1)
+    .all();
+  return link?.userId ?? null;
+}
+
 function validateSubCandidateTx(
   tx: DbTx,
   params: {
@@ -461,6 +555,16 @@ function validateSubCandidateTx(
   }
   if (!subPlayer.active) {
     throw new AppError("CONFLICT", `${subPlayer.name} is inactive and cannot be assigned.`);
+  }
+
+  const enrollment = checkSubEnrollment(tx, {
+    leagueId: leagueRow.id,
+    seasonId: seasonRow.id,
+    playerId: subPlayer.id,
+    playerName: subPlayer.name,
+  });
+  if (enrollment.status === "blocked") {
+    throw new AppError("VALIDATION", enrollment.message);
   }
 
   const [alreadyScheduled] = tx
@@ -489,7 +593,7 @@ function validateSubCandidateTx(
     );
   }
 
-  if (!subPlayer.isSubList) {
+  if (!subPlayer.isSubList && enrollment.status !== "approved") {
     if (leagueRow.format === "team") {
       const [enrolled] = tx
         .select({ playerId: teamMember.playerId })
@@ -1030,7 +1134,13 @@ export async function sendSubInvite(
       subPlayerId: input.subPlayerId,
     });
 
-    if (!hasPlayerReachableContact(validCandidate)) {
+    const linkedUserId = findLinkedSubAccountUserId(tx, {
+      leagueId: leagueRow.id,
+      seasonId: seasonRow.id,
+      playerId: validCandidate.id,
+    });
+    const inAppAllowed = linkedUserId ? isInAppAlertsEnabled(tx, linkedUserId) : false;
+    if (!inAppAllowed && !hasPlayerReachableContact(validCandidate)) {
       throw new AppError(
         "VALIDATION",
         `${validCandidate.name} needs a phone number or email address to receive a 1-to-1 Sub invite.`,
@@ -1199,7 +1309,14 @@ export async function getSubInviteByToken(
   token: string,
   clock: Clock = systemClock,
 ): Promise<SubInviteView> {
-  const tokenHash = hashToken(token);
+  return getSubInviteByHash(db, hashToken(token), clock);
+}
+
+export async function getSubInviteByHash(
+  db: Db,
+  tokenHash: string,
+  clock: Clock = systemClock,
+): Promise<SubInviteView> {
   const [invite] = db
     .select()
     .from(subInvite)
@@ -1260,6 +1377,21 @@ export async function getSubInviteByToken(
       status: "expired",
       reason: "day_cancelled",
       message: getExpiredInviteMessage("day_cancelled"),
+      summary: null,
+    };
+  }
+
+  const enrollment = checkSubEnrollment(db, {
+    leagueId: invite.leagueId,
+    seasonId: invite.seasonId,
+    playerId: candidatePlayer.id,
+    playerName: candidatePlayer.name,
+  });
+  if (enrollment.status === "blocked") {
+    return {
+      status: "expired",
+      reason: "not_enrolled",
+      message: getExpiredInviteMessage("not_enrolled"),
       summary: null,
     };
   }
@@ -1370,6 +1502,7 @@ export async function getSubInviteByToken(
     };
   }
   if (
+    enrollment.status !== "approved" &&
     !candidatePlayer.isSubList &&
     !isPlayerRosteredInSeason(db, leagueRow.format, seasonRow.id, candidatePlayer.id)
   ) {
@@ -1414,7 +1547,23 @@ export async function respondToSubInvite(
   input: RespondToSubInviteInput,
   baseURL = "http://localhost:3000",
 ): Promise<RespondToSubInviteResult> {
-  const tokenHash = hashToken(input.token);
+  return respondToSubInviteByHash(
+    db,
+    clock,
+    notifications,
+    { tokenHash: hashToken(input.token), decision: input.decision },
+    baseURL,
+  );
+}
+
+export async function respondToSubInviteByHash(
+  db: Db,
+  clock: Clock,
+  notifications: NotificationTransport,
+  input: { tokenHash: string; decision: SubInviteDecision },
+  baseURL = "http://localhost:3000",
+): Promise<RespondToSubInviteResult> {
+  const tokenHash = input.tokenHash;
   const now = clock.now();
 
   const { inviteRow, leagueRow, seasonRow, dayRow, matchRow, candidatePlayer } = db.transaction(
@@ -1470,6 +1619,15 @@ export async function respondToSubInvite(
       if (!cand.active) {
         throw new AppError("FORBIDDEN", getExpiredInviteMessage("player_inactive"));
       }
+      const enrollment = checkSubEnrollment(tx, {
+        leagueId: lRow.id,
+        seasonId: sRow.id,
+        playerId: cand.id,
+        playerName: cand.name,
+      });
+      if (enrollment.status === "blocked") {
+        throw new AppError("CONFLICT", getExpiredInviteMessage("not_enrolled"));
+      }
       const todayLocal = getLocalDateInTimezone(now, lRow.timezone);
       if (dRow.date < todayLocal) {
         throw new AppError("CONFLICT", getExpiredInviteMessage("day_passed"));
@@ -1483,7 +1641,11 @@ export async function respondToSubInvite(
       if (scoredMatch) {
         throw new AppError("CONFLICT", getExpiredInviteMessage("match_scored"));
       }
-      if (!cand.isSubList && !isPlayerRosteredInSeason(tx, lRow.format, sRow.id, cand.id)) {
+      if (
+        enrollment.status !== "approved" &&
+        !cand.isSubList &&
+        !isPlayerRosteredInSeason(tx, lRow.format, sRow.id, cand.id)
+      ) {
         throw new AppError("CONFLICT", getExpiredInviteMessage("not_enrolled"));
       }
 
@@ -1623,7 +1785,7 @@ export async function respondToSubInvite(
     });
   }
 
-  const view = await getSubInviteByToken(db, input.token, clock);
+  const view = await getSubInviteByHash(db, tokenHash, clock);
 
   return {
     status: input.decision === "accept" ? "accepted" : "declined",

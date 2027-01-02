@@ -591,10 +591,15 @@ function CandidateRadioList({
                   {AV_LABELS[c.availability]}
                 </span>
               ) : null}
+              {c.hasInAppAccess ? (
+                <span className="rounded-full bg-info-subtle px-2 py-0.5 text-caption font-medium text-info-text">
+                  In-app
+                </span>
+              ) : null}
             </div>
             <span className="inline-flex items-center gap-1 text-caption text-text-muted">
               <MailIcon className="h-3 w-3" aria-hidden="true" />
-              {CHANNEL_LABELS[c.preferredChannel]}
+              {c.hasReachableContact ? CHANNEL_LABELS[c.preferredChannel] : "No contact"}
             </span>
           </div>
         </label>

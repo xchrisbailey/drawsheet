@@ -1,5 +1,6 @@
+import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { CheckCircle2Icon, LogOutIcon, UserRoundIcon, UsersRoundIcon } from "lucide-react";
+import { LogOutIcon, UserRoundIcon, UsersRoundIcon } from "lucide-react";
 import { useState } from "react";
 import { BrandMark } from "#/components/brand-mark.tsx";
 import { Button } from "#/components/ui/button.tsx";
@@ -18,10 +19,12 @@ export type PlayerAccountActions = {
 
 export function PlayerAccountHome({
   account,
+  content,
   actions,
   onAccountUpdated,
 }: {
   account: AccountSession;
+  content?: ReactNode;
   actions: PlayerAccountActions;
   onAccountUpdated: () => Promise<void> | void;
 }) {
@@ -102,15 +105,17 @@ export function PlayerAccountHome({
       </header>
 
       <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-6 sm:px-6 sm:py-8">
-        <div className="flex flex-col gap-6">
-          <div className="flex flex-col gap-1">
-            <h1 className="text-title1 text-text">Your account</h1>
-            <p className="text-body text-text-muted">
-              Signed in as <span className="font-medium text-text">{account.name}</span> ·{" "}
-              <span className="break-all">{account.email}</span>
-            </p>
+        <div className="flex min-w-0 flex-col gap-4 wrap-anywhere">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h1 className="text-title1 text-text wrap-anywhere">
+              {account.isPlayer ? account.name : "Your account"}
+            </h1>
+            {account.isOrganizer ? (
+              <Button render={<Link to="/" />} variant="secondary" size="sm">
+                Organizer dashboard
+              </Button>
+            ) : null}
           </div>
-
           {roleError ? (
             <div
               role="alert"
@@ -119,49 +124,6 @@ export function PlayerAccountHome({
               {roleError}
             </div>
           ) : null}
-
-          <Card className="flex flex-col gap-4">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="flex flex-col gap-1">
-                <h2 className="text-title2 text-text">Account roles</h2>
-                <p className="text-body text-text-muted">
-                  One account can organize Leagues and play in them.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {account.isOrganizer ? (
-                  <span className="rounded-full bg-primary-subtle px-2.5 py-0.5 text-caption font-medium text-primary-text">
-                    Organizer
-                  </span>
-                ) : null}
-                {account.isPlayer ? (
-                  <span className="rounded-full bg-success-subtle px-2.5 py-0.5 text-caption font-medium text-success-text">
-                    Player
-                  </span>
-                ) : null}
-                {!account.isOrganizer && !account.isPlayer ? (
-                  <span className="rounded-full bg-bg-subtle px-2.5 py-0.5 text-caption font-medium text-text-muted">
-                    No active roles
-                  </span>
-                ) : null}
-              </div>
-            </div>
-
-            {account.isOrganizer || account.isPlayer ? (
-              <div className="flex flex-wrap gap-2">
-                {account.isOrganizer ? (
-                  <Button render={<Link to="/" />} variant="secondary" size="sm">
-                    Organizer dashboard
-                  </Button>
-                ) : null}
-                {account.isPlayer ? (
-                  <Button render={<Link to="/play" />} variant="secondary" size="sm">
-                    Player home
-                  </Button>
-                ) : null}
-              </div>
-            ) : null}
-          </Card>
 
           {!account.isPlayer ? (
             <Card className="flex flex-col gap-4">
@@ -218,19 +180,7 @@ export function PlayerAccountHome({
               </div>
             </Card>
           ) : (
-            <Card className="flex flex-col gap-2">
-              <div className="flex items-center gap-2">
-                <CheckCircle2Icon
-                  className="h-5 w-5 shrink-0 text-success-text"
-                  aria-hidden="true"
-                />
-                <h2 className="text-title2 text-text">Player profile active</h2>
-              </div>
-              <p className="text-body text-text-muted">
-                You can join Leagues, respond to Availability asks, and track your play from this
-                account.
-              </p>
-            </Card>
+            content
           )}
 
           {!account.isOrganizer ? (

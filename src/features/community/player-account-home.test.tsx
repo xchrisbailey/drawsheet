@@ -45,21 +45,25 @@ function buildActions(account: AccountSession) {
 }
 
 describe("Player account home UI (@ui-sdk/react)", () => {
-  it("shows both role links for a dual-role account", () => {
+  it("shows player content and an organizer switch for a dual-role account", () => {
     const account = buildAccount();
     const actions = buildActions(account);
 
     render(
       <AppPreferences>
-        <PlayerAccountHome account={account} actions={actions} onAccountUpdated={vi.fn()} />
+        <PlayerAccountHome
+          content={<h2>My matches</h2>}
+          account={account}
+          actions={actions}
+          onAccountUpdated={vi.fn()}
+        />
       </AppPreferences>,
     );
 
     expect(screen.getByRole("link", { name: /Organizer dashboard/i }).getAttribute("href")).toBe(
       "/",
     );
-    expect(screen.getByRole("link", { name: /Player home/i }).getAttribute("href")).toBe("/play");
-    expect(screen.getByText("Player profile active").isConnected).toBe(true);
+    expect(screen.getByText("My matches").isConnected).toBe(true);
     expect(screen.queryByRole("button", { name: /Activate player profile/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /Add organizer role/i })).toBeNull();
   });

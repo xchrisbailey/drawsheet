@@ -112,6 +112,26 @@ export const leagueInvite = sqliteTable(
   (table) => [index("league_invite_leagueId_idx").on(table.leagueId)],
 );
 
+export const organizerInvite = sqliteTable(
+  "organizer_invite",
+  {
+    id: text("id").primaryKey(),
+    tokenHash: text("token_hash").notNull().unique(),
+    email: text("email"),
+    note: text("note"),
+    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+    usedAt: integer("used_at", { mode: "timestamp_ms" }),
+    usedByUserId: text("used_by_user_id").references(() => user.id, {
+      onDelete: "set null",
+    }),
+    createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => [
+    index("organizer_invite_usedByUserId_idx").on(table.usedByUserId),
+    index("organizer_invite_email_idx").on(table.email),
+  ],
+);
+
 export const player = sqliteTable(
   "player",
   {

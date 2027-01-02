@@ -423,7 +423,7 @@ describe("leagues, defaults & co-organizer access application seam", () => {
 
     const invite2 = await existingCo.createCoOrganizerInvite(created.id);
 
-    // A brand-new visitor opens the invite link, sees the preview, signs up, and accepts.
+    // A brand-new visitor opens the invite link, sees the preview, and signs up directly through it.
     const newPerson = harness.createVisitor();
     const preview2 = await newPerson.previewCoOrganizerInvite(invite2.token);
     expect(preview2).toMatchObject({
@@ -431,12 +431,19 @@ describe("leagues, defaults & co-organizer access application seam", () => {
       leagueName: "Summer Club Doubles",
       inviterName: "Bob Existing",
     });
-    const newPersonUser = await newPerson.signUp({
+    const newPersonJoin = await newPerson.signUpWithCoOrganizerInvite({
       name: "Dana Fresh",
       email: "dana@clubtennis.org",
       password: "backhand-pass-44",
+      token: invite2.token,
     });
-    await newPerson.acceptCoOrganizerInvite(invite2.token);
+    expect(newPersonJoin.account).toMatchObject({
+      name: "Dana Fresh",
+      email: "dana@clubtennis.org",
+      isOrganizer: true,
+      isPlayer: false,
+    });
+    const newPersonUser = { organizer: await newPerson.requireOrganizer() };
 
     // Dana has equal authority: she can edit League defaults.
     const updatedByDana = await newPerson.updateLeague(created.id, {
@@ -478,6 +485,84 @@ describe("leagues, defaults & co-organizer access application seam", () => {
     );
 
     expect((await anon.previewCoOrganizerInvite("not-a-real-token")).status).toBe("invalid");
+  });
+
+  it("grants isOrganizer when a signed-in player accepts a co-organizer invite and handles concurrent sign-up races", async () => {
+    harness = createTestHarness({ now: "2026-05-01T12:00:00.000Z" });
+
+    await harness.signUp({
+      name: "Lead Organizer",
+      email: "lead-coorg@clubtennis.org",
+      password: "match-point-11",
+    });
+
+    const created = await harness.createLeague({
+      name: "Co-Org Promotion League",
+      discipline: "singles",
+      format: "pool",
+      timezone: "America/New_York",
+      defaultVenue: "Park Courts",
+      defaultCourtSlots: [{ court: "Court 1", startTime: "18:00" }],
+      defaultAskDaysBefore: 4,
+      defaultReminderDaysBefore: 1,
+    });
+
+    // Signed-in player-only account accepts a co-organizer invite and becomes an organizer + member.
+    const player = harness.createVisitor();
+    const signedPlayer = await player.signUpPlayer({
+      name: "Pat Player",
+      email: "pat-player@clubtennis.org",
+      password: "player-pass-123",
+      adultConfirmed: true,
+    });
+    expect(signedPlayer.account).toMatchObject({ isPlayer: true, isOrganizer: false });
+    await expect(player.listLeagues()).rejects.toSatisfy(
+      (err: unknown) => toAppError(err).code === "FORBIDDEN",
+    );
+
+    const playerInvite = await harness.createCoOrganizerInvite(created.id);
+    const accepted = await player.acceptCoOrganizerInvite(playerInvite.token);
+    expect(accepted).toEqual({
+      leagueId: created.id,
+      leagueName: "Co-Org Promotion League",
+      alreadyOrganizer: false,
+    });
+    expect(await player.getSessionAccount()).toMatchObject({
+      id: signedPlayer.account.id,
+      isPlayer: true,
+      isOrganizer: true,
+    });
+    expect((await player.listLeagues()).map((l) => l.id)).toEqual([created.id]);
+
+    // Concurrent new-user sign-ups against a single league invite -> exactly 1 succeeds, no orphan.
+    const raceInvite = await harness.createCoOrganizerInvite(created.id);
+    const racerA = harness.createVisitor();
+    const racerB = harness.createVisitor();
+    const [resA, resB] = await Promise.allSettled([
+      racerA.signUpWithCoOrganizerInvite({
+        name: "Racer A",
+        email: "coorg-race-a@clubtennis.org",
+        password: "password-12345",
+        token: raceInvite.token,
+      }),
+      racerB.signUpWithCoOrganizerInvite({
+        name: "Racer B",
+        email: "coorg-race-b@clubtennis.org",
+        password: "password-12345",
+        token: raceInvite.token,
+      }),
+    ]);
+
+    const settled = [resA, resB];
+    expect(settled.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const loser = settled.find((r) => r.status === "rejected");
+    expect(loser?.status).toBe("rejected");
+    if (loser?.status === "rejected") {
+      expect(toAppError(loser.reason).code).toBe("CONFLICT");
+    }
+
+    const updated = await harness.getLeague(created.id);
+    expect(updated.organizerCount).toBe(3);
   });
 
   it("allows removing a co-organizer while preventing removal of the last remaining Organizer", async () => {

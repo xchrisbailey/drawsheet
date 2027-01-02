@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { LogOutIcon, UserRoundIcon, UsersRoundIcon } from "lucide-react";
+import { LogOutIcon, UserRoundIcon } from "lucide-react";
 import { useState } from "react";
 import { BrandMark } from "#/components/brand-mark.tsx";
 import { Button } from "#/components/ui/button.tsx";
@@ -13,7 +13,6 @@ import { toAppError } from "#/server/errors.ts";
 
 export type PlayerAccountActions = {
   activatePlayer: (input: { adultConfirmed: boolean }) => Promise<{ account: AccountSession }>;
-  addOrganizerRole: () => Promise<{ account: AccountSession }>;
   signOut: () => Promise<void>;
 };
 
@@ -30,10 +29,9 @@ export function PlayerAccountHome({
 }) {
   const [adultConfirmed, setAdultConfirmed] = useState(false);
   const [activating, setActivating] = useState(false);
-  const [addingOrganizer, setAddingOrganizer] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [activationError, setActivationError] = useState<string | null>(null);
-  const [roleError, setRoleError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   async function handleActivate() {
     setActivationError(null);
@@ -52,26 +50,13 @@ export function PlayerAccountHome({
     }
   }
 
-  async function handleAddOrganizer() {
-    setRoleError(null);
-    setAddingOrganizer(true);
-    try {
-      await actions.addOrganizerRole();
-      await onAccountUpdated();
-    } catch (error) {
-      setRoleError(toAppError(error).message);
-    } finally {
-      setAddingOrganizer(false);
-    }
-  }
-
   async function handleSignOut() {
-    setRoleError(null);
+    setActionError(null);
     setSigningOut(true);
     try {
       await actions.signOut();
     } catch (error) {
-      setRoleError(toAppError(error).message);
+      setActionError(toAppError(error).message);
       setSigningOut(false);
     }
   }
@@ -116,12 +101,12 @@ export function PlayerAccountHome({
               </Button>
             ) : null}
           </div>
-          {roleError ? (
+          {actionError ? (
             <div
               role="alert"
               className="rounded-md border border-danger bg-danger-subtle px-3 py-2 text-callout text-danger-text"
             >
-              {roleError}
+              {actionError}
             </div>
           ) : null}
 
@@ -182,32 +167,6 @@ export function PlayerAccountHome({
           ) : (
             content
           )}
-
-          {!account.isOrganizer ? (
-            <Card className="flex flex-col gap-3">
-              <div className="flex items-start gap-3">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-subtle text-primary-text">
-                  <UsersRoundIcon className="h-4 w-4" aria-hidden="true" />
-                </div>
-                <div className="flex flex-col gap-1">
-                  <h2 className="text-title2 text-text">Organize Leagues too</h2>
-                  <p className="text-body text-text-muted">
-                    Add organizer access to this account to create and run Leagues.
-                  </p>
-                </div>
-              </div>
-              <div>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  onClick={handleAddOrganizer}
-                  disabled={addingOrganizer}
-                >
-                  {addingOrganizer ? "Adding organizer role…" : "Add organizer role"}
-                </Button>
-              </div>
-            </Card>
-          ) : null}
         </div>
       </main>
     </div>

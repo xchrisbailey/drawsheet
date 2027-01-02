@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { signUpSchema } from "#/features/auth/auth.schema.ts";
 import { GENDER_CATEGORIES } from "#/server/schema.ts";
 import { feeInputSchema } from "./fees.ts";
 
@@ -133,6 +134,12 @@ export const updateLeagueSchema = leagueInputSchema.and(leagueIdSchema);
 export const inviteTokenSchema = z.object({
   token: z.string().trim().min(1, "Invite token is missing."),
 });
+
+export const signUpWithCoOrganizerInviteSchema = signUpSchema.extend({
+  token: z.string().trim().min(1, "Invite token is missing."),
+});
+
+export type SignUpWithCoOrganizerInviteInput = z.infer<typeof signUpWithCoOrganizerInviteSchema>;
 
 export const revokeInviteSchema = z.object({
   leagueId: z.string().min(1),

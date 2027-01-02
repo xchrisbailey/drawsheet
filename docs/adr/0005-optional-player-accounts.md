@@ -2,7 +2,7 @@
 
 Supersedes the account restriction in [ADR 0002](0002-accountless-magic-links-for-players.md).
 
-A casual Player can still use a personal magic link for a single League. Players who want to find Leagues or see their history across Leagues can create a Better Auth account and confirm they are adults. Existing accounts keep Organizer access. An account can hold both roles, and each Organizer action still requires authority over its League.
+A casual Player can still use a personal magic link for a single League. Players who want to find Leagues or see their history across Leagues can create a Better Auth account and confirm they are adults. Public sign-up creates Player-only accounts; Organizer access is invite-only (see [ADR 0006](0006-invite-only-organizer-accounts.md)). Existing accounts keep Organizer access. An account can hold both roles, and each Organizer action still requires authority over its League.
 
 ## Identity and history
 

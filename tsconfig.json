@@ -24,6 +24,7 @@
   },
   "include": [
     "src",
+    "scripts",
     "e2e",
     "bombadil",
     "vite.config.ts",

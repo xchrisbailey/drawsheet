@@ -3,11 +3,13 @@ import { createFileRoute, Link, useRouter } from "@tanstack/react-router";
 import { CheckCircle2Icon, ShieldAlertIcon, UserPlusIcon } from "lucide-react";
 import { useState } from "react";
 import { Button } from "#/components/ui/button.tsx";
-import { addOrganizerRoleFn, getSessionAccountFn } from "#/features/auth/auth.functions.ts";
+import { getSessionAccountFn } from "#/features/auth/auth.functions.ts";
 import { AuthShell } from "#/features/auth/components/auth-shell.tsx";
+import { InviteOrganizerSignUpForm } from "#/features/auth/components/invite-organizer-sign-up-form.tsx";
 import {
   acceptCoOrganizerInviteFn,
   previewCoOrganizerInviteFn,
+  signUpWithCoOrganizerInviteFn,
 } from "#/features/leagues/leagues.functions.ts";
 import { leaguesKeys } from "#/features/leagues/leagues.queries.ts";
 import { toAppError } from "#/server/errors.ts";
@@ -37,9 +39,6 @@ function AcceptCoOrganizerInvitePage() {
     setErrorMessage(null);
     setSubmitting(true);
     try {
-      if (account && !account.isOrganizer) {
-        await addOrganizerRoleFn();
-      }
       const result = await acceptCoOrganizerInviteFn({ data: { token } });
       await queryClient.invalidateQueries({ queryKey: leaguesKeys.all });
       await router.invalidate();
@@ -99,7 +98,9 @@ function AcceptCoOrganizerInvitePage() {
                 aria-hidden="true"
               />
               <div className="min-w-0 flex flex-col gap-0.5 text-callout">
-                <span className="font-medium text-text">Signed in as {account.name}</span>
+                <span className="font-medium text-text wrap-anywhere">
+                  Signed in as {account.name}
+                </span>
                 <span className="truncate text-caption text-text-muted">{account.email}</span>
               </div>
             </div>
@@ -110,28 +111,38 @@ function AcceptCoOrganizerInvitePage() {
                 ? "Joining League…"
                 : account.isOrganizer
                   ? "Accept & join League"
-                  : "Add organizer role and join League"}
+                  : "Accept invite & join League"}
             </Button>
           </>
         ) : (
-          <div className="flex flex-col gap-3">
-            <p className="text-callout text-text-muted">
-              Sign in with an existing Organizer account or create a new account to accept this
-              invite.
-            </p>
-            <Button
-              render={<Link to="/sign-up" search={{ redirect: redirectPath }} />}
-              className="w-full"
-            >
-              Create organizer account
-            </Button>
-            <Button
-              render={<Link to="/sign-in" search={{ redirect: redirectPath }} />}
-              variant="secondary"
-              className="w-full"
-            >
-              Sign in to existing account
-            </Button>
+          <div className="flex flex-col gap-4">
+            <InviteOrganizerSignUpForm
+              submitLabel="Create account & join League"
+              onSubmit={async (values) => {
+                const result = await signUpWithCoOrganizerInviteFn({
+                  data: { ...values, token },
+                });
+                router.options.context.queryClient.clear();
+                await router.invalidate();
+                await router.navigate({
+                  to: "/leagues/$leagueId",
+                  params: { leagueId: result.leagueId },
+                });
+              }}
+            />
+
+            <div className="flex flex-col gap-2 border-t border-border pt-4">
+              <p className="text-center text-caption text-text-muted">
+                Already have a Drawsheet account?
+              </p>
+              <Button
+                render={<Link to="/sign-in" search={{ redirect: redirectPath }} />}
+                variant="secondary"
+                className="w-full"
+              >
+                Sign in to existing account
+              </Button>
+            </div>
           </div>
         )}
       </div>

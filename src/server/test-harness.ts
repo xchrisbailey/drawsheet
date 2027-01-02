@@ -112,7 +112,6 @@ import type {
 } from "#/features/auth/auth.server.ts";
 import {
   activatePlayerProfile as activatePlayerProfileAccount,
-  addOrganizerRole as addOrganizerRoleAccount,
   getSessionAccount,
   getSessionOrganizer,
   requestOrganizerPasswordReset,
@@ -123,16 +122,37 @@ import {
   signInAccount as signInAccountForRequest,
   signInOrganizer,
   signOutAccount,
-  signUpOrganizer,
   signUpPlayer as signUpPlayerAccount,
 } from "#/features/auth/auth.server.ts";
-import type { LeagueInput } from "#/features/leagues/leagues.schema.ts";
+import type {
+  CreateOrganizerInviteInput,
+  SignUpWithOrganizerInviteInput,
+} from "#/features/auth/organizer-invites.schema.ts";
+import {
+  organizerInviteTokenSchema,
+  signUpWithOrganizerInviteSchema,
+} from "#/features/auth/organizer-invites.schema.ts";
+import type {
+  OrganizerInvitePreview,
+  OrganizerInviteRecord,
+} from "#/features/auth/organizer-invites.server.ts";
+import {
+  acceptOrganizerInvite,
+  createOrganizerInvite,
+  previewOrganizerInvite,
+  signUpWithOrganizerInvite,
+} from "#/features/auth/organizer-invites.server.ts";
+import type {
+  LeagueInput,
+  SignUpWithCoOrganizerInviteInput,
+} from "#/features/leagues/leagues.schema.ts";
 import {
   inviteTokenSchema,
   leagueIdSchema,
   leagueInputSchema,
   removeOrganizerSchema,
   revokeInviteSchema,
+  signUpWithCoOrganizerInviteSchema,
   updateLeagueSchema,
 } from "#/features/leagues/leagues.schema.ts";
 import type {
@@ -151,6 +171,7 @@ import {
   previewCoOrganizerInvite,
   removeLeagueOrganizer,
   revokeCoOrganizerInvite,
+  signUpWithCoOrganizerInvite,
   updateLeague,
 } from "#/features/leagues/leagues.server.ts";
 import type { BulkImportInput, PlayerInput } from "#/features/players/players.schema.ts";
@@ -328,7 +349,13 @@ export type TestVisitor = {
   signIn(input: SignInInput): Promise<{ organizer: OrganizerSession }>;
   signInAccount(input: SignInInput): Promise<{ account: AccountSession }>;
   activatePlayerProfile(input: PlayerActivationInput): Promise<{ account: AccountSession }>;
-  addOrganizerRole(): Promise<{ account: AccountSession }>;
+  previewOrganizerInvite(token: string): Promise<OrganizerInvitePreview>;
+  acceptOrganizerInvite(
+    token: string,
+  ): Promise<{ account: AccountSession; alreadyOrganizer: boolean }>;
+  signUpWithOrganizerInvite(
+    input: SignUpWithOrganizerInviteInput,
+  ): Promise<{ organizer: OrganizerSession; account: AccountSession }>;
   signOut(): Promise<void>;
   requestPasswordReset(input: ForgotPasswordInput): Promise<void>;
   resetPassword(input: ResetPasswordInput): Promise<void>;
@@ -348,6 +375,9 @@ export type TestVisitor = {
   acceptCoOrganizerInvite(
     token: string,
   ): Promise<{ leagueId: string; leagueName: string; alreadyOrganizer: boolean }>;
+  signUpWithCoOrganizerInvite(
+    input: SignUpWithCoOrganizerInviteInput,
+  ): Promise<{ leagueId: string; leagueName: string; account: AccountSession }>;
   removeLeagueOrganizer(leagueId: string, targetUserId: string): Promise<void>;
   listPlayers(leagueId: string): Promise<LeaguePlayersResult>;
   createPlayer(leagueId: string, input: PlayerInput): Promise<OrganizerPlayer>;
@@ -579,6 +609,12 @@ export type TestHarness = TestVisitor & {
   readonly clock: FakeClock;
   readonly notifications: MemoryNotificationTransport;
   createVisitor(): TestVisitor;
+  createOrganizerInvite(input?: CreateOrganizerInviteInput): Promise<{
+    invite: OrganizerInviteRecord;
+    token: string;
+    invitePath: string;
+    inviteUrl: string;
+  }>;
   runSchedulerTick(options?: { leagueId?: string }): Promise<SchedulerTickResult>;
   close(): void;
 };
@@ -587,6 +623,9 @@ const validateLeagueInput = zodValidator(leagueInputSchema);
 const validateLeagueId = zodValidator(leagueIdSchema);
 const validateUpdateLeague = zodValidator(updateLeagueSchema);
 const validateInviteToken = zodValidator(inviteTokenSchema);
+const validateOrganizerInviteToken = zodValidator(organizerInviteTokenSchema);
+const validateSignUpWithOrganizerInvite = zodValidator(signUpWithOrganizerInviteSchema);
+const validateSignUpWithCoOrganizerInvite = zodValidator(signUpWithCoOrganizerInviteSchema);
 const validateRevokeInvite = zodValidator(revokeInviteSchema);
 const validateRemoveOrganizer = zodValidator(removeOrganizerSchema);
 const validateCreatePlayer = zodValidator(createPlayerSchema);
@@ -658,7 +697,14 @@ function createVisitor(
     requirePlayer: () => requirePlayer(auth, jar.toHeaders()),
     async signUp(input: SignUpInput) {
       const parsed = signUpSchema.parse(input);
-      const result = await signUpOrganizer(auth, parsed, jar.toHeaders());
+      const minted = await createOrganizerInvite(db, clock, { email: parsed.email }, baseURL);
+      const result = await signUpWithOrganizerInvite(
+        auth,
+        db,
+        clock,
+        { ...parsed, token: minted.token },
+        jar.toHeaders(),
+      );
       jar.applyFromHeaders(result.headers);
       return { organizer: result.organizer };
     },
@@ -686,10 +732,20 @@ function createVisitor(
       const updated = await activatePlayerProfileAccount(auth, account.id, parsed.adultConfirmed);
       return { account: updated };
     },
-    async addOrganizerRole() {
+    async previewOrganizerInvite(token: string) {
+      const parsed = validateOrganizerInviteToken({ token });
+      return previewOrganizerInvite(db, clock, parsed.token);
+    },
+    async acceptOrganizerInvite(token: string) {
       const account = await requireAccount(auth, jar.toHeaders());
-      const updated = await addOrganizerRoleAccount(auth, account.id);
-      return { account: updated };
+      const parsed = validateOrganizerInviteToken({ token });
+      return acceptOrganizerInvite(db, clock, account.id, parsed.token);
+    },
+    async signUpWithOrganizerInvite(input: SignUpWithOrganizerInviteInput) {
+      const parsed = validateSignUpWithOrganizerInvite(input);
+      const result = await signUpWithOrganizerInvite(auth, db, clock, parsed, jar.toHeaders());
+      jar.applyFromHeaders(result.headers);
+      return { organizer: result.organizer, account: result.account };
     },
     async signOut() {
       const result = await signOutAccount(auth, jar.toHeaders());
@@ -742,9 +798,19 @@ function createVisitor(
       return previewCoOrganizerInvite(db, clock, parsed.token);
     },
     async acceptCoOrganizerInvite(token: string) {
-      const organizer = await requireOrganizer(auth, jar.toHeaders());
+      const account = await requireAccount(auth, jar.toHeaders());
       const parsed = validateInviteToken({ token });
-      return acceptCoOrganizerInvite(db, clock, organizer.id, parsed.token);
+      return acceptCoOrganizerInvite(db, clock, account.id, parsed.token);
+    },
+    async signUpWithCoOrganizerInvite(input: SignUpWithCoOrganizerInviteInput) {
+      const parsed = validateSignUpWithCoOrganizerInvite(input);
+      const result = await signUpWithCoOrganizerInvite(auth, db, clock, parsed, jar.toHeaders());
+      jar.applyFromHeaders(result.headers);
+      return {
+        leagueId: result.leagueId,
+        leagueName: result.leagueName,
+        account: result.account,
+      };
     },
     async removeLeagueOrganizer(leagueId: string, targetUserId: string) {
       const organizer = await requireOrganizer(auth, jar.toHeaders());
@@ -1526,6 +1592,8 @@ export function createTestHarness(options?: {
     notifications,
     ...primary,
     createVisitor: () => createVisitor(auth, db, clock, notifications, baseURL),
+    createOrganizerInvite: (input?: CreateOrganizerInviteInput) =>
+      createOrganizerInvite(db, clock, input, baseURL),
     runSchedulerTick: (tickOptions?: { leagueId?: string }) =>
       runAvailabilitySchedulerTick(db, clock, notifications, {
         baseURL,

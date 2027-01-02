@@ -29,7 +29,7 @@ export type AccountSession = {
   isPlayer: boolean;
 };
 
-function toAccountSession(user: {
+export function toAccountSession(user: {
   id: string;
   name: string;
   email: string;
@@ -112,20 +112,21 @@ export async function requirePlayer(auth: Auth, headers: Headers): Promise<Playe
 
 /**
  * Role columns are server-only: Better Auth hides them from input and new
- * accounts start without roles. Grants happen here through Better Auth's
- * internal adapter after authentication succeeds.
+ * accounts start without roles. Player activation grants happen here after
+ * adult confirmation; Organizer grants only happen through verified invite
+ * redemption flows.
  */
-async function grantRoles(
-  auth: Auth,
-  userId: string,
-  roles: { isOrganizer?: boolean; isPlayer?: boolean },
-): Promise<AccountSession> {
+async function grantPlayerRole(auth: Auth, userId: string): Promise<AccountSession> {
   const context = await auth.$context;
-  const updated = await context.internalAdapter.updateUser(userId, roles);
+  const updated = await context.internalAdapter.updateUser(userId, { isPlayer: true });
   return toAccountSession(updated);
 }
 
-async function createEmailAccount(
+/**
+ * Internal account creation helper used by public Player sign-up and
+ * invite-backed Organizer onboarding. Accounts start with no roles.
+ */
+export async function createEmailAccount(
   auth: Auth,
   input: SignUpInput,
   headers?: Headers,
@@ -158,16 +159,6 @@ async function createEmailAccount(
   }
 }
 
-export async function signUpOrganizer(
-  auth: Auth,
-  input: SignUpInput,
-  headers?: Headers,
-): Promise<{ organizer: OrganizerSession; account: AccountSession; headers: Headers }> {
-  const created = await createEmailAccount(auth, input, headers);
-  const account = await grantRoles(auth, created.userId, { isOrganizer: true });
-  return { organizer: toOrganizerSession(account), account, headers: created.headers };
-}
-
 export async function signUpPlayer(
   auth: Auth,
   input: SignUpPlayerInput,
@@ -181,7 +172,7 @@ export async function signUpPlayer(
     );
   }
   const created = await createEmailAccount(auth, input, headers);
-  const account = await grantRoles(auth, created.userId, { isPlayer: true });
+  const account = await grantPlayerRole(auth, created.userId);
   return { account, headers: created.headers };
 }
 
@@ -197,11 +188,7 @@ export async function activatePlayerProfile(
       "adultConfirmed",
     );
   }
-  return grantRoles(auth, userId, { isPlayer: true });
-}
-
-export async function addOrganizerRole(auth: Auth, userId: string): Promise<AccountSession> {
-  return grantRoles(auth, userId, { isOrganizer: true });
+  return grantPlayerRole(auth, userId);
 }
 
 export async function signInAccount(

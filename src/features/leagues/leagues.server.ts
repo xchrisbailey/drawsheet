@@ -1,6 +1,9 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { and, asc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
+import type { AccountSession } from "#/features/auth/auth.server.ts";
+import { createEmailAccount, toAccountSession } from "#/features/auth/auth.server.ts";
 import type { Clock } from "#/server/clock.ts";
+import type { Auth } from "#/server/create-auth.ts";
 import type { Db } from "#/server/db.ts";
 import { AppError } from "#/server/errors.ts";
 import { hashToken } from "#/server/tokens.ts";
@@ -14,7 +17,7 @@ import type {
 import { league, leagueInvite, leagueOrganizer, season, user } from "#/server/schema.ts";
 import type { Fee } from "./fees.ts";
 import { leagueFeeFromRow, NO_FEE } from "./fees.ts";
-import type { LeagueInput } from "./leagues.schema.ts";
+import type { LeagueInput, SignUpWithCoOrganizerInviteInput } from "./leagues.schema.ts";
 
 export type LeagueSummary = {
   id: string;
@@ -464,92 +467,210 @@ export async function previewCoOrganizerInvite(
 export async function acceptCoOrganizerInvite(
   db: Db,
   clock: Clock,
-  organizerId: string,
+  userId: string,
   token: string,
 ): Promise<{ leagueId: string; leagueName: string; alreadyOrganizer: boolean }> {
   const tokenHash = hashToken(token);
   const now = clock.now();
 
-  return db.transaction((tx) => {
-    const [row] = tx
-      .select({
-        inviteId: leagueInvite.id,
-        leagueId: league.id,
-        leagueName: league.name,
-        expiresAt: leagueInvite.expiresAt,
-        acceptedAt: leagueInvite.acceptedAt,
-        revokedAt: leagueInvite.revokedAt,
-      })
-      .from(leagueInvite)
-      .innerJoin(league, eq(leagueInvite.leagueId, league.id))
-      .where(eq(leagueInvite.tokenHash, tokenHash))
-      .limit(1)
-      .all();
+  return db.transaction(
+    (tx) => {
+      const [row] = tx
+        .select({
+          inviteId: leagueInvite.id,
+          leagueId: league.id,
+          leagueName: league.name,
+          expiresAt: leagueInvite.expiresAt,
+          acceptedAt: leagueInvite.acceptedAt,
+          revokedAt: leagueInvite.revokedAt,
+        })
+        .from(leagueInvite)
+        .innerJoin(league, eq(leagueInvite.leagueId, league.id))
+        .where(eq(leagueInvite.tokenHash, tokenHash))
+        .limit(1)
+        .all();
 
-    if (!row) {
-      throw new AppError("NOT_FOUND", "This co-organizer invite link is invalid.");
-    }
-    if (row.revokedAt !== null) {
-      throw new AppError("CONFLICT", "This co-organizer invite link has been revoked.");
-    }
-    if (row.acceptedAt !== null) {
-      throw new AppError("CONFLICT", "This co-organizer invite link has already been used.");
-    }
-    if (row.expiresAt.getTime() <= now.getTime()) {
-      throw new AppError("CONFLICT", "This co-organizer invite link has expired.");
-    }
+      if (!row) {
+        throw new AppError("NOT_FOUND", "This co-organizer invite link is invalid.");
+      }
+      if (row.revokedAt !== null) {
+        throw new AppError("CONFLICT", "This co-organizer invite link has been revoked.");
+      }
+      if (row.acceptedAt !== null) {
+        throw new AppError("CONFLICT", "This co-organizer invite link has already been used.");
+      }
+      if (row.expiresAt.getTime() <= now.getTime()) {
+        throw new AppError("CONFLICT", "This co-organizer invite link has expired.");
+      }
 
-    const [existingMember] = tx
-      .select({ leagueId: leagueOrganizer.leagueId })
-      .from(leagueOrganizer)
-      .where(
-        and(eq(leagueOrganizer.leagueId, row.leagueId), eq(leagueOrganizer.userId, organizerId)),
-      )
-      .limit(1)
-      .all();
+      const [existingUser] = tx
+        .select({
+          id: user.id,
+          isOrganizer: user.isOrganizer,
+        })
+        .from(user)
+        .where(eq(user.id, userId))
+        .limit(1)
+        .all();
 
-    if (existingMember) {
+      if (!existingUser) {
+        throw new AppError("UNAUTHORIZED", "Sign in to continue.");
+      }
+
+      const [existingMember] = tx
+        .select({ leagueId: leagueOrganizer.leagueId })
+        .from(leagueOrganizer)
+        .where(and(eq(leagueOrganizer.leagueId, row.leagueId), eq(leagueOrganizer.userId, userId)))
+        .limit(1)
+        .all();
+
+      if (existingMember) {
+        if (!existingUser.isOrganizer) {
+          tx.update(user)
+            .set({ isOrganizer: true, updatedAt: now })
+            .where(eq(user.id, userId))
+            .run();
+        }
+        return {
+          leagueId: row.leagueId,
+          leagueName: row.leagueName,
+          alreadyOrganizer: true,
+        };
+      }
+
+      const claimed = tx
+        .update(leagueInvite)
+        .set({
+          acceptedAt: now,
+          acceptedByUserId: userId,
+        })
+        .where(
+          and(
+            eq(leagueInvite.id, row.inviteId),
+            isNull(leagueInvite.acceptedAt),
+            isNull(leagueInvite.revokedAt),
+            gt(leagueInvite.expiresAt, now),
+          ),
+        )
+        .returning({ id: leagueInvite.id })
+        .all();
+
+      if (claimed.length === 0) {
+        throw new AppError("CONFLICT", "This co-organizer invite link has already been used.");
+      }
+
+      tx.insert(leagueOrganizer)
+        .values({
+          leagueId: row.leagueId,
+          userId,
+          createdAt: now,
+        })
+        .run();
+
+      // Grant Organizer access atomically with League membership while leaving isPlayer untouched.
+      tx.update(user).set({ isOrganizer: true, updatedAt: now }).where(eq(user.id, userId)).run();
+
       return {
         leagueId: row.leagueId,
         leagueName: row.leagueName,
-        alreadyOrganizer: true,
+        alreadyOrganizer: false,
       };
-    }
+    },
+    { behavior: "immediate" },
+  );
+}
 
-    const claimed = tx
-      .update(leagueInvite)
-      .set({
-        acceptedAt: now,
-        acceptedByUserId: organizerId,
+/**
+ * Creates a new Organizer-only account (`isOrganizer = true`, `isPlayer = false`)
+ * and atomically accepts a League co-organizer invite.
+ */
+export async function signUpWithCoOrganizerInvite(
+  auth: Auth,
+  db: Db,
+  clock: Clock,
+  input: SignUpWithCoOrganizerInviteInput,
+  headers?: Headers,
+): Promise<{
+  leagueId: string;
+  leagueName: string;
+  account: AccountSession;
+  headers: Headers;
+}> {
+  const normalizedEmail = input.email.trim().toLowerCase();
+  const tokenHash = hashToken(input.token);
+  const now = clock.now();
+
+  const [inviteRow] = await db
+    .select({
+      inviteId: leagueInvite.id,
+      expiresAt: leagueInvite.expiresAt,
+      acceptedAt: leagueInvite.acceptedAt,
+      revokedAt: leagueInvite.revokedAt,
+    })
+    .from(leagueInvite)
+    .where(eq(leagueInvite.tokenHash, tokenHash))
+    .limit(1);
+
+  if (!inviteRow) {
+    throw new AppError("NOT_FOUND", "This co-organizer invite link is invalid.");
+  }
+  if (inviteRow.revokedAt !== null) {
+    throw new AppError("CONFLICT", "This co-organizer invite link has been revoked.");
+  }
+  if (inviteRow.acceptedAt !== null) {
+    throw new AppError("CONFLICT", "This co-organizer invite link has already been used.");
+  }
+  if (inviteRow.expiresAt.getTime() <= now.getTime()) {
+    throw new AppError("CONFLICT", "This co-organizer invite link has expired.");
+  }
+
+  const [existingAccount] = await db
+    .select({ id: user.id })
+    .from(user)
+    .where(eq(sql`lower(${user.email})`, normalizedEmail))
+    .limit(1);
+
+  if (existingAccount) {
+    throw new AppError(
+      "CONFLICT",
+      "An account with that email already exists. Sign in to accept this invite.",
+      "email",
+    );
+  }
+
+  const created = await createEmailAccount(
+    auth,
+    { name: input.name, email: normalizedEmail, password: input.password },
+    headers,
+  );
+
+  try {
+    const accepted = await acceptCoOrganizerInvite(db, clock, created.userId, input.token);
+    const [updatedUser] = await db
+      .select({
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        isOrganizer: user.isOrganizer,
+        isPlayer: user.isPlayer,
       })
-      .where(
-        and(
-          eq(leagueInvite.id, row.inviteId),
-          isNull(leagueInvite.acceptedAt),
-          isNull(leagueInvite.revokedAt),
-        ),
-      )
-      .returning({ id: leagueInvite.id })
-      .all();
-
-    if (claimed.length === 0) {
-      throw new AppError("CONFLICT", "This co-organizer invite link has already been used.");
-    }
-
-    tx.insert(leagueOrganizer)
-      .values({
-        leagueId: row.leagueId,
-        userId: organizerId,
-        createdAt: now,
-      })
-      .run();
+      .from(user)
+      .where(eq(user.id, created.userId))
+      .limit(1);
 
     return {
-      leagueId: row.leagueId,
-      leagueName: row.leagueName,
-      alreadyOrganizer: false,
+      leagueId: accepted.leagueId,
+      leagueName: accepted.leagueName,
+      account: updatedUser
+        ? toAccountSession(updatedUser)
+        : { ...created.account, isOrganizer: true },
+      headers: created.headers,
     };
-  });
+  } catch (error) {
+    // Roll back the freshly created account if a concurrent request consumed, revoked, or expired the invite.
+    db.delete(user).where(eq(user.id, created.userId)).run();
+    throw error;
+  }
 }
 
 export async function removeLeagueOrganizer(

@@ -326,7 +326,7 @@ describe("organizer auth application seam", () => {
     expect(await harness.listLeagues()).toEqual([]);
   });
 
-  it("lets a player explicitly add organizer role and keeps both roles usable", async () => {
+  it("keeps player accounts blocked from organizer actions unless promoted via an invite", async () => {
     harness = createTestHarness();
     const player = harness.createVisitor();
     const signedUp = await player.signUpPlayer({
@@ -335,20 +335,24 @@ describe("organizer auth application seam", () => {
       password: "player-pass-456",
       adultConfirmed: true,
     });
-    expect(signedUp.account.isOrganizer).toBe(false);
-
-    const upgraded = await player.addOrganizerRole();
-    expect(upgraded.account).toMatchObject({
-      id: signedUp.account.id,
+    expect(signedUp.account).toMatchObject({
       isPlayer: true,
-      isOrganizer: true,
+      isOrganizer: false,
     });
-    expect(await player.requireOrganizer()).toEqual({
-      id: signedUp.account.id,
-      name: "Riley Player",
-      email: "riley@clubtennis.org",
+
+    await expect(player.requireOrganizer()).rejects.toSatisfy(
+      (err: unknown) => toAppError(err).code === "FORBIDDEN",
+    );
+    await expect(player.listLeagues()).rejects.toSatisfy(
+      (err: unknown) => toAppError(err).code === "FORBIDDEN",
+    );
+    await expect(player.acceptOrganizerInvite("not-a-valid-invite")).rejects.toSatisfy(
+      (err: unknown) => toAppError(err).code === "NOT_FOUND",
+    );
+    expect(await player.getSessionAccount()).toMatchObject({
+      isPlayer: true,
+      isOrganizer: false,
     });
-    expect(await player.listLeagues()).toEqual([]);
   });
 
   it("keeps role fields server-only during raw Better Auth sign-up and update-user requests", async () => {

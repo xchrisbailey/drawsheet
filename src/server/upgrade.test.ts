@@ -151,3 +151,46 @@ it("adds community secondary indexes cleanly on an existing DB without data loss
     sql.close();
   }
 });
+
+it("adds organizer_invite table cleanly on an existing DB while preserving existing organizer flags", () => {
+  const sql = openSqlite(":memory:");
+  try {
+    const files = readMigrationFiles({ migrationsFolder: MIGRATIONS_FOLDER });
+    const split = files.findIndex((m) => m.name.endsWith("_organizer_invites"));
+    expect(split).toBeGreaterThan(0);
+
+    for (const migration of files.slice(0, split)) {
+      for (const statement of migration.sql) {
+        sql.exec(statement);
+      }
+    }
+
+    sql.exec(`
+      INSERT INTO user(id, name, email, is_organizer, is_player)
+      VALUES
+        ('existing-org', 'Existing Organizer', 'org@example.org', 1, 0),
+        ('existing-player', 'Existing Player', 'player@example.org', 0, 1);
+    `);
+
+    for (const migration of files.slice(split)) {
+      for (const statement of migration.sql) {
+        sql.exec(statement);
+      }
+    }
+
+    expect(sql.prepare("SELECT id, is_organizer, is_player FROM user ORDER BY id").all()).toEqual([
+      { id: "existing-org", is_organizer: 1, is_player: 0 },
+      { id: "existing-player", is_organizer: 0, is_player: 1 },
+    ]);
+
+    const inviteTable = sql
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'organizer_invite'")
+      .get();
+    expect(inviteTable).toEqual({ name: "organizer_invite" });
+    expect(getIndexColumns(sql, "organizer_invite_usedByUserId_idx")).toEqual(["used_by_user_id"]);
+    expect(getIndexColumns(sql, "organizer_invite_email_idx")).toEqual(["email"]);
+    expect(sql.pragma("foreign_key_check")).toEqual([]);
+  } finally {
+    sql.close();
+  }
+});

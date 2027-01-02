@@ -18,6 +18,7 @@
     "test:fuzz:mobile": "BOMBADIL_VIEWPORT=mobile node bombadil/run.ts",
     "check": "vp check",
     "db:generate": "drizzle-kit generate",
+    "organizer:invite": "node scripts/create-organizer-invite.ts",
     "ready": "vp check && vp test && vp build"
   },
   "dependencies": {

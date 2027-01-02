@@ -36,9 +36,6 @@ function buildActions(account: AccountSession) {
     activatePlayer: vi.fn(async () => ({
       account: { ...account, isPlayer: true },
     })),
-    addOrganizerRole: vi.fn(async () => ({
-      account: { ...account, isOrganizer: true },
-    })),
     signOut: vi.fn(async () => {}),
   };
   return actions;
@@ -98,27 +95,24 @@ describe("Player account home UI (@ui-sdk/react)", () => {
     });
   });
 
-  it("lets a player-only account explicitly add organizer role", async () => {
-    const user = userEvent.setup();
+  it("does not expose self-serve organizer promotion to player-only accounts", () => {
     const account = buildAccount({ isOrganizer: false, isPlayer: true });
     const actions = buildActions(account);
-    const onAccountUpdated = vi.fn();
 
     render(
       <AppPreferences>
         <PlayerAccountHome
+          content={<h2>Player content</h2>}
           account={account}
           actions={actions}
-          onAccountUpdated={onAccountUpdated}
+          onAccountUpdated={vi.fn()}
         />
       </AppPreferences>,
     );
 
+    expect(screen.getByText("Player content").isConnected).toBe(true);
     expect(screen.queryByRole("link", { name: /Organizer dashboard/i })).toBeNull();
-    await user.click(screen.getByRole("button", { name: /Add organizer role/i }));
-    await waitFor(() => {
-      expect(actions.addOrganizerRole).toHaveBeenCalledTimes(1);
-      expect(onAccountUpdated).toHaveBeenCalledTimes(1);
-    });
+    expect(screen.queryByRole("button", { name: /Add organizer role/i })).toBeNull();
+    expect(screen.queryByText(/Organize Leagues too/i)).toBeNull();
   });
 });

@@ -5,6 +5,7 @@ import { createOrganizerInvite } from "#/features/auth/organizer-invites.server.
 import { systemClock } from "#/server/clock.ts";
 import { createDb, dbPath, openSqlite } from "#/server/db.ts";
 import { baseUrl, dataDir } from "#/server/env.ts";
+import { AppError, toAppError } from "#/server/errors.ts";
 import { runMigrations } from "#/server/migrate.ts";
 
 const MIGRATIONS_FOLDER = resolve(import.meta.dirname, "../drizzle");
@@ -36,8 +37,10 @@ const USAGE_TEXT = [
 ].join("\n");
 
 export function parseCreateOrganizerInviteArgs(argv: ReadonlyArray<string>): CliOptions {
+  // pnpm forwards a literal leading "--" when invoked as `pnpm organizer:invite -- --email ...`.
+  const args = argv[0] === "--" ? argv.slice(1) : [...argv];
   const parsed = parseArgs({
-    args: [...argv],
+    args,
     options: {
       email: { type: "string" },
       "expires-days": { type: "string" },
@@ -52,6 +55,15 @@ export function parseCreateOrganizerInviteArgs(argv: ReadonlyArray<string>): Cli
   });
 
   const { values } = parsed;
+  let email: string | undefined;
+  if (values.email !== undefined) {
+    const trimmed = values.email.trim();
+    if (trimmed.length === 0) {
+      throw new Error("--email cannot be empty.");
+    }
+    email = trimmed;
+  }
+
   let expiresInDays: number | undefined;
   if (values["expires-days"] !== undefined) {
     const raw = values["expires-days"].trim();
@@ -68,6 +80,9 @@ export function parseCreateOrganizerInviteArgs(argv: ReadonlyArray<string>): Cli
   let resolvedBaseURL: string | undefined;
   if (values["base-url"] !== undefined) {
     const raw = values["base-url"].trim();
+    if (raw.length === 0) {
+      throw new Error("--base-url cannot be empty.");
+    }
     let url: URL;
     try {
       url = new URL(raw);
@@ -80,15 +95,34 @@ export function parseCreateOrganizerInviteArgs(argv: ReadonlyArray<string>): Cli
     resolvedBaseURL = url.origin;
   }
 
+  let resolvedDataDir: string | undefined;
+  if (values["data-dir"] !== undefined) {
+    const trimmed = values["data-dir"].trim();
+    if (trimmed.length === 0) {
+      throw new Error("--data-dir cannot be empty.");
+    }
+    resolvedDataDir = trimmed;
+  }
+
   return {
-    email: values.email?.trim() || undefined,
+    email,
     expiresInDays,
     note: values.note?.trim() || undefined,
     baseURL: resolvedBaseURL,
-    dataDir: values["data-dir"]?.trim() || undefined,
+    dataDir: resolvedDataDir,
     json: values.json === true,
     help: values.help === true,
   };
+}
+
+function formatCliError(error: unknown): string {
+  if (error instanceof AppError) {
+    return toAppError(error).message;
+  }
+  if (error instanceof Error) {
+    return error.message;
+  }
+  return String(error);
 }
 
 export async function runCreateOrganizerInviteCli(
@@ -120,15 +154,16 @@ export async function runCreateOrganizerInviteCli(
     return 0;
   }
 
-  const env = io.env ?? process.env;
-  const resolvedDataDir = options.dataDir ? resolve(options.dataDir) : dataDir(env);
-  const resolvedBaseURL = options.baseURL ?? baseUrl(env);
-
-  mkdirSync(resolvedDataDir, { recursive: true });
-  const sqlite = openSqlite(dbPath(resolvedDataDir));
-  const db = createDb(sqlite);
-
+  let sqlite: ReturnType<typeof openSqlite> | undefined;
   try {
+    const env = io.env ?? process.env;
+    const resolvedDataDir = options.dataDir ? resolve(options.dataDir) : dataDir(env);
+    const resolvedBaseURL = options.baseURL ?? baseUrl(env);
+
+    mkdirSync(resolvedDataDir, { recursive: true });
+    sqlite = openSqlite(dbPath(resolvedDataDir));
+    const db = createDb(sqlite);
+
     runMigrations(sqlite, db, { migrationsFolder: MIGRATIONS_FOLDER });
     const created = await createOrganizerInvite(
       db,
@@ -168,10 +203,10 @@ export async function runCreateOrganizerInviteCli(
     }
     return 0;
   } catch (error) {
-    io.stderr(`${error instanceof Error ? error.message : String(error)}\n`);
+    io.stderr(`${formatCliError(error)}\n`);
     return 1;
   } finally {
-    sqlite.close();
+    sqlite?.close();
   }
 }
 

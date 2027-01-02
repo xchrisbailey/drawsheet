@@ -367,6 +367,39 @@ describe("platform organizer invites", () => {
       help: false,
     });
 
+    expect(
+      parseCreateOrganizerInviteArgs(["--", "--email", "director@club.org", "--expires-days", "7"]),
+    ).toEqual({
+      email: "director@club.org",
+      expiresInDays: 7,
+      note: undefined,
+      baseURL: undefined,
+      dataDir: undefined,
+      json: false,
+      help: false,
+    });
+    expect(parseCreateOrganizerInviteArgs(["--"])).toEqual({
+      email: undefined,
+      expiresInDays: undefined,
+      note: undefined,
+      baseURL: undefined,
+      dataDir: undefined,
+      json: false,
+      help: false,
+    });
+
+    expect(() => parseCreateOrganizerInviteArgs(["--email", ""])).toThrow(
+      /--email cannot be empty/,
+    );
+    expect(() => parseCreateOrganizerInviteArgs(["--email", "   "])).toThrow(
+      /--email cannot be empty/,
+    );
+    expect(() => parseCreateOrganizerInviteArgs(["--data-dir", ""])).toThrow(
+      /--data-dir cannot be empty/,
+    );
+    expect(() => parseCreateOrganizerInviteArgs(["--base-url", ""])).toThrow(
+      /--base-url cannot be empty/,
+    );
     expect(() => parseCreateOrganizerInviteArgs(["--expires-days", "0"])).toThrow(
       /whole number between 1 and 90/,
     );
@@ -435,6 +468,68 @@ describe("platform organizer invites", () => {
       } finally {
         sqlite.close();
       }
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it("handles CLI validation and environment errors cleanly with exit code 1", async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), "drawsheet-cli-errors-"));
+    try {
+      // Blank --email with forwarded leading "--" is rejected without minting an invite.
+      let blankOut = "";
+      let blankErr = "";
+      const blankCode = await runCreateOrganizerInviteCli(
+        ["--", "--email", "", "--data-dir", tempDir],
+        {
+          stdout: (chunk) => {
+            blankOut += chunk;
+          },
+          stderr: (chunk) => {
+            blankErr += chunk;
+          },
+          env: {},
+        },
+      );
+      expect(blankCode).toBe(1);
+      expect(blankOut).toBe("");
+      expect(blankErr).toContain("--email cannot be empty.");
+
+      // AppError validation failures print clean messages rather than raw JSON.
+      let invalidOut = "";
+      let invalidErr = "";
+      const invalidCode = await runCreateOrganizerInviteCli(
+        ["--email", "not-an-email", "--data-dir", tempDir],
+        {
+          stdout: (chunk) => {
+            invalidOut += chunk;
+          },
+          stderr: (chunk) => {
+            invalidErr += chunk;
+          },
+          env: {},
+        },
+      );
+      expect(invalidCode).toBe(1);
+      expect(invalidOut).toBe("");
+      expect(invalidErr).toContain("Enter a valid email address.");
+      expect(invalidErr).not.toContain("{");
+
+      // Setup/environment errors (e.g. missing BETTER_AUTH_URL in production) exit 1 cleanly.
+      let envOut = "";
+      let envErr = "";
+      const envCode = await runCreateOrganizerInviteCli(["--data-dir", tempDir], {
+        stdout: (chunk) => {
+          envOut += chunk;
+        },
+        stderr: (chunk) => {
+          envErr += chunk;
+        },
+        env: { NODE_ENV: "production" },
+      });
+      expect(envCode).toBe(1);
+      expect(envOut).toBe("");
+      expect(envErr).toContain("BETTER_AUTH_URL");
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
     }

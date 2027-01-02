@@ -167,6 +167,7 @@ function AcceptOrganizerAccessInvitePage() {
         ) : (
           <div className="flex flex-col gap-4">
             <InviteOrganizerSignUpForm
+              key={token}
               restrictedEmail={preview.email}
               submitLabel="Create organizer account"
               onSubmit={async (values) => {

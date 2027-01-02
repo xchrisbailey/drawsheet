@@ -114,7 +114,10 @@ function RatingSummary({ result }: { result: PlayerSearchResult }) {
     return <span className="text-caption text-text-muted">No ratings shared</span>;
   }
   return (
-    <span className="font-mono tabular-nums text-caption text-text-muted">{parts.join(" · ")}</span>
+    <span className="inline-flex flex-wrap items-baseline gap-1 text-caption text-text-muted">
+      <span className="font-mono tabular-nums">{parts.join(" · ")}</span>
+      <span>(Self-reported)</span>
+    </span>
   );
 }
 
@@ -314,6 +317,9 @@ export function PlayerSearch({ leagueId, seasonId }: { leagueId: string; seasonI
               onValueChange={setMaxUtr}
             />
           </Field>
+          <p className="col-span-2 text-caption text-text-muted sm:col-span-4">
+            NTRP and UTR ratings are self-reported by Players.
+          </p>
         </div>
       </div>
 

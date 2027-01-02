@@ -1,7 +1,7 @@
+import { useForm } from "@tanstack/react-form";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CopyIcon, Link2Icon, UnlinkIcon } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import type { FormEvent } from "react";
 import {
   AlertDialog,
   AlertDialogBackdrop,
@@ -322,36 +322,32 @@ function LinkedPlayerRow({
   );
 }
 
+function readHashClaimCode(): string {
+  return typeof window !== "undefined" && window.location.hash.startsWith("#claim=")
+    ? normalizeClaimCode(window.location.hash)
+    : "";
+}
+
 export function LinkedPlayers() {
   const queryClient = useQueryClient();
   const query = useQuery(linkedPlayersQueryOptions());
-  const [code, setCode] = useState(() =>
-    typeof window !== "undefined" && window.location.hash.startsWith("#claim=")
-      ? normalizeClaimCode(window.location.hash)
-      : "",
-  );
-  const [busy, setBusy] = useState(false);
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [unlinkingId, setUnlinkingId] = useState<string | null>(null);
 
-  useEffect(() => {
-    function readClaim() {
-      if (window.location.hash.startsWith("#claim=")) {
-        setCode(normalizeClaimCode(window.location.hash));
-      }
-    }
-    window.addEventListener("hashchange", readClaim);
-    return () => window.removeEventListener("hashchange", readClaim);
-  }, []);
   const refreshLinked = useCallback(async () => {
     await queryClient.invalidateQueries({ queryKey: ["community"] });
   }, [queryClient]);
 
-  const submitClaim = useCallback(
-    async (raw: string) => {
-      const token = normalizeClaimCode(raw);
+  const [defaultValues] = useState(() => ({
+    code: readHashClaimCode(),
+  }));
+
+  const form = useForm({
+    defaultValues,
+    onSubmit: async ({ value }) => {
+      const token = normalizeClaimCode(value.code);
       setError(null);
       setNotice(null);
       setFieldError(null);
@@ -360,11 +356,10 @@ export function LinkedPlayers() {
         return;
       }
 
-      setBusy(true);
       try {
         const result = await consumeClaimFn({ data: { token } });
         await refreshLinked();
-        setCode("");
+        form.setFieldValue("code", "");
         setNotice(
           `Linked to ${result.playerName} in ${result.leagueName}. Your historical results and statistics are now available.`,
         );
@@ -376,7 +371,6 @@ export function LinkedPlayers() {
           setError(appError.message);
         }
       } finally {
-        setBusy(false);
         if (window.location.hash.includes("claim=")) {
           window.history.replaceState(
             window.history.state,
@@ -386,13 +380,17 @@ export function LinkedPlayers() {
         }
       }
     },
-    [refreshLinked],
-  );
+  });
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    await submitClaim(code);
-  }
+  useEffect(() => {
+    function readClaim() {
+      if (window.location.hash.startsWith("#claim=")) {
+        form.setFieldValue("code", normalizeClaimCode(window.location.hash));
+      }
+    }
+    window.addEventListener("hashchange", readClaim);
+    return () => window.removeEventListener("hashchange", readClaim);
+  }, [form]);
 
   async function handleUnlink(player: LinkedPlayer) {
     setError(null);
@@ -447,37 +445,48 @@ export function LinkedPlayers() {
       ) : null}
 
       <form
-        onSubmit={(event) => void handleSubmit(event)}
+        onSubmit={(event) => {
+          event.preventDefault();
+          void form.handleSubmit();
+        }}
         className="flex flex-col gap-2"
         noValidate
       >
-        <Field name="token" invalid={fieldError ? true : undefined}>
-          <FieldLabel>Claim code or link</FieldLabel>
-          <div className="flex flex-wrap items-start gap-2">
-            <Input
-              placeholder="/play?view=links#claim=… or paste the code"
-              value={code}
-              onValueChange={(next) => {
-                setCode(next);
-                if (fieldError) {
-                  setFieldError(null);
-                }
-              }}
-              disabled={busy}
-              className="min-w-0 flex-1"
-              autoComplete="off"
-              spellCheck={false}
-            />
-            <Button type="submit" variant="primary" size="md" disabled={busy}>
-              {busy ? "Linking…" : "Link Player"}
-            </Button>
-          </div>
-          {fieldError ? <FieldError match>{fieldError}</FieldError> : null}
-          <FieldDescription>
-            Open the private link from your Organizer while signed in, or paste it here. If signing
-            in removed the link fragment, paste the full link or code again.
-          </FieldDescription>
-        </Field>
+        <form.Subscribe selector={(state) => state.isSubmitting}>
+          {(busy) => (
+            <form.Field name="code">
+              {(field) => (
+                <Field name="token" invalid={fieldError ? true : undefined}>
+                  <FieldLabel>Claim code or link</FieldLabel>
+                  <div className="flex flex-wrap items-start gap-2">
+                    <Input
+                      placeholder="/play?view=links#claim=… or paste the code"
+                      value={field.state.value}
+                      onValueChange={(next) => {
+                        field.handleChange(next);
+                        if (fieldError) {
+                          setFieldError(null);
+                        }
+                      }}
+                      disabled={busy}
+                      className="min-w-0 flex-1"
+                      autoComplete="off"
+                      spellCheck={false}
+                    />
+                    <Button type="submit" variant="primary" size="md" disabled={busy}>
+                      {busy ? "Linking…" : "Link Player"}
+                    </Button>
+                  </div>
+                  {fieldError ? <FieldError match>{fieldError}</FieldError> : null}
+                  <FieldDescription>
+                    Open the private link from your Organizer while signed in, or paste it here. If
+                    signing in removed the link fragment, paste the full link or code again.
+                  </FieldDescription>
+                </Field>
+              )}
+            </form.Field>
+          )}
+        </form.Subscribe>
       </form>
 
       {query.isPending ? (

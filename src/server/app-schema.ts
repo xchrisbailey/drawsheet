@@ -680,7 +680,10 @@ export const playerLink = sqliteTable(
       .notNull()
       .references(() => league.id, { onDelete: "cascade" }),
   },
-  (t) => [uniqueIndex("player_link_account_league").on(t.userId, t.leagueId)],
+  (t) => [
+    uniqueIndex("player_link_account_league").on(t.userId, t.leagueId),
+    index("player_link_leagueId_idx").on(t.leagueId),
+  ],
 );
 export const playerClaim = sqliteTable("player_claim", {
   playerId: playerRef().primaryKey(),
@@ -697,7 +700,10 @@ export const application = sqliteTable(
     }).notNull(),
     updatedAt: stamp("updated_at"),
   },
-  (t) => [primaryKey({ columns: [t.seasonId, t.userId] })],
+  (t) => [
+    primaryKey({ columns: [t.seasonId, t.userId] }),
+    index("application_userId_idx").on(t.userId),
+  ],
 );
 export const subEnrollment = sqliteTable(
   "sub_enrollment",
@@ -708,7 +714,10 @@ export const subEnrollment = sqliteTable(
     status: text("status", { enum: ["pending", "approved", "rejected", "withdrawn"] }).notNull(),
     updatedAt: stamp("updated_at"),
   },
-  (t) => [primaryKey({ columns: [t.seasonId, t.playerId] })],
+  (t) => [
+    primaryKey({ columns: [t.seasonId, t.playerId] }),
+    index("sub_enrollment_userId_idx").on(t.userId),
+  ],
 );
 export const recruitmentInvite = sqliteTable(
   "recruitment_invite",
@@ -727,5 +736,6 @@ export const recruitmentInvite = sqliteTable(
     uniqueIndex("one_pending_invite")
       .on(t.userId, t.seasonId, t.kind)
       .where(sql`${t.status} = 'pending'`),
+    index("recruitment_invite_seasonId_idx").on(t.seasonId),
   ],
 );

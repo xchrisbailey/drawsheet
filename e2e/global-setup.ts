@@ -34,6 +34,8 @@ export default async function globalSetup() {
       DRAWSHEET_AUTH_SECRET: authSecret,
       DRAWSHEET_E2E_TEST_MODE: "1",
       DRAWSHEET_E2E_TEST_SECRET: e2eSecret,
+      // Allow E2E specs to isolate per-spec rate-limit buckets via x-forwarded-for.
+      TRUSTED_PROXIES: "127.0.0.1",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
